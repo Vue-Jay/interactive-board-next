@@ -1,0 +1,2266 @@
+{
+  "schemaVersion": 1,
+  "mode": "read-only 1934 dry-run evidence; no atlas geometry changed",
+  "baseManifestSha256": "a35a58631d7bc3ca845e4d4338f01a98f69b34184f4b70dc92e1d4aec75afec8",
+  "cliopatriaSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "software": {
+    "gdal": "GDAL 3.10.3, released 2025/04/01",
+    "shapely": "2.1.2",
+    "geos": "3.13.1"
+  },
+  "externalSources": {
+    "1931": {
+      "license": "CC BY 4.0",
+      "sha256": "390724fee31580eddc508c3389a757871d5dd058112ff6c4c12689e79d0b2cd8",
+      "crs": "urn:ogc:def:crs:EPSG::2180",
+      "nameField": "wojewodztw",
+      "metadata": "https://data.atlasfontium.pl/layers/datafontium_data:geonode:stat_w_19310/metadata_detail",
+      "download": "https://data.atlasfontium.pl/geoserver/ows?outputFormat=json&request=GetFeature&service=WFS&srs=EPSG%3A2180&srsName=EPSG%3A2180&typename=geonode%3Astat_w_19310&version=1.0.0",
+      "attribution": "Internetowy Atlas Polski Niepodległej, Instytut Historii im. Tadeusza Manteuffla PAN and Wydział Geodezji i Kartografii Politechniki Warszawskiej, dataset 2022-03-29; CC BY 4.0",
+      "snapshotTimeStamp": "2026-12-29T23:17:30.999Z",
+      "sourceRegionCount": 17,
+      "sourceRegionIds": [
+        "stat_w_19310.1",
+        "stat_w_19310.2",
+        "stat_w_19310.3",
+        "stat_w_19310.4",
+        "stat_w_19310.5",
+        "stat_w_19310.6",
+        "stat_w_19310.7",
+        "stat_w_19310.8",
+        "stat_w_19310.9",
+        "stat_w_19310.10",
+        "stat_w_19310.11",
+        "stat_w_19310.12",
+        "stat_w_19310.13",
+        "stat_w_19310.14",
+        "stat_w_19310.15",
+        "stat_w_19310.16",
+        "stat_w_19310.17"
+      ],
+      "unionWkbSha256": "719dc1ccdf949a667a61bdea8ec714ec55aef5b67f1bc81d8170a457553bf802",
+      "unionAreaSquareDegrees": 50.76968624197916,
+      "internalAreaOverlapSquareDegrees": 1.5036007994240208e-09,
+      "probeMembership": {
+        "Glubokoe": {
+          "regions": [
+            "województwo wileńskie"
+          ],
+          "withinPoland": true,
+          "distanceFromUnionBoundaryDegrees": 0.3122884762819968
+        },
+        "Disna": {
+          "regions": [
+            "województwo wileńskie"
+          ],
+          "withinPoland": true,
+          "distanceFromUnionBoundaryDegrees": 0.011386089282985195
+        },
+        "Dokshitsy": {
+          "regions": [
+            "województwo wileńskie"
+          ],
+          "withinPoland": true,
+          "distanceFromUnionBoundaryDegrees": 0.08052816292837045
+        },
+        "Radoshkovichi": {
+          "regions": [
+            "województwo wileńskie"
+          ],
+          "withinPoland": true,
+          "distanceFromUnionBoundaryDegrees": 0.016809602792931436
+        },
+        "Ostrog": {
+          "regions": [
+            "województwo wołyńskie"
+          ],
+          "withinPoland": true,
+          "distanceFromUnionBoundaryDegrees": 0.0154933320949428
+        },
+        "Turov": {
+          "regions": [],
+          "withinPoland": false,
+          "distanceFromUnionBoundaryDegrees": 0.1222291352035168
+        },
+        "Minsk": {
+          "regions": [],
+          "withinPoland": false,
+          "distanceFromUnionBoundaryDegrees": 0.3615915326531564
+        },
+        "Polotsk": {
+          "regions": [],
+          "withinPoland": false,
+          "distanceFromUnionBoundaryDegrees": 0.43412931400585975
+        },
+        "Pinsk": {
+          "regions": [
+            "województwo poleskie"
+          ],
+          "withinPoland": true,
+          "distanceFromUnionBoundaryDegrees": 1.0955906859888862
+        }
+      }
+    },
+    "1934": {
+      "license": "CC BY 4.0",
+      "sha256": "f4fb7900214747ba338a02e4329f0f5d60d3dde5d4ff9eb9edf4d6e8293588c1",
+      "crs": "urn:ogc:def:crs:EPSG::4326",
+      "nameField": "nazwa",
+      "metadata": "https://data.atlasfontium.pl/layers/geonode:a__1934_rp_wojewodztwa/metadata_detail",
+      "download": "https://data.atlasfontium.pl/geoserver/ows?outputFormat=json&request=GetFeature&service=WFS&srs=EPSG%3A4326&srsName=EPSG%3A4326&typename=geonode%3Aa__1934_rp_wojewodztwa&version=1.0.0",
+      "attribution": "Tomasz Panecki / Instytut Historii PAN, Polska – województwa (ok. 1934), dataset 2023-06-26; CC BY 4.0, digitised from WIG 1934 map 1:1,000,000 edition 1",
+      "originalMapCatalog": "https://igrek.amzp.pl/details.php?id=1763947",
+      "originalMapArchive": "https://rcin.org.pl/dlibra/publication/41588/edition/29977",
+      "snapshotTimeStamp": "2026-12-29T23:16:12.342Z",
+      "sourceRegionCount": 17,
+      "sourceRegionIds": [
+        "a__1934_rp_wojewodztwa.1",
+        "a__1934_rp_wojewodztwa.2",
+        "a__1934_rp_wojewodztwa.3",
+        "a__1934_rp_wojewodztwa.4",
+        "a__1934_rp_wojewodztwa.5",
+        "a__1934_rp_wojewodztwa.6",
+        "a__1934_rp_wojewodztwa.7",
+        "a__1934_rp_wojewodztwa.8",
+        "a__1934_rp_wojewodztwa.9",
+        "a__1934_rp_wojewodztwa.10",
+        "a__1934_rp_wojewodztwa.11",
+        "a__1934_rp_wojewodztwa.12",
+        "a__1934_rp_wojewodztwa.13",
+        "a__1934_rp_wojewodztwa.14",
+        "a__1934_rp_wojewodztwa.15",
+        "a__1934_rp_wojewodztwa.16",
+        "a__1934_rp_wojewodztwa.17"
+      ],
+      "unionWkbSha256": "725373f518c3ba3156bd6e5bb0fda3ee2de6a22932868d16a7d4730cf8fadeab",
+      "unionAreaSquareDegrees": 50.78036859933914,
+      "internalAreaOverlapSquareDegrees": 4.588103337255234e-06,
+      "probeMembership": {
+        "Glubokoe": {
+          "regions": [
+            "Wileńskie"
+          ],
+          "withinPoland": true,
+          "distanceFromUnionBoundaryDegrees": 0.31464625226940507
+        },
+        "Disna": {
+          "regions": [
+            "Wileńskie"
+          ],
+          "withinPoland": true,
+          "distanceFromUnionBoundaryDegrees": 0.019956927101799082
+        },
+        "Dokshitsy": {
+          "regions": [
+            "Wileńskie"
+          ],
+          "withinPoland": true,
+          "distanceFromUnionBoundaryDegrees": 0.08543781151664921
+        },
+        "Radoshkovichi": {
+          "regions": [
+            "Wileńskie"
+          ],
+          "withinPoland": true,
+          "distanceFromUnionBoundaryDegrees": 0.021810537687231936
+        },
+        "Ostrog": {
+          "regions": [
+            "Wołyńskie"
+          ],
+          "withinPoland": true,
+          "distanceFromUnionBoundaryDegrees": 0.014145012768677459
+        },
+        "Turov": {
+          "regions": [],
+          "withinPoland": false,
+          "distanceFromUnionBoundaryDegrees": 0.10769324765168692
+        },
+        "Minsk": {
+          "regions": [],
+          "withinPoland": false,
+          "distanceFromUnionBoundaryDegrees": 0.36098085855147866
+        },
+        "Polotsk": {
+          "regions": [],
+          "withinPoland": false,
+          "distanceFromUnionBoundaryDegrees": 0.4389153977894347
+        },
+        "Pinsk": {
+          "regions": [
+            "Poleskie"
+          ],
+          "withinPoland": true,
+          "distanceFromUnionBoundaryDegrees": 1.1125325821564576
+        }
+      }
+    }
+  },
+  "roundedProbeCoordinatesLonLat": {
+    "Glubokoe": [
+      27.69,
+      55.14
+    ],
+    "Disna": [
+      28.21,
+      55.56
+    ],
+    "Dokshitsy": [
+      27.77,
+      54.89
+    ],
+    "Radoshkovichi": [
+      27.24,
+      54.16
+    ],
+    "Ostrog": [
+      26.52,
+      50.33
+    ],
+    "Turov": [
+      27.73,
+      52.07
+    ],
+    "Minsk": [
+      27.56,
+      53.9
+    ],
+    "Polotsk": [
+      28.77,
+      55.49
+    ],
+    "Pinsk": [
+      26.1,
+      52.12
+    ]
+  },
+  "annualStatesInspected": 21,
+  "interwarSourceProbeMismatchCount1922Through1938": 102,
+  "countLimit": "102 repeated point/year observations of source geometry, not independent legal errors; Radoshkovichi rounded point near old line; 1920/1921/1939 transition excluded from count",
+  "annualPointObservations": [
+    {
+      "year": 1920,
+      "transitionOrControl": true,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12530,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "f4903fa9163c685411573cc89e4850507ad3c815662a44d5de6400c82a17cd5b"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12530,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "f4903fa9163c685411573cc89e4850507ad3c815662a44d5de6400c82a17cd5b"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1921,
+      "transitionOrControl": true,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12530,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "f4903fa9163c685411573cc89e4850507ad3c815662a44d5de6400c82a17cd5b"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12530,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "f4903fa9163c685411573cc89e4850507ad3c815662a44d5de6400c82a17cd5b"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1922,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12530,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "f4903fa9163c685411573cc89e4850507ad3c815662a44d5de6400c82a17cd5b"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12530,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "f4903fa9163c685411573cc89e4850507ad3c815662a44d5de6400c82a17cd5b"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1923,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12530,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "f4903fa9163c685411573cc89e4850507ad3c815662a44d5de6400c82a17cd5b"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12530,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "f4903fa9163c685411573cc89e4850507ad3c815662a44d5de6400c82a17cd5b"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1924,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1925,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1926,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1927,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1928,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1929,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1930,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1931,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1932,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1933,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1934,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1935,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12590,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1936,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12738,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "c6063e0297e3411b1feb0b37375a127175c4fe2f58932ffb6dc6a1bdfd9ff440"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12738,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "c6063e0297e3411b1feb0b37375a127175c4fe2f58932ffb6dc6a1bdfd9ff440"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1937,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12738,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "c6063e0297e3411b1feb0b37375a127175c4fe2f58932ffb6dc6a1bdfd9ff440"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12738,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "c6063e0297e3411b1feb0b37375a127175c4fe2f58932ffb6dc6a1bdfd9ff440"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1938,
+      "transitionOrControl": false,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12738,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "c6063e0297e3411b1feb0b37375a127175c4fe2f58932ffb6dc6a1bdfd9ff440"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12738,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "c6063e0297e3411b1feb0b37375a127175c4fe2f58932ffb6dc6a1bdfd9ff440"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1939,
+      "transitionOrControl": true,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12817,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "7a47a0f3b1550966f19a8fbc18d4404fc0f7a4e1f40fe6bcaf520a52d41c702d"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Second Polish Republic",
+            "sourceIndex": 12817,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "7a47a0f3b1550966f19a8fbc18d4404fc0f7a4e1f40fe6bcaf520a52d41c702d"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1940,
+      "transitionOrControl": true,
+      "owners": {
+        "Glubokoe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Disna": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Dokshitsy": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Radoshkovichi": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Ostrog": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Turov": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Minsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Polotsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Pinsk": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ]
+      }
+    }
+  ],
+  "dryRun1934": {
+    "polishSource": {
+      "sourceName": "Second Polish Republic",
+      "sourceIndex": 12590,
+      "sourceFrom": 1924,
+      "sourceTo": 1935,
+      "geometryId": "7494cea15d94dfa24f867055f90c9ad263ec7b71133832d00fa54c7ad303270e"
+    },
+    "sovietSource": {
+      "sourceName": "Union of Soviet Socialist Republics",
+      "sourceIndex": 12720,
+      "sourceFrom": 1932,
+      "sourceTo": 1935,
+      "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+    },
+    "polandOldVsArchiveIoU": 0.8992307877601389,
+    "sovietToPolandSquareDegrees": 0.7935443676167684,
+    "sovietToPolandWkbSha256": "09b42d01b261ce069d538dc6e596aa31dd923010c9a09c08764d1b90c6a37728",
+    "sovietToPolandByExternalRegionSquareDegrees": {
+      "Wileńskie": 0.6973175517597936,
+      "Nowogrodzkie": 0.00596568850869763,
+      "Poleskie": 0.03232025427524044,
+      "Wołyńskie": 0.03364732576811755,
+      "Tarnopolskie": 0.02429354730491929
+    },
+    "polandToSovietTurovSquareDegrees": 0.36356690000486236,
+    "polandToSovietTurovWkbSha256": "2b7d4fb2639da15124cbf706799e7ce729f994e0179337450c475c266053ecba",
+    "turovSharedSovietBoundaryLengthDegrees": 1.8643026625194719,
+    "otherPolishResidualOutsideArchiveNotTransferredSquareDegrees": 1.2422324853462585,
+    "externalPolandOverlapWithThirdOwnersNotTransferred": [
+      {
+        "owner": {
+          "sourceName": "Republic of Latvia",
+          "sourceIndex": 12518,
+          "sourceFrom": 1920,
+          "sourceTo": 1935,
+          "geometryId": "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e"
+        },
+        "externalPolishOverlapSquareDegrees": 0.013136248700475792
+      },
+      {
+        "owner": {
+          "sourceName": "Kingdom of Romania",
+          "sourceIndex": 12528,
+          "sourceFrom": 1920,
+          "sourceTo": 1935,
+          "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+        },
+        "externalPolishOverlapSquareDegrees": 0.5924512472855727
+      },
+      {
+        "owner": {
+          "sourceName": "Free City of Danzig",
+          "sourceIndex": 12548,
+          "sourceFrom": 1920,
+          "sourceTo": 1935,
+          "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+        },
+        "externalPolishOverlapSquareDegrees": 0.020957504859655505
+      },
+      {
+        "owner": {
+          "sourceName": "Czechoslovakia",
+          "sourceIndex": 12576,
+          "sourceFrom": 1922,
+          "sourceTo": 1935,
+          "geometryId": "9969cecd9f8fe8b9a34ddc7d3aa310f7c1f1418944d963e2d12055d5b6e55809"
+        },
+        "externalPolishOverlapSquareDegrees": 0.3423212243677387
+      },
+      {
+        "owner": {
+          "sourceName": "Kingdom of Lithuania",
+          "sourceIndex": 12610,
+          "sourceFrom": 1924,
+          "sourceTo": 1935,
+          "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+        },
+        "externalPolishOverlapSquareDegrees": 0.9376279731957441
+      },
+      {
+        "owner": {
+          "sourceName": "Weimar Republic",
+          "sourceIndex": 12700,
+          "sourceFrom": 1932,
+          "sourceTo": 1935,
+          "geometryId": "1a2c235c4a5f2af9da82fed58b71f3450a1f8cae60da9008b947f41154f7b549"
+        },
+        "externalPolishOverlapSquareDegrees": 0.9700637201872757
+      }
+    ],
+    "preExistingThirdOwnerOverlapsUnchanged": [
+      {
+        "owner": {
+          "sourceName": "Free City of Danzig",
+          "sourceIndex": 12548,
+          "sourceFrom": 1920,
+          "sourceTo": 1935,
+          "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+        },
+        "polandBefore": 0.007054454652226961,
+        "polandAfter": 0.007054454652226961,
+        "sovietBefore": 0.0,
+        "sovietAfter": 0.0
+      }
+    ],
+    "newPolandWkbSha256": "48973103d16f3faba78854613a597c70b02b8591f80c70836d7d3e6c2b7e01ef",
+    "newSovietWkbSha256": "6a325aad56811686e5189471ba09abf40fa2f60d3a21fe61ea8fad8d963c0c42",
+    "newPolandSovietIntersectionSquareDegrees": 0.0,
+    "combinedTerritorySymmetricDifferenceSquareDegrees": 1.986258379993444e-16,
+    "probeChanges": [
+      {
+        "name": "Glubokoe",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Second Polish Republic",
+        "oldOwnerBoundaryDistanceDegrees": 0.20976908934931165,
+        "newOwnerBoundaryDistanceDegrees": 0.31464625226940507
+      },
+      {
+        "name": "Disna",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Second Polish Republic",
+        "oldOwnerBoundaryDistanceDegrees": 0.5029258593986914,
+        "newOwnerBoundaryDistanceDegrees": 0.019956927101799082
+      },
+      {
+        "name": "Dokshitsy",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Second Polish Republic",
+        "oldOwnerBoundaryDistanceDegrees": 0.30120816432462455,
+        "newOwnerBoundaryDistanceDegrees": 0.08543781151664921
+      },
+      {
+        "name": "Radoshkovichi",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Second Polish Republic",
+        "oldOwnerBoundaryDistanceDegrees": 0.0021344163418190627,
+        "newOwnerBoundaryDistanceDegrees": 0.021810537687232463
+      },
+      {
+        "name": "Ostrog",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Second Polish Republic",
+        "oldOwnerBoundaryDistanceDegrees": 0.04024493331023675,
+        "newOwnerBoundaryDistanceDegrees": 0.014145012768677459
+      },
+      {
+        "name": "Turov",
+        "before": "Second Polish Republic",
+        "after": "Union of Soviet Socialist Republics",
+        "oldOwnerBoundaryDistanceDegrees": 0.09441969607586041,
+        "newOwnerBoundaryDistanceDegrees": 0.10769324765168692
+      },
+      {
+        "name": "Minsk",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Union of Soviet Socialist Republics",
+        "oldOwnerBoundaryDistanceDegrees": 0.37565341855864065,
+        "newOwnerBoundaryDistanceDegrees": 0.36098085855147866
+      },
+      {
+        "name": "Polotsk",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Union of Soviet Socialist Republics",
+        "oldOwnerBoundaryDistanceDegrees": 0.9307363209138094,
+        "newOwnerBoundaryDistanceDegrees": 0.4389153977894347
+      },
+      {
+        "name": "Pinsk",
+        "before": "Second Polish Republic",
+        "after": "Second Polish Republic",
+        "oldOwnerBoundaryDistanceDegrees": 1.1626258478314786,
+        "newOwnerBoundaryDistanceDegrees": 1.1904001130375272
+      }
+    ]
+  },
+  "historicalSources": [
+    {
+      "title": "Riga peace text, 18 March 1921; NKID collection 1935 pp.119–146",
+      "url": "https://docs.historyrussia.org/ru/nodes/136134"
+    },
+    {
+      "title": "Presidential Library: Riga peace",
+      "url": "https://www.prlib.ru/history/619101"
+    },
+    {
+      "title": "Poland MFA archival documents: ratification exchange 30 April 1921",
+      "url": "https://www.gov.pl/web/rossija/-----6"
+    },
+    {
+      "title": "Presidential Library: West Belarus incorporation 1939",
+      "url": "https://www.prlib.ru/history/619685"
+    }
+  ],
+  "geometryEvidenceFileSha256": "7438435ab916acf6271263c5a3aba7f0db5507fa4f7897c64a1a78d72422111d",
+  "actualGeometryCardsChanged": 0,
+  "territorialFindingsClosed": 0
+}

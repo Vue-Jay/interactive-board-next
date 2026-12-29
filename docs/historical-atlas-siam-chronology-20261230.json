@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "908cff1021466ec6552b3b9967341e76e96bf4c6",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "mode": "dated-label-candidate-only",
+  "counts": {
+    "sourceRows": 1,
+    "annualLabelCorrections": 11,
+    "closedTerritorialCandidates": 0,
+    "closedDiscoveryFindings": 0
+  },
+  "period": {
+    "from": 1932,
+    "to": 1948,
+    "targetSpans": [
+      [
+        1932,
+        1938
+      ],
+      [
+        1945,
+        1948
+      ]
+    ],
+    "controlSpans": [
+      [
+        1931,
+        1931
+      ],
+      [
+        1939,
+        1944
+      ],
+      [
+        1949,
+        1956
+      ]
+    ]
+  },
+  "baselineBlocks": [
+    {
+      "from": 1931,
+      "to": 1940,
+      "file": "packs/5b3298f8ed0a3bbac8aae6f4181287a81a7fcc90fe9d744f32f3c97d6b5cb8b5.json",
+      "sha256": "5b3298f8ed0a3bbac8aae6f4181287a81a7fcc90fe9d744f32f3c97d6b5cb8b5"
+    },
+    {
+      "from": 1941,
+      "to": 1945,
+      "file": "packs/3b8ffaad9ddabe4aada17062ff1d82dea05ec5c7615d437e6c2c1cdaeee16c81.json",
+      "sha256": "3b8ffaad9ddabe4aada17062ff1d82dea05ec5c7615d437e6c2c1cdaeee16c81"
+    },
+    {
+      "from": 1946,
+      "to": 1950,
+      "file": "packs/575063422858d9fc4344bdd9be40ab49c11f572adb3769da0fb1ee8e87bbb9b4.json",
+      "sha256": "575063422858d9fc4344bdd9be40ab49c11f572adb3769da0fb1ee8e87bbb9b4"
+    },
+    {
+      "from": 1951,
+      "to": 1960,
+      "file": "packs/9828900a57c491a7858d37ca75d79c768d31d51bd85169b060b20457a51fa124.json",
+      "sha256": "9828900a57c491a7858d37ca75d79c768d31d51bd85169b060b20457a51fa124"
+    }
+  ],
+  "records": [
+    {
+      "sourceIndex": 12716,
+      "sourceName": "Kingdom of Thailand",
+      "sourceWikidata": "Q869",
+      "sourceFrom": 1932,
+      "sourceTo": 1955,
+      "entityId": "88ac5389fe4ad00e90903d38f88a866ece161f269723dda699ad3f4c24d3a452",
+      "geometryId": "a2644a92fd6b6de7257bf4e3f6151f071585a5ebf0980a14ac628ecc464e279d",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "previousRevisionId": "78172e4a8921aa8880ff75cdd1ece6f7695aa371f5432b85dbdad7199c1b82cf",
+      "ranges": [
+        {
+          "from": 1932,
+          "to": 1938,
+          "labelRu": "Королевство Сиам"
+        },
+        {
+          "from": 1939,
+          "to": 1944,
+          "labelRu": null
+        },
+        {
+          "from": 1945,
+          "to": 1948,
+          "labelRu": "Сиам (международное название)"
+        },
+        {
+          "from": 1949,
+          "to": 1955,
+          "labelRu": null
+        }
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://qdl.qa/en/archive/81055/vdc_100023731158.0x00003e",
+      "type": "dated primary Thai government notification translation, British Library IOR/R/15/2/1461 fol. 131r",
+      "evidence": "Thai acting Consul-General letter 19 July 1939 encloses Council of Ministers notification, effective 24 June 1939; English designation Thailand replaces Siam in state usage, legal uses unaffected"
+    },
+    {
+      "url": "https://prt.parliament.go.th/server/api/core/bitstreams/493b7c0c-2ee4-4fb0-8105-d42cd74616bd/content#page=2",
+      "type": "Thai Parliament official institutional history",
+      "evidence": "10 December 1932 permanent Constitution of Kingdom of Siam; first interim constitution 27 June 1932"
+    },
+    {
+      "url": "https://history.state.gov/historicaldocuments/frus1945v06/ch13",
+      "type": "US State Department diplomatic archive FRUS 1945 VI chapter 13, editorial note referencing Department of State Bulletin, 23 September 1945 p436",
+      "evidence": "Bhakdi notification 10 September 1945 records restored designation Siam as of 7 September"
+    },
+    {
+      "url": "https://www.un.org/en/about-us/member-states/thailand",
+      "type": "UN official Member States record",
+      "evidence": "11 May 1949 notification to Secretary-General of Siam changing name to Thailand"
+    },
+    {
+      "url": "https://digitallibrary.un.org/record/1474408/files/A_CN-2_R-93-EN.pdf#page=2",
+      "type": "primary UN official financial report quoting GA 151 (II) 15 Nov 1947",
+      "evidence": "admission as Siam 16 December 1946 and designation Siam in 1947"
+    }
+  ],
+  "limits": "Only labels by year; annual transition years use successor designation. 1939 notification is official usage, not assertion of precise later statute date. 1945 reversion concerned international usage; no claim of Thai-language autonym change. 1939–44 and 1949–55 unchanged; original polygon, entity identity, candidate territorial status, conflicts, wartime acquisitions and postwar settlements remain unreviewed."
+}

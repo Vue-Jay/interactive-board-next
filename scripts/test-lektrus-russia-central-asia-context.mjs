@@ -46,7 +46,7 @@ assert.equal(count,58);
 for(let y of [1867,1917])assert.equal(historicalRealmContext('Russian Empire',y),null);
 assert.equal(historicalRealmContext('Khanate of Khiva',1917),null);
 assert.equal(historicalRealmContext('Emirate of Bukhara',1920),null);
-assert.equal(historicalRealmContext('USSR',1925),null);
+const sov1925=historicalRealmContext('USSR',1925);assert.ok(sov1925);assert.doesNotMatch(sov1925.description,/Бухар|Хорезм/);assert.match(sov1925.title,/Рижск/);
 assert.equal(historicalRealmContext('USSR',1940),null);
 for(let name of ['Soviet republics before the formation of the USSR (source aggregate)','Советские республики до образования СССР (сводный контур источника)'])assert.ok(historicalRealmContext(name,1921));
 assert.ok(historicalRealmContext('Denmark',1948));assert.equal(historicalRealmContext('Denmark',1947),null);

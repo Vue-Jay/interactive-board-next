@@ -1,3 +1,4 @@
+import {historicalRigaBorderContext} from './lektrusHistoricalRigaBorderContext.ts';
 /** Evidence-led political dependencies; the source shape is not a legal survey. */
 export function historicalRealmContext(name:string,year:number){
  // The atlas omits the protectorates' separate polygons for these years.
@@ -27,6 +28,7 @@ export function historicalRealmContext(name:string,year:number){
    {label:'Союзный договор РСФСР и Бухары, 4 марта 1921',url:'https://docs.historyrussia.org/ru/nodes/342257'},
    {label:'Постановление ЦИК СССР, 27 октября 1924',url:'https://docs.historyrussia.org/ru/nodes/394597-postanovlenie-tsentralnogo-ispolnitelnogo-komiteta-o-razmezhevanii-sovetskih-respublik-v-sredney-azii-i-o-vhozhdenii-v-soyuz-ssr-uzbekskoy-sovetskoy-sotsialisticheskoy-respubliki-i-turkmenskoy-sovetskoy-sotsialisticheskoy-respubliki-27-oktyabrya-1924-g'}]};
  }
+ const riga=historicalRigaBorderContext(name,year); if(riga)return riga;
  if(!['Denmark','Kingdom of Denmark','Дания'].includes(name)||year<1948||year>2024)return null;
  const faroe='Фарерские острова обладают автономией в составе Королевства Дания с 23 марта 1948 года.';
  const greenland=year>=2009?'Гренландия получила расширенное самоуправление в 2009 году, оставаясь частью Королевства Дания.':year>=1979?'Гренландия получила домашнее правление в 1979 году, оставаясь частью Королевства Дания.':'Домашнее правление Гренландии началось позднее, в 1979 году.';

@@ -308,6 +308,16 @@ const datedGapTransitions=[
 // Dated city/settlement evidence from Russia discovery artifact 15630449969.
 // These locators flag contradictions and source gaps; they never replace polygons.
 const russianDatedCenters=[
+ {id:'rus-kerch-treaty-1772-1774',from:1773,to:1782,lon:36.47,lat:45.35,
+  title:'Керчь — российская крепость по договорам 1772 и 1774 гг.',
+  group:'История России — уточнение исторической принадлежности',
+  description:'Карасубазарский договор 1772 г. оставлял Керчь и Еникале за Россией; это подтверждено статьёй XIX Кючук-Кайнарджийского договора 1774 г. До присоединения остального полуострова в 1783 г. крепости составляли отдельную российскую территорию. Исходный годовой слой не покрывает современный городской ориентир Керчи, поэтому точка не является восстановленной границей крепости, уезда или береговой линии.',
+  sources:['https://historyrussia.org/otdeleniya/respublika-krym/cbornik-dokumentov-posvyashchennykh-zaklyucheniyu-v-1772-godu-karasubazarskogo-traktata.html','https://www.vostlit.info/Texts/Dokumenty/Turk/XVIII/1760-1780/Traktat_Kucuk_Karnaji_1774/text.phtml']},
+ {id:'rus-sviyazhsk-fort-1551',from:1551,to:1551,lon:48.65277778,lat:55.77027778,
+  title:'Свияжск — русская крепость (основана в 1551 г.)',
+  group:'История России — уточнение исторической принадлежности',
+  description:'В 1551 г. Иван IV основал Свияжск; в том же году Горная сторона перешла под русскую власть. Исходный годовой контур всё ещё относит городскую точку к Казанскому ханству. Координаты Успенского монастыря по ЮНЕСКО служат современным ориентиром на острове, а не точной границей крепости или датой внутригодового среза.',
+  sources:['https://whc.unesco.org/en/decisions/6898/','https://whc.unesco.org/en/list/1525/maps/','https://tatarica.org/ru/razdely/istoriya/srednie-veka/gosudarstva/kazanskoe-hanstvo']},
  {id:'rus-semipalatinsk-city-gap',from:1782,to:1847,lon:80.25,lat:50.41,
   title:'Семипалатинск — уездный город Российской империи',
   group:'История России — уточнение исторической принадлежности',

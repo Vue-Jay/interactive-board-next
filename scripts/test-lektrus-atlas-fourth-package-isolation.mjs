@@ -1,0 +1,11 @@
+// Strict full-manifest change set across every pinned pack, not a broad allowlist.
+import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';
+import {sha256,PINNED_SOURCE_SHA256} from './build-lektrus-historical-timeline.mjs';
+const roots=process.argv.slice(2);assert.equal(roots.length,2);
+const manifests=roots.map(r=>JSON.parse(fs.readFileSync(path.join(r,'manifest.json'))));for(const m of manifests)assert.equal(m.source.sha256,PINNED_SOURCE_SHA256);
+const targets=new Set();for(const n of ['rostov-suzdal-chronology','taman-chronology','galicia-volhynia-chronology','galicia-reunification','cambodia-chronology','siam-chronology','russia-kazan-review','russia-crimean-chronology-review']){const d=JSON.parse(fs.readFileSync(new URL('../docs/historical-atlas-'+n+'-20261230.json',import.meta.url)));for(const r of d.rows??d.records){assert.equal(typeof r.sourceIndex,'number');targets.add(r.sourceIndex);}}
+assert.equal(targets.size,41);
+function groups(rows){const map=new Map();for(const r of rows){let a=map.get(r.sourceIndex);if(!a){a=[];map.set(r.sourceIndex,a)}a.push(r);}for(const a of map.values())a.sort((x,y)=>x.id.localeCompare(y.id));return map;}
+let changed=0,geometryChecks=0;const actual=new Set();assert.equal(manifests[0].blocks.length,79);assert.equal(manifests[1].blocks.length,79);
+for(let i=0;i<79;i++){const [a,b]=manifests.map(m=>m.blocks[i]);assert.deepEqual([a.from,a.to],[b.from,b.to]);if(a.sha256===b.sha256)continue;changed++;const [p,q]=roots.map((r,j)=>{const d=j?b:a;const raw=fs.readFileSync(path.join(r,d.file));assert.equal(sha256(raw),d.sha256);return JSON.parse(raw);});assert.deepEqual(p.geometries,q.geometries,'geometry map '+a.from);assert.deepEqual(p.coverageGaps,q.coverageGaps);assert.deepEqual(p.territorialIssues,q.territorialIssues);geometryChecks++;const [left,right]=[p,q].map(x=>groups(x.records));for(const idx of new Set([...left.keys(),...right.keys()])){try{assert.deepEqual(left.get(idx),right.get(idx))}catch(e){if(!targets.has(idx))throw new Error('Unplanned source row '+idx+' '+a.from);actual.add(idx);}}}
+assert.deepEqual(actual,targets); console.log(JSON.stringify({packs:79,changedPacks:changed,unchangedPacks:79-changed,exactGeometryMaps:geometryChecks,changedSourceIndices:[...actual].sort((a,b)=>a-b),coverageChanges:0}));

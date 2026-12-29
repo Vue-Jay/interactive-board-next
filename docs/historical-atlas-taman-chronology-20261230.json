@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "908cff1021466ec6552b3b9967341e76e96bf4c6",
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "sourceName": "Kievan Rus'",
+  "sourceWikidata": "Q1108445",
+  "entityId": "9f8a7cb455fd3a431457fa31d9c3739a719f4fdb9f04c2799397157d8aedc3c7",
+  "rows": [
+    {
+      "findingId": "7269cc3f968579ba002c",
+      "sourceIndex": 5569,
+      "sourceFrom": 1236,
+      "sourceTo": 1240,
+      "previousRevisionId": "d55dc8df34e56ff43118bca5213440af86e43ba3c6a06d8c7db7ddc1705447a9",
+      "geometryId": "32903c2c56e684171b89b68d3534f8f1bafaa26400ba330b03e3eb78535b24eb",
+      "segments": [
+        [
+          1236,
+          1240
+        ]
+      ]
+    }
+  ],
+  "baselineBlocks": [
+    {
+      "from": 1201,
+      "to": 1300,
+      "file": "packs/88f941c5ce938bcce52df79a753dde25419776616026b640f8777a3065ac3ea8.json",
+      "sha256": "88f941c5ce938bcce52df79a753dde25419776616026b640f8777a3065ac3ea8"
+    }
+  ],
+  "annualLabelClarifications": 5,
+  "unchangedControlYears": 6,
+  "sources": [
+    {
+      "url": "https://archaeolog.ru/media/books_2023/paromov_2023.pdf",
+      "note": "Ю.М. Паромов, ИА РАН, 2023, с.24–25"
+    }
+  ],
+  "geometryUnresolved": {
+    "bbox": [
+      36.748737,
+      45.038776,
+      37.216339,
+      45.431332
+    ],
+    "representativePoint": [
+      36.985301,
+      45.202307
+    ],
+    "areaSquareDegrees": 0.12235583855363075,
+    "otherCandidatePolityIntersectionSquareDegrees": 0,
+    "note": "No alternative historical attribution; no mask/demotion/transfer."
+  },
+  "territorialClosures": 0,
+  "discoveryClosures": 0
+}

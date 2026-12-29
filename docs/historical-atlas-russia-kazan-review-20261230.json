@@ -1,0 +1,195 @@
+{
+  "schemaVersion": 1,
+  "baseCommit": "88b052ae3504232e3a966de3819aa613ec06efb5",
+  "integrationPrerequisite": "Prior Eastern Georgia review exports actual editorialSegments; prior Siberian chronology import present in integration context. Scope untouched; only separate dated locator for 1551.",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "patchSha256": "53e0e2c006e067b8c9f786ff9ae63eb81c25d26206c3273844ef130d3f940c50",
+  "integrationBaseGeneratorSha256": "5e99d5f7e3e0b16ed00a763ceb33cee060380e464c7b804c30d5efd687e5eed7",
+  "status": "candidate political-status and conquest chronology review; Sviyazhsk unresolved point; full generated and browser acceptance pending",
+  "counts": {
+    "annualCardsReviewedLocally": 71,
+    "KazanAnnualCards": 65,
+    "RussiaAnnualCards": 6,
+    "sourceRecords": 6,
+    "unchangedKazanYears1440to1486": 47,
+    "unchangedRussiaYears1558to1563": 6,
+    "newDatedLocatorYearsWithGeographyOpen": 1,
+    "sourceCoordinatesChanged": 0,
+    "historicalFindingClosed": 0,
+    "territorialFindingClosed": 0
+  },
+  "records": [
+    {
+      "sourceIndex": 7214,
+      "sourceName": "Khanate of Kazan",
+      "sourceWikidata": "Q186537",
+      "sourceWikipedia": "Khanate of Kazan",
+      "sourceSeshatId": "ru_kazan_khanate",
+      "sourceFrom": 1450,
+      "sourceTo": 1491,
+      "geometryId": "a64efcc75b48609669cabbed0e4244c4bb631a3d76d471e03dd75222589e90f4",
+      "entityId": "f646caa8cc454a256ecd5c2e6233d275d62da2ed0c4a19b00ca81c3d267f5c02",
+      "from": 1487,
+      "to": 1491,
+      "baselineRevision": "70cc4a1bfdcdac00ecfc3058d4c33575c88d79fdb1b8b54f4b4fe4e0a9fb73b1",
+      "discoveryFinding": "a546955c3b92e3b48111",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 5
+    },
+    {
+      "sourceIndex": 7612,
+      "sourceName": "Khanate of Kazan",
+      "sourceWikidata": "Q186537",
+      "sourceWikipedia": "Khanate of Kazan",
+      "sourceSeshatId": "ru_kazan_khanate",
+      "sourceFrom": 1492,
+      "sourceTo": 1501,
+      "geometryId": "690a33584736ecfc724bb8bdfe952efd26549b198eb16b2e8c3f8b016c2b3993",
+      "entityId": "f646caa8cc454a256ecd5c2e6233d275d62da2ed0c4a19b00ca81c3d267f5c02",
+      "from": 1492,
+      "to": 1501,
+      "baselineRevision": "b08e9cc308c88e988ef549db40ceea49a94355f4ba88eb9b0f3762c105de6958",
+      "discoveryFinding": "6694d58efcb47de98150",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 10
+    },
+    {
+      "sourceIndex": 7694,
+      "sourceName": "Khanate of Kazan",
+      "sourceWikidata": "Q186537",
+      "sourceWikipedia": "Khanate of Kazan",
+      "sourceSeshatId": "ru_kazan_khanate",
+      "sourceFrom": 1502,
+      "sourceTo": 1546,
+      "geometryId": "381e4d9c8a7cfe21032784990606879988ced4a50145c1d3a72ae96572c277f7",
+      "entityId": "f646caa8cc454a256ecd5c2e6233d275d62da2ed0c4a19b00ca81c3d267f5c02",
+      "from": 1502,
+      "to": 1546,
+      "baselineRevision": "40efe2dc3406bf386e0db138f2b40d2cb978ee963d9b93e9bdec8342c9b1c4e2",
+      "discoveryFinding": "387c43d5d68dc22b038d",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 45
+    },
+    {
+      "sourceIndex": 8108,
+      "sourceName": "Khanate of Kazan",
+      "sourceWikidata": "Q186537",
+      "sourceWikipedia": "Khanate of Kazan",
+      "sourceSeshatId": "ru_kazan_khanate",
+      "sourceFrom": 1547,
+      "sourceTo": 1551,
+      "geometryId": "381e4d9c8a7cfe21032784990606879988ced4a50145c1d3a72ae96572c277f7",
+      "entityId": "f646caa8cc454a256ecd5c2e6233d275d62da2ed0c4a19b00ca81c3d267f5c02",
+      "from": 1547,
+      "to": 1551,
+      "baselineRevision": "dc6c921861a850699a3e874b144706cca0a875c9ec3a550dc976ae4693f7f67f",
+      "discoveryFinding": "13617579bd762a931f86",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 5
+    },
+    {
+      "sourceIndex": 8184,
+      "sourceName": "Tsardom of Russia",
+      "sourceWikidata": "Q186096",
+      "sourceWikipedia": "Tsardom of Russia",
+      "sourceSeshatId": "ru_moskva_rurik_dyn",
+      "sourceFrom": 1552,
+      "sourceTo": 1555,
+      "geometryId": "8bdd0a3e53ee73099c731ba19ca8069d6d11e863d12f37e43c5fe9874b0ab6cf",
+      "entityId": "5267469e511bbcf15c08a85aabd1900072ec4293246fe599b20d01e1ef5e4a3f",
+      "from": 1552,
+      "to": 1555,
+      "baselineRevision": "1fdcbc4ee2923965aacadea0a58b4fa0e96828a941095d065b9619792abfdee3",
+      "discoveryFinding": "7deada6ac1b3d4adda33",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 4
+    },
+    {
+      "sourceIndex": 8202,
+      "sourceName": "Tsardom of Russia",
+      "sourceWikidata": "Q186096",
+      "sourceWikipedia": "Tsardom of Russia",
+      "sourceSeshatId": "ru_moskva_rurik_dyn",
+      "sourceFrom": 1556,
+      "sourceTo": 1563,
+      "geometryId": "eefa2ae68e7d6b3830735abfe8c9a9546ff0656a5a393c3a3940b9b17723e934",
+      "entityId": "5267469e511bbcf15c08a85aabd1900072ec4293246fe599b20d01e1ef5e4a3f",
+      "from": 1556,
+      "to": 1557,
+      "baselineRevision": "417cc9d18efef55e709cb135c935ba6baf25abfec165d2249641b5db05f0f77b",
+      "discoveryFinding": "5146bd309bf079e00115",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 2
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://journals.rcsi.science/2308-152X/article/view/362283",
+      "kind": "Primary chronicle source comparison and diplomatic document excerpts, Golden Horde Review scholarly study",
+      "fact": "1487 distinct chronicle witnesses, 9 July capture, 14 July installation of Muhammad Amin; Moscow’s 1490 diplomatic letter describes the political act; 1502 return of Muhammad Amin. No territorial cadastral reconstruction."
+    },
+    {
+      "url": "https://tatarica.org/ru/razdely/istoriya/srednie-veka/moskovskij-protektorat",
+      "kind": "Institute of Tatar Encyclopedia and Regional Studies reference",
+      "fact": "Moscow protectorate established 1487, contested/interrupted through 1521; change of khans 1495–1502, 1505–06 war and 1507 peace, Shah Ali 1519–21, end of protectorate 1521."
+    },
+    {
+      "url": "https://tatarica.org/ru/razdely/istoriya/srednie-veka/gosudarstva/kazanskoe-hanstvo",
+      "kind": "Institute of Tatar Encyclopedia and Regional Studies historical reference",
+      "fact": "Giray dynasty; Jan Ali invited by pro-Moscow council in 1531 and ended rule in 1535; Safa Giray, contested throne 1545–46, regency in 1549–51; Sviyazhsk foundation and Mountain Side transition 1551; Russian conquest 1552 and resistance through 1556–57."
+    },
+    {
+      "url": "https://drevlit.ru/texts/g/gerbershtein7.php",
+      "kind": "Primary account of Sigismund von Herberstein (published text; contemporary context, not a geographical survey)",
+      "fact": "Distinct Kazan state, Sahib Giray and Muscovite campaigns of 1523–24."
+    },
+    {
+      "url": "https://whc.unesco.org/en/decisions/6898/",
+      "kind": "UNESCO World Heritage Committee Decision 2017, primary institutional document",
+      "fact": "Foundation of Sviyazhsk by Ivan IV in 1551, heritage and historical role."
+    },
+    {
+      "url": "https://whc.unesco.org/en/list/1525/maps/",
+      "kind": "UNESCO official geographical data",
+      "fact": "Coordinate of the Assumption Cathedral and Monastery on town-island: N55°46′13″ E48°39′10″. Used only as modern town screening point, not surveyed fortress border."
+    },
+    {
+      "url": "https://www.prlib.ru/history/619591",
+      "kind": "Presidential Library chronology",
+      "fact": "Capture of Kazan 2 October 1552 Julian calendar; earlier Sviyazhsk fortress construction."
+    },
+    {
+      "url": "https://tatarica.org/ru/razdely/istoriya/srednie-veka/znachimye-sobytiya/kazanskaya-vojna-1552-1556-gg",
+      "kind": "Institute of Tatar Encyclopedia and Regional Studies historical reference",
+      "fact": "Continuing armed resistance 1552–1556, local control varied after capital conquest."
+    }
+  ],
+  "geographicLimits": {
+    "point": [
+      48.65277778,
+      55.77027778
+    ],
+    "sourceCoordinate": "N55 46 13 / E48 39 10 UNESCO",
+    "1551": "Point under Khanate of Kazan source 8108 and not Tsardom of Russia. Independent primary UNESCO institution documents fort founded within 1551. Precise snapshot day unknown; no whole-year assertion.",
+    "1552": "Point under Tsardom of Russia source 8184.",
+    "action": "Dated informational unresolved marker in 1551; no polygon insertion, transfer, border inference or new global scope anchor. Dedicated focused test validates exact point/date; global anchors are screened for all 5424 years, so adding one would broaden unrelated audit coverage without review."
+  },
+  "validation": {
+    "local": [
+      "ACTUAL editorialSegments plus validateHistoricalPack, historicalYearState and map adapter on real baseline: all 71 reviewed; source metadata, geometry, role preserved; wrong QID/hash/sourceIndex/name/year pins rejected. PASS",
+      "47 source years before 1487 and 6 after 1557 unchanged in content; split interval IDs only as required. All unrelated rows, visible layers and pre-existing coverage gaps unchanged. PASS",
+      "UNESCO coordinate conversion validated; actual 1551 point gap and 1552 Russian point checked; dated locator only 1551. PASS",
+      "git apply --check on actual atlas-integration-night-next: PASS"
+    ],
+    "fullGenerated": "pending",
+    "browser": "pending",
+    "command": "node scripts/test-lektrus-russia-kazan-chronology.mjs PREVIOUS_PACKAGE_ATLAS NEW_ATLAS --with-7537-review",
+    "strictComparison": "Default strict; parent-approved optional flag only sourceIndex 7537 at 1482–1486, independently verified in companion test. All other source/year combinations are strictly compared; negative flag/boundary tests pass."
+  }
+}

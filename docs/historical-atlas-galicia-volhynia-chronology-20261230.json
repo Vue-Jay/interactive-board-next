@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "908cff1021466ec6552b3b9967341e76e96bf4c6",
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "sourceName": "Galicia-Volhynia",
+  "sourceWikidata": "Q239502",
+  "entityId": "324ab3a75223ec84cb11047a699a1e5cd1b66f0bbb29c0e1e014ff25bca60890",
+  "rows": [
+    {
+      "findingId": "b7edb3c863ad7a585d74",
+      "sourceIndex": 6191,
+      "sourceFrom": 1326,
+      "sourceTo": 1343,
+      "previousRevisionId": "626761005f6b882b963a3f9e27afb470c85c0f9cb3cda98feb9ea6be76aae390",
+      "geometryId": "1ab799241d2c248cc5ca8c14cb5da8ec53604edcccb0fbd80d21f982a42190f8",
+      "segments": [
+        [
+          1326,
+          1339
+        ],
+        [
+          1340,
+          1343
+        ]
+      ]
+    },
+    {
+      "findingId": "8d5eb6f6f6ed8fb8a9e8",
+      "sourceIndex": 6356,
+      "sourceFrom": 1344,
+      "sourceTo": 1351,
+      "previousRevisionId": "fceff96276a7a291a180ec0a2f1ad6b7ca6ea16305b8637ff93d496ad4e216d9",
+      "geometryId": "1ab799241d2c248cc5ca8c14cb5da8ec53604edcccb0fbd80d21f982a42190f8",
+      "segments": [
+        [
+          1344,
+          1351
+        ]
+      ]
+    }
+  ],
+  "baselineBlocks": [
+    {
+      "from": 1301,
+      "to": 1400,
+      "file": "packs/27c79cf4df923227e69d844ab386f0d007553cd63f1f98447dd13d417ae042d8.json",
+      "sha256": "27c79cf4df923227e69d844ab386f0d007553cd63f1f98447dd13d417ae042d8"
+    }
+  ],
+  "annualLabelClarifications": 12,
+  "unchangedControlYears": 18,
+  "sources": [
+    {
+      "url": "https://publications.hse.ru/pubs/share/direct/306054036.pdf",
+      "note": "П.С. Стефанович, ИРИ РАН/ВШЭ, Российская история 2019, DOI 10.31857/S086956870005909-0, с.116"
+    },
+    {
+      "url": "https://www.pravenc.ru/text/161541.html",
+      "note": "А.В. Назаренко и соавт."
+    }
+  ],
+  "geometryUnresolved": {
+    "areaSquareDegrees": 10.4094384569,
+    "adjacentPolandLithuaniaHungaryCoveragePercent": 0,
+    "note": "No demotion/transfer, no blank holes."
+  },
+  "territorialClosures": 0,
+  "discoveryClosures": 0
+}

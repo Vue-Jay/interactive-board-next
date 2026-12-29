@@ -2961,6 +2961,14 @@
       "note": "City anchor only, not complete territory; transitional year excluded."
     },
     {
+      "anchor": "kerch",
+      "from": 1775,
+      "to": 1782,
+      "pattern": "^Russian Empire$",
+      "source": "https://www.vostlit.info/Texts/Dokumenty/Turk/XVIII/1760-1780/Traktat_Kucuk_Karnaji_1774/text.phtml",
+      "note": "Article XIX retained Kerch and Yenikale for Russia in 1774. This existing modern city anchor is an approximate locator, not a reconstruction of fort or district boundaries; transition year excluded."
+    },
+    {
       "anchor": "simferopol",
       "from": 1784,
       "to": 1916,

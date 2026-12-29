@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "c6f7da7",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "mode": "dated-label-candidate-only",
+  "counts": {
+    "sourceRows": 2,
+    "annualLabelCorrections": 7,
+    "closedTerritorialCandidates": 0,
+    "closedDiscoveryFindings": 0
+  },
+  "period": {
+    "from": 1989,
+    "to": 1995,
+    "boundaryControlYears": [
+      1978,
+      1979,
+      1988,
+      1996,
+      1997
+    ]
+  },
+  "baselineBlocks": [
+    {
+      "from": 1971,
+      "to": 1980,
+      "file": "packs/2d5589da6894d9c3536cc00829ded6331441b1620975fb6fccc5a5a639aae8e0.json",
+      "sha256": "2d5589da6894d9c3536cc00829ded6331441b1620975fb6fccc5a5a639aae8e0"
+    },
+    {
+      "from": 1981,
+      "to": 1990,
+      "file": "packs/af6382df82ac18905ebc77dff523414b0b9dca20129818eb66ddeb8802f465d8.json",
+      "sha256": "af6382df82ac18905ebc77dff523414b0b9dca20129818eb66ddeb8802f465d8"
+    },
+    {
+      "from": 1991,
+      "to": 2000,
+      "file": "packs/7db0077ded3f17e1e3cb91c4b9601051af7e92f1c4c7c305b1df90256c094226.json",
+      "sha256": "7db0077ded3f17e1e3cb91c4b9601051af7e92f1c4c7c305b1df90256c094226"
+    }
+  ],
+  "records": [
+    {
+      "sourceIndex": 13402,
+      "sourceName": "People's Republic of Kampuchea",
+      "sourceWikidata": "Q867778",
+      "sourceFrom": 1979,
+      "sourceTo": 1991,
+      "entityId": "c841f93ae0c96e2bbb37f4e6144ec5717771ca470eb3b63903e9ffdb6b9a773e",
+      "geometryId": "dcf2d9ce05d1537c39402e00b6c96beb10cc106a95b02459a91146148bc6c6d2",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "previousRevisionId": "3f0b12e7ea60fcc5efe12abf7d015592fdfe4f4d1469ae0d4afb690b37d7ba5f",
+      "ranges": [
+        {
+          "from": 1979,
+          "to": 1988,
+          "labelRu": null
+        },
+        {
+          "from": 1989,
+          "to": 1990,
+          "labelRu": "Государство Камбоджа (правительство; исходный контур)"
+        },
+        {
+          "from": 1991,
+          "to": 1991,
+          "labelRu": "Государство Камбоджа (переходное урегулирование; исходный контур)"
+        }
+      ]
+    },
+    {
+      "sourceIndex": 13523,
+      "sourceName": "People's Republic of Kampuchea",
+      "sourceWikidata": "Q867778",
+      "sourceFrom": 1992,
+      "sourceTo": 1995,
+      "entityId": "c841f93ae0c96e2bbb37f4e6144ec5717771ca470eb3b63903e9ffdb6b9a773e",
+      "geometryId": "dcf2d9ce05d1537c39402e00b6c96beb10cc106a95b02459a91146148bc6c6d2",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "previousRevisionId": "539b73457d4819fee898cd74aec68c1177f697aa3998d51bc481bc960d024829",
+      "ranges": [
+        {
+          "from": 1992,
+          "to": 1992,
+          "labelRu": "Государство Камбоджа (переходное урегулирование; исходный контур)"
+        },
+        {
+          "from": 1993,
+          "to": 1995,
+          "labelRu": "Королевство Камбоджа"
+        }
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://cambodia.ohchr.org/sites/default/files/Treaty-report/State%20Report%20CERD.C.KHM_.8-13_15062009E.pdf#page=6",
+      "type": "official government report CERD/C/KHM/13",
+      "evidence": "paragraphs 13–16, page 6: renaming in 1989, Paris settlement and election, constitution effective 24 September 1993"
+    },
+    {
+      "url": "https://treaties.un.org/doc/publication/unts/volume%201663/v1663.pdf#page=48",
+      "type": "primary international agreement, UN Treaty Series 1663",
+      "evidence": "23 October 1991 Paris Final Act paragraph 11, Supreme National Council represents Cambodia in the settlement"
+    },
+    {
+      "url": "https://cambodia.ohchr.org/sites/default/files/Constitution%20%28ENG%29-1993%20with%20Amendments-1999.pdf#page=3",
+      "type": "constitution official English text via OHCHR",
+      "evidence": "Article 1 identifies restored Kingdom/constitutional monarchy"
+    },
+    {
+      "url": "https://digitallibrary.un.org/record/97341?ln=en&v=pdf",
+      "type": "UN Security Council resolution 668 (1990)",
+      "evidence": "20 September 1990 endorses framework and external representation by Supreme National Council, so former government label does not represent unified Cambodian sovereignty"
+    }
+  ],
+  "limits": "Only labels by year; no source geometry, identity, conflicts, international-recognition timeline, or control claims are closed. Annual 1993 uses successor title under existing year-end convention. The source outline is identical across both revisions and remains candidate."
+}

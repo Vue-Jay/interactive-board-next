@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "908cff1021466ec6552b3b9967341e76e96bf4c6",
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "sourceName": "Principality of Rostov-Suzdal",
+  "sourceWikidata": "Q83546",
+  "entityId": "3bfcea1e259de3e1421a4189ba2ec1f9e6fd3371d91d55a789e430220fb45004",
+  "rows": [
+    {
+      "findingId": "f1c030ad23fc9b4109a2",
+      "sourceIndex": 4826,
+      "sourceFrom": 1126,
+      "sourceTo": 1226,
+      "previousRevisionId": "25d65b22b1524780cb3b67dd683a84d7229992ca9f469aab33446b8d67e1afbd",
+      "geometryId": "65e36894a162cb7d7161819d1e12c9328f4d036fe0a54b4a1dea190c02c47de0",
+      "segments": [
+        [
+          1126,
+          1156
+        ],
+        [
+          1157,
+          1226
+        ]
+      ]
+    },
+    {
+      "findingId": "7fcf1c2b92c9cb6f85f2",
+      "sourceIndex": 5533,
+      "sourceFrom": 1227,
+      "sourceTo": 1235,
+      "previousRevisionId": "14c1f35b1e0e6e7cccb7fbcc1bd9d9c7d79385b8497db3e7e07abe30bb01ecc0",
+      "geometryId": "6c094279d25c25cb91a49728d95077e533c83dde444d082dd3512612a9985b29",
+      "segments": [
+        [
+          1227,
+          1235
+        ]
+      ]
+    },
+    {
+      "findingId": "ac4210c794f128aa6ec6",
+      "sourceIndex": 5593,
+      "sourceFrom": 1236,
+      "sourceTo": 1240,
+      "previousRevisionId": "6ebefd5318306980f12509e98029ad29d56cb77c63a9ba56c5c73a18d7f6d47f",
+      "geometryId": "eb594b6fc75cb8ff7ed4653e55dcfe70d4580316ecf9de57dd6fe2ef6756fe9a",
+      "segments": [
+        [
+          1236,
+          1240
+        ]
+      ]
+    }
+  ],
+  "baselineBlocks": [
+    {
+      "from": 1101,
+      "to": 1200,
+      "file": "packs/b182e0fc4911272af4144bacbbd6b69c6d3e02d173f75991a1f410a60b1ea41c.json",
+      "sha256": "b182e0fc4911272af4144bacbbd6b69c6d3e02d173f75991a1f410a60b1ea41c"
+    },
+    {
+      "from": 1201,
+      "to": 1300,
+      "file": "packs/88f941c5ce938bcce52df79a753dde25419776616026b640f8777a3065ac3ea8.json",
+      "sha256": "88f941c5ce938bcce52df79a753dde25419776616026b640f8777a3065ac3ea8"
+    }
+  ],
+  "annualLabelClarifications": 84,
+  "unchangedControlYears": 35,
+  "sources": [
+    {
+      "url": "https://www.pravenc.ru/text/2661836.html",
+      "note": "Православная энциклопедия «Россия»"
+    },
+    {
+      "url": "https://history.ru/encyclopedia/rostovo-suzdalskoe-knyazhestvo",
+      "note": "История РФ, 1157 и перенос центра"
+    }
+  ],
+  "territorialClosures": 0,
+  "discoveryClosures": 0
+}

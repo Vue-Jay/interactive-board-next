@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "908cff1021466ec6552b3b9967341e76e96bf4c6",
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "sourceName": "Principality of Galicia-Volhynia",
+  "sourceWikidata": "Q239502",
+  "entityId": "fc9ed353499d9389937f0bd050376d105df285c52abe69a211b1b1b3fce732d9",
+  "rows": [
+    {
+      "findingId": "4689137ac3b8db602d28",
+      "sourceIndex": 5333,
+      "sourceFrom": 1206,
+      "sourceTo": 1209,
+      "previousRevisionId": "81c09492a11bffcdc273a9e6067d35bb958d28a0769007d6f801100de41cbcbc",
+      "geometryId": "c952093f90d88c4240c521640457c28425fe4d8d7a96264be8d8c2808784aa39",
+      "segments": [
+        [
+          1206,
+          1209
+        ]
+      ]
+    },
+    {
+      "findingId": "6d838e676e4521d3bbbd",
+      "sourceIndex": 5357,
+      "sourceFrom": 1210,
+      "sourceTo": 1215,
+      "previousRevisionId": "47375bb6db8e3e423db156ef41eda63c4e77970c4c8bff506efd557ecc64d2fc",
+      "geometryId": "c1cf0d394e3e838a57daa503c227e539d8e46e94d69d7d56b469d68dba70c1fc",
+      "segments": [
+        [
+          1210,
+          1215
+        ]
+      ]
+    },
+    {
+      "findingId": "b95a4b626caf1c07b194",
+      "sourceIndex": 5405,
+      "sourceFrom": 1216,
+      "sourceTo": 1219,
+      "previousRevisionId": "74fbe82a81beaa210c173e992348263e310aa93a639fb6bdcbb9e302637f15f5",
+      "geometryId": "c952093f90d88c4240c521640457c28425fe4d8d7a96264be8d8c2808784aa39",
+      "segments": [
+        [
+          1216,
+          1219
+        ]
+      ]
+    },
+    {
+      "findingId": "8b8d6d911e93d11639ad",
+      "sourceIndex": 5476,
+      "sourceFrom": 1220,
+      "sourceTo": 1226,
+      "previousRevisionId": "57c78dfa3d27eb22571cb0ed64a26b9c92d209bc33061a16d977b4757645046c",
+      "geometryId": "4dcf5e4208aeb4a405172a46ded45eff867676fb1e44c20695be719769c0e56c",
+      "segments": [
+        [
+          1220,
+          1226
+        ]
+      ]
+    },
+    {
+      "findingId": "a8b9d402418d57166afe",
+      "sourceIndex": 5548,
+      "sourceFrom": 1227,
+      "sourceTo": 1235,
+      "previousRevisionId": "43c7ef43d0bea161ad8fe4205c5704022aaf9645e06b2ac571f317de779c7078",
+      "geometryId": "3609ab9a4745b918427eb0ac35b4f971d1945a420af232fe044a28e121979511",
+      "segments": [
+        [
+          1227,
+          1235
+        ]
+      ]
+    },
+    {
+      "findingId": "0da2980bfd0f598d1993",
+      "sourceIndex": 5559,
+      "sourceFrom": 1236,
+      "sourceTo": 1240,
+      "previousRevisionId": "9a9acccd6bcb99e88c8fcf43c1dd1b91954ef6374e8b3e736200469cf9842c0e",
+      "geometryId": "3609ab9a4745b918427eb0ac35b4f971d1945a420af232fe044a28e121979511",
+      "segments": [
+        [
+          1236,
+          1237
+        ],
+        [
+          1238,
+          1240
+        ]
+      ]
+    }
+  ],
+  "baselineBlocks": [
+    {
+      "from": 1201,
+      "to": 1300,
+      "file": "packs/88f941c5ce938bcce52df79a753dde25419776616026b640f8777a3065ac3ea8.json",
+      "sha256": "88f941c5ce938bcce52df79a753dde25419776616026b640f8777a3065ac3ea8"
+    }
+  ],
+  "annualLabelClarifications": 32,
+  "unchangedControlYears": 7,
+  "sources": [
+    {
+      "url": "https://www.pravenc.ru/text/161541.html",
+      "note": "А.В. Назаренко, Галицкая Русь"
+    }
+  ],
+  "territorialAttributionsUnchanged": [
+    5333,
+    5357,
+    5405
+  ],
+  "part1Hash": "247e34a9261db750a4cd04f0d57d847986e82990f17385b83bbb8f7c9fe16cad",
+  "territorialClosures": 0,
+  "discoveryClosures": 0
+}
