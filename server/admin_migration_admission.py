@@ -2,8 +2,14 @@
 import os
 
 
+def forward_cutover_paused():
+    # The same opt-out as ordinary native creation. Never use this for
+    # already admitted boards or reverse migration.
+    return os.getenv("LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS")=="true"
+
+
 def persistent_cutover_available(gateway):
-    return (gateway is not None and gateway.new_boards
+    return (not forward_cutover_paused() and gateway is not None and gateway.new_boards
         and getattr(gateway,"persistent_imports",False)
         and os.getenv("LEKTRUS_ADMIN_MIGRATION_ENABLED")=="true")
 

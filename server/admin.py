@@ -20,6 +20,7 @@ from share_links import GUEST_HOURS, GUEST_DISPOSABLE, guest_storage_stats, clea
 from materials import material_path
 from board_templates import template_path
 from feedback_mail import feedback_email_address, send_test_emails
+from admin_migration_admission import forward_cutover_paused
 
 
 def require_admin(user):
@@ -532,6 +533,7 @@ def make_admin_router(current_user) -> APIRouter:
             "title": row["title"], "owner_name": row["owner_name"],
             "owner_email": row["owner_email"], "member_count": row["member_count"],
             "engine_marker": row["engine_marker"],
+            "migration_forward_paused": forward_cutover_paused(),
             "created_at": row["created_at"].isoformat(),
             "updated_at": row["updated_at"].isoformat(),
             "deleted_at": row["deleted_at"].isoformat() if row["deleted_at"] else None,
@@ -561,6 +563,8 @@ def make_admin_router(current_user) -> APIRouter:
     @router.get("/api/v1/admin/boards/{board_id}/migration-preflight")
     async def admin_migration_preflight(board_id: UUID, request: Request, user=Depends(current_user)):
         require_admin(user)
+        if forward_cutover_paused():
+            return {"board_id":str(board_id),"version":None,"status":"blocked","reason":"migration_activation_disabled"}
         from admin_board_migration import preliminary_board_check
         from app import _subscribers
         from board_sync_journal import server_sync_journal
@@ -573,6 +577,8 @@ def make_admin_router(current_user) -> APIRouter:
     async def admin_migration_prepare(board_id: UUID, payload: MigrationPreparationInput,
                                       request: Request, user=Depends(current_user)):
         require_admin(user)
+        if forward_cutover_paused():
+            return {"board_id":str(board_id),"version":payload.expected_version,"status":"blocked","reason":"migration_activation_disabled"}
         from admin_board_migration import preliminary_board_check
         from app import _subscribers
         from board_sync_journal import server_sync_journal
@@ -590,6 +596,8 @@ def make_admin_router(current_user) -> APIRouter:
     async def admin_migration_confirm(board_id: UUID, payload: MigrationConfirmationInput,
                                       request: Request, user=Depends(current_user)):
         require_admin(user)
+        if forward_cutover_paused():
+            return {"board_id":str(board_id),"version":payload.expected_version,"status":"blocked","reason":"migration_activation_disabled"}
         from admin_migration_clearance import confirm_migration_clearance
         from app import _subscribers
         from board_sync_journal import server_sync_journal
@@ -720,6 +728,7 @@ def make_admin_router(current_user) -> APIRouter:
             "title": row["title"], "owner_name": row["owner_name"],
             "owner_email": row["owner_email"], "member_count": row["member_count"],
             "engine_marker": row["engine_marker"],
+            "migration_forward_paused": forward_cutover_paused(),
             "created_at": row["created_at"].isoformat(),
             "updated_at": row["updated_at"].isoformat(),
             "deleted_at": row["deleted_at"].isoformat() if row["deleted_at"] else None,

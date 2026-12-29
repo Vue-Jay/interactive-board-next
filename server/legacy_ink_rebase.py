@@ -212,12 +212,21 @@ def rebase_overlapping_erase(base, current, delta, gesture, actor, allow_covered
         # by unrelated objects. The full ID order and collision proof above
         # still apply to every object; the full snapshot has a separate cap.
         reason("affected_geometry_limit")
+        validated_spans={id(s.item):s for s in source_spans.values()}
         for target,doc in ((base_groups,base),(current_groups,current)):
             relevant=[item for item in doc["items"] if item.get("inkRoot",item["id"]) in roots]
             if len(relevant)>MAX_CUT_REBASE_ITEMS or encoded_bytes(relevant)>MAX_CUT_REBASE_BYTES:
                 return None
             for item in relevant:
-                target[item.get("inkRoot",item["id"])].append(span(item))
+                # The removed fragments were already validated. Verified
+                # forward replay also preserves the identical item dict for
+                # unchanged fragments. Reuse only within this proof and only
+                # by exact object identity, never by ID or lineage alone.
+                validated=validated_spans.get(id(item))
+                if validated is None or validated.item is not item:
+                    validated=span(item)
+                    validated_spans[id(item)]=validated
+                target[validated.root].append(validated)
         reason("current_geometry")
         source_groups={root:[] for root in roots}
         for source in source_spans.values():source_groups[source.root].append(source)

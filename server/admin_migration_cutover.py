@@ -10,7 +10,7 @@ from ink_legacy_backfill import _install_locked_frozen_baseline
 from ink_frozen_activation import _audit_locked_frozen_candidate,_activate_locked_frozen_candidate
 from admin_migration_clearance import require_migration_clearance
 from ink_writer_admission import read_admission_on_connection
-from admin_migration_admission import persistent_cutover_available,persistent_import_on_connection,remember_persistent_import
+from admin_migration_admission import forward_cutover_paused,persistent_cutover_available,persistent_import_on_connection,remember_persistent_import
 
 
 def test_cutover_available(gateway,board):
@@ -20,7 +20,7 @@ def test_cutover_available(gateway,board):
 
  
 def cutover_available(gateway,board):
-    return test_cutover_available(gateway,board) or persistent_cutover_available(gateway)
+    return not forward_cutover_paused() and (test_cutover_available(gateway,board) or persistent_cutover_available(gateway))
 
 
 async def rollback_available(conn,gateway,board):
@@ -51,7 +51,7 @@ async def imported_rollback_entry_available(conn,gateway,board):
 
 async def activate_admin_migration(pool,board,actor,clearance_id,version,digest,attachment_digest,*,gateway,legacy_busy):
     persistent=persistent_cutover_available(gateway)
-    if not persistent and not test_cutover_available(gateway,board):
+    if not cutover_available(gateway,board):
         raise ValueError("migration_activation_disabled")
     async with pool.acquire() as conn,conn.transaction():
         await conn.execute("SET LOCAL lock_timeout = '5s'")

@@ -1136,6 +1136,7 @@ export type SelfhostAdminBoard={
   id:string;owner_id:string;title:string;owner_name:string;owner_email:string;
   member_count:number;created_at:string;updated_at:string;deleted_at:string|null;
   engine_marker?:"legacy"|"native"|"imported"|"frozen"|"unknown";
+  migration_forward_paused?:boolean;
 };
 export type AdminMigrationPreflight={board_id:string;version:number|null;status:"candidate"|"blocked"|"prepared"|"confirmed"|"activated";reason:string;object_count?:number;asset_count?:number;sticker_count?:number;sticker_points?:number;source_digest?:string;prepared_at?:string;attachment_digest?:string|null;attachment_bytes?:number;clearance_id?:string;expires_at?:string;offline_verified?:false;activation_available?:boolean;persistent_available?:boolean;editable_objects?:boolean;epoch?:number};
 // Server-side file audit and lossless replay can outlast ordinary API reads.

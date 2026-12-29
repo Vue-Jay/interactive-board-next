@@ -145,3 +145,42 @@ def test_dense_scope_rejects_many_affected_fragments():
     detail={}
     assert rebase_overlapping_erase(base,current,request,"erase:dense","guest",True,detail) is None
     assert detail["cut_rebase_reason"]=="affected_geometry_limit"
+
+
+def test_replayed_unchanged_fragments_reuse_only_identical_validated_items(monkeypatch):
+    from collections import Counter
+    import legacy_ink_rebase as rebase
+    first = {"id":"first", "kind":"shape"}
+    source = line("root", a=0, b=1, root="root")
+    # Nearby surviving spans of the same family retained by the server's
+    # authenticated forward replay. Their dictionaries are shared exactly.
+    sibling = line("sibling", a=2, b=3, root="root")
+    last = {"id":"last", "kind":"text"}
+    base = doc([first, source, sibling, last])
+    remote = {"items":{"remove":["root"], "upsert":[
+        line("peer-left", a=0, b=.6, root="root"),
+        line("peer-right", a=.7, b=1, root="root"),
+    ],"order":["first","peer-left","peer-right","sibling","last"]}}
+    current = apply_delta(base, remote)
+    assert current["items"][3] is sibling
+    requested = cut(a=.5,b=.65)
+    requested["items"]["order"].insert(-1,"sibling")
+    span_calls = Counter()
+    real_span = rebase.span
+    def track(item):
+        span_calls[id(item)] += 1
+        return real_span(item)
+    monkeypatch.setattr(rebase, "span", track)
+    result = rebase.rebase_overlapping_erase(base,current,requested,"erase:partial","guest",True)
+    assert result.pop("covered_roots") == ["root"]
+    items = apply_delta(current,result)["items"]
+    assert spans(items) == [(0,.5),(.7,1),(2,3)]
+    assert items[-2] is sibling and items[-1] is last
+    assert span_calls[id(source)] == span_calls[id(sibling)] == 1
+    # A distinct dictionary with the same ID must not inherit trust from
+    # the historical sibling: it could have been moved or locked by a peer.
+    for field,value in (("x",sibling["x"]+11),("locked",True)):
+        changed = {**sibling,field:value}
+        invalid = doc([*current["items"][:3],changed,last])
+        assert rebase.rebase_overlapping_erase(base,invalid,requested,"erase:partial","guest",True) is None
+        assert span_calls[id(changed)] == 1
