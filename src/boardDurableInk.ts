@@ -53,6 +53,12 @@ export function writeDurableInk(items:Item[],ink:InkStyle,path:Point[],zoom:numb
   return items.map(i=>i===sticker?{...i,stickerInk:attached}:i);
  }
  const next={...stroke(ink.id,ink.kind,reduced,ink.color,ink.weight,zoom,true),createdBy:author};
+ // A growing stroke normally remains the last inserted item. Avoid two full
+ // scans of a large lesson just to replace that last immutable entry.
+ if(items[items.length-1]?.id===ink.id){
+  const updated=items.slice();updated[updated.length-1]=next;return updated;
+ }
+ // A peer may have appended a different item meanwhile; preserve its order.
  return items.some(i=>i.id===ink.id)?items.map(i=>i.id===ink.id?next:i):[...items,next];
 }
 export function peerRemovedDurableInk(base:readonly Item[],remote:readonly Item[],identity:InkIdentity):boolean{

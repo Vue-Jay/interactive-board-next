@@ -106,6 +106,14 @@ assert.equal(cutWithUntouched.length, 3);
 assert.equal(cutWithUntouched[2], nearby, "other strokes must be preserved");
 assert.equal(eraseInkAlongPath([untouched,nearby],[point(2500,0)],10,()=>true,"stroke")[0],nearby);
 assert.equal(eraseInkAlongPath([locked],[point(2500,0)],10,()=>false,"stroke")[0],locked);
+const distant=Array.from({length:3000},(_,i)=>({...nearby,id:'far-'+i,x:10000+i*30}));
+for(const mode of ["partial","stroke"]){
+ let permissionChecks=0;
+ const miss=eraseInkAlongPath(distant,[point(2500,0)],10,()=>{permissionChecks++;return true},mode);
+ assert.equal(miss,distant,"A blank sweep keeps the exact source array");
+ assert.equal(permissionChecks,0,"Far away strokes do not require per-frame permission checks");
+}
+
 const rotatedLine={...stroke(),rotation:90};
 assert.equal(eraseInkAlongPath([rotatedLine],[point(2500,1000)],5,()=>true,"stroke").length,0,"rotated strokes are hit in their displayed position");
 assert.equal(eraseInkAlongPath([rotatedLine],[point(4000,0)],5,()=>true,"stroke")[0],rotatedLine);
@@ -168,6 +176,16 @@ for(const kind of ["pen","marker"]){
  assert.equal(b[0].createdBy,"pupil");
  assert.equal(b[0].points.length,2);
  assert.equal(a[0].points.length,1,"Previously sent snapshot must be immutable");
+ const earlier={...nearby,id:"older-"+kind};
+ const active=[earlier,a[0]];
+ const grown=writeDurableInk(active,style,[{x:0,y:0},{x:100,y:0}],1,"pupil");
+ assert.strictEqual(grown[0],earlier);
+ assert.strictEqual(active[1],a[0]);
+ const peer={...nearby,id:"peer-"+kind};
+ const withPeer=writeDurableInk([a[0],peer],style,[{x:0,y:0},{x:100,y:0}],1,"pupil");
+ assert.strictEqual(withPeer[1],peer,"A later peer stroke keeps its z-order");
+ assert.equal(withPeer[0].id,style.id);
+
  const erased=eraseInkAlongPath(b,[{x:50,y:0}],7,()=>true,"stroke");
  assert.ok(peerRemovedDurableInk(b,erased,style),"Confirmed deletion retires the active stroke");
  assert.ok(!peerRemovedDurableInk([],[],style),"An unacknowledged new stroke is not falsely deleted");

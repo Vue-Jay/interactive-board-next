@@ -168,33 +168,33 @@ export function eraseInkAlongPath(items: Item[], path: Point[], radius: number,
     minX=Math.min(minX,p.x);minY=Math.min(minY,p.y);
     maxX=Math.max(maxX,p.x);maxY=Math.max(maxY,p.y);
   }
-  if(mode==="stroke"){
-    const remaining=items.filter(item=>{
-      if((item.kind!=="pen"&&item.kind!=="marker")||item.hidden||!canErase(item))return true;
-      const pad=radius+(item.weight??3)/2;
-      // Rotated items need their expanded world bounds; never discard a
-      // long vertical stroke merely because its stored bounds are horizontal.
-      if(!item.rotation&&(item.x>maxX+pad||item.x+item.width<minX-pad||item.y>maxY+pad||item.y+item.height<minY-pad))return true;
-      return !inkTouchesEraser(item,path,radius);
-    });
-    return remaining.length===items.length?items:remaining;
-  }
-  const output:Item[]=[];
-  let changed=false;
-  for(const item of items){
-    if((item.kind!=="pen"&&item.kind!=="marker") || item.hidden || !canErase(item) || !item.points?.length){
-      output.push(item);continue;
-    }
+  const candidate=(item:Item):item is Item&{points:Point[]}=>{
+    if((item.kind!=="pen"&&item.kind!=="marker")||item.hidden||!item.points?.length)return false;
     const pad=radius+(item.weight??3)/2;
-    if(!item.rotation&&(item.x>maxX+pad || item.x+item.width<minX-pad ||
-      item.y>maxY+pad || item.y+item.height<minY-pad)){
-      output.push(item);continue;
+    // Rotated items still require their exact displayed world geometry.
+    return (!!item.rotation||!(item.x>maxX+pad||item.x+item.width<minX-pad||
+      item.y>maxY+pad||item.y+item.height<minY-pad))&&canErase(item);
+  };
+  if(mode==="stroke"){
+    let remaining:Item[]|undefined;
+    for(let i=0;i<items.length;i++){
+      const item=items[i];
+      if(candidate(item)&&inkTouchesEraser(item,path,radius)){remaining??=items.slice(0,i);continue;}
+      remaining?.push(item);
     }
+    return remaining??items;
+  }
+  // An eraser moving through blank space must not allocate a new board-sized
+  // result on every frame. Start the copy only when the first real cut occurs.
+  let output:Item[]|undefined;
+  for(let i=0;i<items.length;i++){
+    const item=items[i];
+    if(!candidate(item)){output?.push(item);continue;}
     // Partial erasing must hit the displayed world geometry, just like the
     // whole-stroke mode. Flatten rotated ink only after a real intersection.
-    let source=item;
+    let source:Item=item;
     if(item.rotation){
-      if(!inkTouchesEraser(item,path,radius)){output.push(item);continue;}
+      if(!inkTouchesEraser(item,path,radius)){output?.push(item);continue;}
       const angle=item.rotation*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle);
       const cx=item.x+item.width/2,cy=item.y+item.height/2;
       source=piece({...item,rotation:undefined},item.points.map(p=>{
@@ -203,10 +203,11 @@ export function eraseInkAlongPath(items: Item[], path: Point[], radius: number,
       }));
     }
     const fragments=eraseInkSweep(source,path,radius);
-    if(fragments.length!==1 || fragments[0]!==item)changed=true;
-    output.push(...fragments);
+    if(fragments.length===1&&fragments[0]===item){output?.push(item);continue;}
+    output??=items.slice(0,i);
+    for(const fragment of fragments)output.push(fragment);
   }
-  return changed?output:items;
+  return output??items;
 }
 
 /** A stroke eraser removes the original ID as soon as ANY ink is touched.

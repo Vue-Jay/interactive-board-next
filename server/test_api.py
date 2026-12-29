@@ -806,6 +806,10 @@ async def test_partial_journal_batch_preserves_pupil_rows(client):
          "raster_pixels":16770000,"raster_layers":12,"local_backup_valid":False,
          "local_backup_chars":6000000,"local_backup_write_ms":12,"local_backup_failed":True,"local_backup_pending":False},
         {"event":"board_work_sample","version":5,"work_phase":"revision_receive","count":3,"max_ms":121,"elapsed_ms":200},
+        {"event":"board_work_sample","version":5,"work_phase":"eraser_geometry","count":2,"max_ms":35,"elapsed_ms":55},
+        {"event":"board_work_sample","version":5,"work_phase":"eraser_frame","count":2,"max_ms":48,"elapsed_ms":73},
+        {"event":"board_work_sample","version":5,"work_phase":"eraser_finish","count":1,"max_ms":42,"elapsed_ms":42},
+        {"event":"board_work_sample","version":5,"work_phase":"ink_raster","count":1,"max_ms":28,"elapsed_ms":28},
         {"event":"action_trace_batch","traces":[{"kind":"document_revision","trace_id":"revision:5","version":5,
          "phase":"received","server_revision_at_ms":1000,"server_committed_at_ms":1200,"time_ms":1300,"clock":"server"}]},
         {"event":"board_active_performance","version":5,"count":210,"slow_frames":3,"max_ms":81,"window_ms":4000}]})
@@ -821,8 +825,8 @@ async def test_partial_journal_batch_preserves_pupil_rows(client):
     assert checkpoint["raster_pixels"]==16770000 and checkpoint["raster_layers"]==12
     assert checkpoint["local_backup_chars"]==6000000 and checkpoint["local_backup_failed"] is True
     assert checkpoint["local_backup_valid"] is False and checkpoint["local_backup_pending"] is False
-    work=next(event for event in events if event["event"]=="board_work_sample")
-    assert work["work_phase"]=="revision_receive" and work["max_ms"]==121
+    work={event["work_phase"]:event["max_ms"] for event in events if event["event"]=="board_work_sample"}
+    assert work=={"revision_receive":121,"eraser_geometry":35,"eraser_frame":48,"eraser_finish":42,"ink_raster":28}
     trace=next(event for event in events if event["event"]=="action_trace_batch")["traces"][0]
     assert trace["server_committed_at_ms"]-trace["server_revision_at_ms"]==200
     active=next(event for event in events if event["event"]=="board_active_performance")

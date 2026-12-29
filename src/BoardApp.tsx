@@ -3302,14 +3302,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const personalRedoAvailable=()=>authorityEditor?authorityEditor.session.canRedo():personalHistory.current.cursor<personalHistory.current.entries.length;
 
   const [fingerprintReader]=useState(createDocumentFingerprintReader);
-  type WorkPhase="fingerprint"|"draft_serialize"|"revision_receive"|"long_task";
+  type WorkPhase="fingerprint"|"draft_serialize"|"revision_receive"|"eraser_geometry"|"eraser_frame"|"eraser_finish"|"ink_raster"|"long_task";
   const workSamples=useRef(new Map<WorkPhase,{count:number;max:number;total:number}>());
-  const recordBoardWork=(phase:WorkPhase,elapsed:number)=>{
+  const recordBoardWork=useCallback((phase:WorkPhase,elapsed:number)=>{
     if(!selfhostMode||document.hidden||elapsed<8)return;
     const previous=workSamples.current.get(phase)??{count:0,max:0,total:0};
     previous.count++;previous.max=Math.max(previous.max,elapsed);previous.total+=elapsed;
     workSamples.current.set(phase,previous);
-  };
+  },[selfhostMode]);
+  const reportInkRasterWork=useCallback((elapsed:number)=>recordBoardWork("ink_raster",elapsed),[recordBoardWork]);
   const measureBoardWork=<T,>(phase:WorkPhase,run:()=>T):T=>{
     if(!selfhostMode)return run();
     const started=performance.now();
@@ -4387,17 +4388,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const path=g.path;
     g.path=[];
     const before=itemsRef.current;
-    const erased=eraseInkAlongPath(before,path,g.weight/2,
-      item=>canRemoveBoardItem(item,authUser.id,isStudent,isBoardOwner),g.mode);
-    let stickerChanged=false;
+    const erased=measureBoardWork("eraser_geometry",()=>eraseInkAlongPath(before,path,g.weight/2,
+      item=>canRemoveBoardItem(item,authUser.id,isStudent,isBoardOwner),g.mode));
     const sweep=eraserSweepBounds(path);
-    const withStickers=erased.map(item=>{
-      if(item.kind!=="sticky"||item.hidden||item.locked||!canTransformBoardObject(item))return item;
+    let withStickers:Item[]|undefined;
+    for(let i=0;i<erased.length;i++){
+      const item=erased[i];
+      if(item.kind!=="sticky"||item.hidden||item.locked||!canTransformBoardObject(item))continue;
       const next=eraseStickerInk(item,path,g.weight/2,g.mode,sweep);
-      if(next!==item)stickerChanged=true;
-      return next;
-    });
-    const changed=stickerChanged?withStickers:erased;
+      if(next!==item){withStickers??=erased.slice();withStickers[i]=next;}
+    }
+    const changed=withStickers??erased;
     if(changed===before){
       // Moving through blank space has no document change to commit. Do not
       // overtake a checkpoint that still contains an actual erase.
@@ -4453,7 +4454,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(inkPaintFrame.current!==null)return;
     inkPaintFrame.current=requestAnimationFrame(()=>{
       inkPaintFrame.current=null;
-      flushSync(()=>paintDurableEraser());
+      // Like the pen, keep the model/snapshot synchronous but let React
+      // batch the actual paint with other updates in this frame. Pointer-up
+      // still commits synchronously; the live checkpoint is unchanged.
+      measureBoardWork("eraser_frame",paintDurableEraser);
     });
   };
   const finishEraser=(point:Point|null)=>{
@@ -4466,7 +4470,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     eraserSession.current=null;
     if(g.changed){
       // One undo operation, with all intermediate samples already in the model.
-      flushSync(()=>commit(itemsRef.current,{immediatePaint:true,previousItems:g.before}));
+      measureBoardWork("eraser_finish",()=>flushSync(()=>commit(itemsRef.current,{immediatePaint:true,previousItems:g.before})));
       updateInkSnapshot();
       flushSave();
     }
@@ -9797,7 +9801,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     const busy = !!(editing || tableEditorId || checklistEditorId || quizEditorId || flashcardEditorId || formulaEditorId || frameNotesEditorId);
     const dirty = canEdit && (busy ||
-      sharedBoardFingerprint(currentDocument()) !== acknowledgedSharedContent.current);
+      documentFingerprint(currentDocument()) !== acknowledgedSharedContent.current);
     const decision = dirty || !!pendingRemote.current ? "conflict" : "apply";
     try {
       const data=parseRealtimeDocument(row.document,validatedRemoteItems.current);
@@ -9810,10 +9814,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         // again, including delayed pointer samples and the final pointer-up.
         drawing.inkInterrupted=true;lastInkGesture.current=null;cancelInkCheckpoint();setActiveDrawingId(null);
       }
-      if (isOwnRemoteRevision(row, authUser.id, lastAttempt.current)) {
+      if (isOwnRemoteRevision(row, authUser.id, lastAttempt.current, documentFingerprint)) {
         remoteVersion.current = row.version;
         acknowledgedDocument.current = lastAttempt.current!.fingerprint;
-        acknowledgedSharedContent.current = sharedBoardFingerprint(data);
+        acknowledgedSharedContent.current = documentFingerprint(data);
         acknowledgedBoardData.current = data;
         confirmAttachmentDecisions(data);
         return;
@@ -10150,10 +10154,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if(latest.version>(remoteVersion.current??-1))journalActivity.current();
         const row={board_id:latest.board_id,version:latest.version,document:latest.document,
           updated_at:latest.updated_at??"",updated_by:latest.updated_by,committed_at_ms:latest.committed_at_ms,ink_cursors:latest.ink_cursors};
-        // A cursor is optional (hidden administrators, HTTP catch-up).
-        // Give peer geometry urgent priority during pointer input, but do
-        // not force a synchronous commit for an unrelated own text ACK.
-        const urgent=!!gesture.current||!!eraserSession.current||!!latest.ink_cursors?.length;
+        // Foreign revisions still get the urgent paint path during input,
+        // with or without a cursor. Same-account echoes also reconcile fully,
+        // but do not force a second React commit in our own pointer frame.
+        const peerCursor=row.ink_cursors?.some(cursor=>cursor.user_id!==authUser.id)??false;
+        const urgent=peerCursor||(row.updated_by!==authUser.id&&row.version>(remoteVersion.current??-1)&&
+          (!!gesture.current||!!eraserSession.current));
         return urgent?flushSync(()=>receiveRemote.current(row)):receiveRemote.current(row);
       },setRealtimeStatus,()=>deferredRemote.current?.version??-1);
     }
@@ -12559,7 +12565,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <AuthorityLiveInk key={entry.key} id={entry.key} source={authorityEditor.liveInk} cursors={remoteCursorStore} author={authUser.id}/>:null;
               if (entry.kind === "ink") return (
                 <ViewerInkLayer key={entry.key} strokes={entry.strokes} bounds={entry.bounds}
-                  view={view} viewport={boardViewportSize} maxPixels={rasterBudgets.get(entry.key)} pixelRatio={rasterDpr} />
+                  view={view} viewport={boardViewportSize} maxPixels={rasterBudgets.get(entry.key)} pixelRatio={rasterDpr} onPaintWork={selfhostMode?reportInkRasterWork:undefined} />
               );
               // Collaborative editor previews may contain OLD geometry. Never let a
               // delayed preview put a dragged/resized object back on screen.

@@ -66,9 +66,44 @@ export function indexInkStrokes(strokes:readonly Item[]):InkSpatialIndex{
   return finishIndex(spans,longSpans);
 }
 
+/** A local cut commonly replaces an early stroke with two fragments.
+ * Thousands of unchanged suffix strokes then move one z-order slot, although
+ * their bounds and relative ordering have not changed. Reuse both matching
+ * ends of the old index instead of rebuilding/sorting every span. */
+function updateShiftedInkIndex(previous:InkSpatialIndex,before:readonly Item[],after:readonly Item[],maxChanges:number):InkSpatialIndex{
+  let prefix=0;
+  while(prefix<before.length&&prefix<after.length&&before[prefix]===after[prefix])prefix++;
+  let oldEnd=before.length,newEnd=after.length;
+  while(oldEnd>prefix&&newEnd>prefix&&before[oldEnd-1]===after[newEnd-1]){oldEnd--;newEnd--;}
+  if(oldEnd-prefix>maxChanges||newEnd-prefix>maxChanges)return indexInkStrokes(after);
+  const shift=newEnd-oldEnd;
+  const kept=(span:InkSpan):InkSpan|null=>{
+    if(span.order<prefix)return span;
+    if(span.order<oldEnd)return null;
+    return shift?{...span,order:span.order+shift}:span;
+  };
+  const added:InkSpan[]=[],longSpans:InkSpan[]=[];
+  for(let order=prefix;order<newEnd;order++){
+    const span=inkSpan(after[order],order);
+    if(span)(isLong(span)?longSpans:added).push(span);
+  }
+  for(const old of previous.longSpans){const span=kept(old);if(span)longSpans.push(span);}
+  longSpans.sort((a,b)=>a.order-b.order);
+  added.sort(spanOrder);
+  const spans:InkSpan[]=[];
+  let cursor=0;
+  for(const old of previous.spans){
+    const span=kept(old);if(!span)continue;
+    while(cursor<added.length&&spanOrder(added[cursor],span)<0)spans.push(added[cursor++]);
+    spans.push(span);
+  }
+  while(cursor<added.length)spans.push(added[cursor++]);
+  return finishIndex(spans,longSpans);
+}
+
 /** Successive committed ink runs usually replace one growing stroke or append
  * a handful of strokes. Reuse unchanged spans at their exact z-order slot,
- * sort only the changed spans and linearly merge the two sorted sequences.
+ * or across a small contiguous insertion/removal that shifts their slots.
  * Large reorder/erase/import changes take the established full-build path.
  * Never mutate the previous committed index, including during React effects.
  */
@@ -80,7 +115,7 @@ export function updateInkSpatialIndex(previous:InkSpatialIndex,before:readonly I
   for(let i=0;i<after.length;i++){
     if(before[i]===after[i])continue;
     changed.push(i);
-    if(changed.length>maxChanges)return indexInkStrokes(after);
+    if(changed.length>maxChanges)return updateShiftedInkIndex(previous,before,after,maxChanges);
   }
   if(!changed.length&&before.length===after.length)return previous;
   const added:InkSpan[]=[],longSpans:InkSpan[]=[];

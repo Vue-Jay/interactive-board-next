@@ -40,9 +40,9 @@ function maskedTile(item:Item, left:number, top:number, sx:number, sy:number, ca
  * No board data or ink geometry is changed.
  */
 const ViewerInkLayer = memo(function ViewerInkLayer({
-  strokes, bounds, view, viewport,maxPixels=MAX_INK_CANVAS_PIXELS,pixelRatio=window.devicePixelRatio||1,
+  strokes, bounds, view, viewport,maxPixels=MAX_INK_CANVAS_PIXELS,pixelRatio=window.devicePixelRatio||1,onPaintWork,
 }: {
-  strokes: Item[]; bounds: InkBounds; view: View; viewport: ViewportSize;maxPixels?:number;pixelRatio?:number;
+  strokes: Item[]; bounds: InkBounds; view: View; viewport: ViewportSize;maxPixels?:number;pixelRatio?:number;onPaintWork?:(elapsed:number)=>void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cacheRef = useRef<RasterCache | null>(null);
@@ -69,6 +69,8 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const paintStarted=onPaintWork?performance.now():0;
+    try{
     if (viewport.width <= 0 || viewport.height <= 0 || view.zoom <= 0) {
       if (canvas.width || canvas.height) { canvas.width = 0; canvas.height = 0; }
       cacheRef.current = null;
@@ -230,12 +232,13 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
       paint.restore();
     }
     ctx.restore();
-  }, [strokes, bounds, view.x, view.y, view.zoom, viewport.width, viewport.height,maxPixels,dpr,contextEpoch]);
+    }finally{if(onPaintWork)onPaintWork(performance.now()-paintStarted);}
+  }, [strokes, bounds, view.x, view.y, view.zoom, viewport.width, viewport.height,maxPixels,dpr,contextEpoch,onPaintWork]);
 
   return <canvas ref={canvasRef} width={0} height={0} className="viewer-ink-canvas" aria-hidden="true"
     style={{ position: "absolute", pointerEvents: "none", maxWidth: "none", maxHeight: "none" }} />;
 },(a,b)=>a.view.x===b.view.x&&a.view.y===b.view.y&&a.view.zoom===b.view.zoom&&
- a.viewport.width===b.viewport.width&&a.viewport.height===b.viewport.height&&a.maxPixels===b.maxPixels&&a.pixelRatio===b.pixelRatio&&
+ a.viewport.width===b.viewport.width&&a.viewport.height===b.viewport.height&&a.maxPixels===b.maxPixels&&a.pixelRatio===b.pixelRatio&&a.onPaintWork===b.onPaintWork&&
  a.bounds.x===b.bounds.x&&a.bounds.y===b.bounds.y&&a.bounds.width===b.bounds.width&&a.bounds.height===b.bounds.height&&
  a.strokes.length===b.strokes.length&&a.strokes.every((item,i)=>item===b.strokes[i]));
 export default ViewerInkLayer;

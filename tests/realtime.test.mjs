@@ -65,6 +65,14 @@ test('lost HTTP acknowledgement identifies own save without ignoring another dev
   assert.equal(isOwnRemoteRevision({ ...row, updated_by: 'editor' }, 'owner', attempt), false);
   assert.equal(isOwnRemoteRevision({ ...row, version: 6 }, 'owner', attempt), false);
   assert.equal(isOwnRemoteRevision({ ...row, document: { ...document, title: 'Another device' } }, 'owner', attempt), false);
+  const {createDocumentFingerprintReader}=load('boardSync');
+  const read=createDocumentFingerprintReader();
+  let hashes=0;
+  const counted=doc=>{hashes++;return read(doc)};
+  assert.equal(isOwnRemoteRevision(row,'owner',attempt,counted),true);
+  assert.equal(isOwnRemoteRevision({...row,updated_by:'student'},'owner',attempt,counted),false);
+  assert.equal(isOwnRemoteRevision({...row,document:{...document,title:'Other tab'}},'owner',attempt,counted),false);
+  assert.equal(hashes,2,'Foreign revisions skip hashing; same-user edits still compare exact contents');
 });
 
 test('JSONB property ordering does not cause an autosave echo', () => {

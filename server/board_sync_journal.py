@@ -102,7 +102,7 @@ class SyncJournalEvent(BaseModel):
     local_backup_write_ms: int | None = Field(None, ge=0, le=86400000)
     local_backup_failed: bool | None = None
     local_backup_pending: bool | None = None
-    work_phase: Literal["fingerprint","draft_serialize","revision_receive","long_task"] | None = None
+    work_phase: Literal["fingerprint","draft_serialize","revision_receive","eraser_geometry","eraser_frame","eraser_finish","ink_raster","long_task"] | None = None
     pending: bool | None = None
     deferred_version: int | None = Field(None, ge=0, le=2**63-1)
     reason: Literal["save_in_flight","gesture"] | None = None

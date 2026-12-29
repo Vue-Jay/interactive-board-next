@@ -68,6 +68,26 @@ masked[0]={...ink[0],inkMasks:[[1,2,3,4,1]]};
 const updated=output.updateInkSpatialIndex(indexed,ink,masked);
 assert.equal(queryInkStrokes(updated,0,0,10,10)[0],masked[0]);
 assert.equal(queryInkStrokes(indexed,0,0,10,10)[0],ink[0]);
+// Cutting an early mark shifts nearly all z-order slots. The old cached
+// geometry must remain usable for the untouched suffix, including long ink.
+const observed=ink.slice(0,2000).map(item=>({...item}));
+let reads=0;
+for(const item of observed){
+ const x=item.x;Object.defineProperty(item,'x',{get(){reads++;return x}});
+}
+const oldIndexed=indexInkStrokes(observed);
+const smallCut=[...observed.slice(0,5),{...observed[5],id:'cut-a',width:5},{...observed[5],id:'cut-b',x:observed[5].x+8,width:4},...observed.slice(6)];
+reads=0;
+const shifted=output.updateInkSpatialIndex(oldIndexed,observed,smallCut);
+assert.equal(reads,0,'Unchanged prefix/suffix bounds must not be read again');
+const fresh=indexInkStrokes(smallCut);
+for(const rect of viewports.slice(0,20))assert.deepEqual(queryInkStrokes(shifted,rect.left,rect.top,rect.right,rect.bottom),queryInkStrokes(fresh,rect.left,rect.top,rect.right,rect.bottom));
+const removed=smallCut.filter(x=>x.id!=='cut-a'&&x.id!=='cut-b');
+reads=0;
+const shiftedBack=output.updateInkSpatialIndex(shifted,smallCut,removed);
+assert.equal(reads,0,'Deleting early fragments reuses the unchanged suffix again');
+const rebuilt=indexInkStrokes(removed);
+for(const rect of viewports.slice(0,20))assert.deepEqual(queryInkStrokes(shiftedBack,rect.left,rect.top,rect.right,rect.bottom),queryInkStrokes(rebuilt,rect.left,rect.top,rect.right,rect.bottom));
 assert.match(viewer,/queryInkStrokes\(spatialIndex,dirtyLeft,dirtyTop,dirtyRight,dirtyBottom\)/);
 assert.doesNotMatch(viewer,/for \(const item of strokes\)/,
  "Do not scan the full ink group on every viewport raster repaint");

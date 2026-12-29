@@ -80,6 +80,9 @@ test("eraser edits the permanent document during pointer movement",()=>{
  assert.match(paint,/eraseInkAlongPath\(before,path,g\.weight\/2,\s*item=>canRemoveBoardItem\(item,authUser\.id,isStudent,isBoardOwner\),g\.mode\)/);
  assert.match(paint,/display\(next,true\)[\s\S]*?scheduleInkCheckpoint\(\)/);
  assert.ok(app.includes("const recordEraserPoint=(point:Point)=>"));
+ const move=app.slice(app.indexOf("const recordEraserPoint="),app.indexOf("const finishEraser="));
+ assert.match(move,/measureBoardWork\("eraser_frame",paintDurableEraser\)/);
+ assert.doesNotMatch(move,/flushSync/,"The frame must update the durable model without a forced full React commit");
  assert.doesNotMatch(app,/eraserPreviewCanvas|previewEraserSegment/);
 });
 

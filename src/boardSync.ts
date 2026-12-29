@@ -126,9 +126,10 @@ export function sharedBoardFingerprint(document: DocumentData): string {
 }
 
 export function isOwnRemoteRevision(row: RemoteBoardDocument, userId: string,
-  attempt: { version: number; fingerprint: string } | null): boolean {
+  attempt: { version: number; fingerprint: string } | null,
+  fingerprint:(document:DocumentData)=>string=documentFingerprint): boolean {
   return !!attempt && row.updated_by === userId && row.version === attempt.version &&
-    documentFingerprint(row.document as DocumentData) === attempt.fingerprint;
+    fingerprint(row.document as DocumentData) === attempt.fingerprint;
 }
 
 // Shared backoff for ordinary and ink saves. A new pointer sample is not

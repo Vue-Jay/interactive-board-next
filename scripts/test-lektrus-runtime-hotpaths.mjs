@@ -12,8 +12,9 @@ assert.doesNotMatch(app,/<RemoteInkOverlay|remoteInkStore|pendingPeerErasures/,"
 assert.match(app,/const displayInkItems=visibleItems;/,"Render only local and server-confirmed document items");
 assert.match(app,/projectCommittedBoardItems\(committedProjection,items,localInkDeletes\.current\)/);
 assert.match(app,/event:"revision_presented",version:committedProjection\.version/);
-assert.match(app,/const urgent=!!gesture\.current\|\|!!eraserSession\.current\|\|!!latest\.ink_cursors\?\.length;/,
- "Incoming committed geometry has urgent priority during pointer input even without a cursor");
+assert.match(app,/const peerCursor=row\.ink_cursors\?\.some\(cursor=>cursor\.user_id!==authUser\.id\)\?\?false;/);
+assert.match(app,/const urgent=peerCursor\|\|\(row\.updated_by!==authUser\.id&&row\.version>\(remoteVersion\.current\?\?-1\)&&\s*\(!!gesture\.current\|\|!!eraserSession\.current\)\);/,
+ "Incoming foreign committed geometry has urgent priority; local echoes still reconcile without a forced paint");
 assert.match(app,/return urgent\?flushSync\(\(\)=>receiveRemote\.current\(row\)\):receiveRemote\.current\(row\)/);
 assert.match(app,/inert=\{!!committedProjection&&!locallyHeld&&editing!==entry\.item\.id&&itemById\.get\(entry\.item\.id\)!==entry\.item\}/,
  "A deferred own checkpoint must not blur the currently focused text editor");
@@ -62,7 +63,7 @@ assert.ok(receiver.indexOf('if (preliminary === "ignore")')>=0);
 // Geometry gestures and in-flight saves defer only write-side reconciliation.
 const deferGuard=receiver.indexOf('if (preliminary === "defer"||gestureDefers)');
 assert.ok(deferGuard>=0,"Both save and geometry gesture guards must defer the remote revision");
-const localHash=receiver.indexOf("sharedBoardFingerprint(currentDocument())");
+const localHash=receiver.indexOf("documentFingerprint(currentDocument())");
 assert.ok(localHash>deferGuard,"Deferred revisions must not hash the local board");
 assert.match(receiver.slice(deferGuard,localHash),/if \(!deferredRemote\.current \|\| row\.version > deferredRemote\.current\.version\) \{/);
 assert.match(receiver.slice(deferGuard,localHash),/prepareCommittedBoardProjection\(row\.version/);
@@ -71,7 +72,7 @@ assert.match(receiver.slice(deferGuard,localHash),/setCommittedProjection\(/,
 assert.doesNotMatch(receiver.slice(deferGuard,localHash),/itemsRef\.current\s*=|acknowledgedBoardData\.current\s*=|remoteVersion\.current\s*=/,
  "Rendering must not overwrite the outstanding write baseline");
 assert.ok(receiver.indexOf('if (preliminary === "ignore")')<
-          receiver.indexOf("sharedBoardFingerprint(currentDocument())"),
+          receiver.indexOf("documentFingerprint(currentDocument())"),
  "Stale Realtime echoes must be discarded before hashing the local board");
 assert.match(receiver,/applyServerDocument\(row,\s*data,\s*remoteFingerprint\)/,
  "Pass the already parsed and hashed remote document to the apply path");
