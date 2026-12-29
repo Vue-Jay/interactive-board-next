@@ -596,6 +596,9 @@ export type Item = {
   tableRows?: number;
   tableCols?: number;
   tableCells?: string[];
+  /** Stable Legacy row/column addresses; native tables omit these. */
+  tableRowIds?: string[];
+  tableColIds?: string[];
   tableHeader?: boolean;
   tableAlign?: "left" | "center" | "right";
   tableStripe?: boolean;
@@ -1455,8 +1458,10 @@ export function parseDocument(raw: string): DocumentData {
       if ((i.graphXMin ?? -10) >= (i.graphXMax ?? 10) || (i.graphYMin ?? -10) >= (i.graphYMax ?? 10)) throw new Error("Повреждён диапазон графика");
     }
     if (i.kind === "table") {
-      if (!finite(i.tableRows) || !finite(i.tableCols) || i.tableRows < 1 || i.tableRows > 20 || i.tableCols < 1 || i.tableCols > 12) throw new Error("Повреждён размер таблицы");
+      if (!finite(i.tableRows) || !finite(i.tableCols) || !Number.isInteger(i.tableRows) || !Number.isInteger(i.tableCols) || i.tableRows < 1 || i.tableRows > 20 || i.tableCols < 1 || i.tableCols > 12) throw new Error("Повреждён размер таблицы");
       if (!Array.isArray(i.tableCells) || i.tableCells.length !== i.tableRows * i.tableCols || !i.tableCells.every((cell: unknown) => typeof cell === "string" && cell.length <= 2000)) throw new Error("Повреждены ячейки таблицы");
+      const validIds=(ids:unknown,count:number)=>Array.isArray(ids)&&ids.length===count&&ids.every(id=>typeof id==="string"&&/^[a-zA-Z0-9:_-]{1,80}$/.test(id))&&new Set(ids).size===count;
+      if((i.tableRowIds!==undefined||i.tableColIds!==undefined)&&(!validIds(i.tableRowIds,i.tableRows)||!validIds(i.tableColIds,i.tableCols)))throw new Error("Повреждены идентификаторы таблицы");
       if (i.tableHeader != null && typeof i.tableHeader !== "boolean") throw new Error("Повреждён заголовок таблицы");
       if (i.tableAlign != null && !["left","center","right"].includes(i.tableAlign)) throw new Error("Повреждено выравнивание таблицы");
       if (i.tableStripe != null && typeof i.tableStripe !== "boolean") throw new Error("Повреждено чередование строк таблицы");
@@ -1561,6 +1566,7 @@ export function parseDocument(raw: string): DocumentData {
         tableRows: Math.max(1, Math.min(20, Math.round(i.tableRows ?? 3))),
         tableCols: Math.max(1, Math.min(12, Math.round(i.tableCols ?? 3))),
         tableCells: Array.isArray(i.tableCells) ? i.tableCells.map((cell) => String(cell)) : [],
+        ...(i.tableRowIds&&i.tableColIds?{tableRowIds:[...i.tableRowIds],tableColIds:[...i.tableColIds]}:{}),
         tableHeader: i.tableHeader !== false,
         tableAlign:i.tableAlign??"left",
         tableStripe:i.tableStripe===true,

@@ -43,7 +43,8 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
   }};
   const nativeBoardId="00000000-0000-4000-8000-000000000004";
   let nativeDoc=null,nativeVersion=0,nativeDelta=null,brokenChain=false;let pointCapability=false;
-  let mockHttpRebase=false,mockHttpCovered=false;
+  let mockHttpRebase=false,mockHttpCovered=false,nativeWriteReplyGate=null,nativeReadGate=null,nextNativeWriteStatus=null;
+  let capturedReadGate=null,entryRole="owner";
   const nativeComment={id:"comment-root",board_id:nativeBoardId,
     author_id:"00000000-0000-4000-8000-000000000001",author_name:"Учитель",
     parent_id:null,body:"Проверьте решение",resolved:false,
@@ -111,10 +112,21 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
       assert.deepEqual(body,{title:"Тест",is_pilot:true});
       return ok({id:"board-1",role:"owner",title:"Тест"});
     }
+    // Hold actual request boundaries without changing auth/session behavior.
+    if(u.pathname===`/api/v1/boards/${nativeBoardId}/document`){
+      const writing=options.method==="PUT"||options.method==="PATCH";
+      if(writing&&nextNativeWriteStatus!==null){
+        const status=nextNativeWriteStatus;nextNativeWriteStatus=null;
+        if(nativeWriteReplyGate)await nativeWriteReplyGate;
+        return ok({detail:"Test write rejected"},status);
+      }
+      if(!writing&&nativeReadGate)await nativeReadGate;
+    }
     if(u.pathname===`/api/v1/boards/${nativeBoardId}/document`&&options.method==="PUT"){
       const body=JSON.parse(options.body);
       assert.equal(body.expected_version,nativeVersion);
       nativeDoc=body.document;nativeVersion++;nativeDelta=null;
+      if(nativeWriteReplyGate)await nativeWriteReplyGate;
       return ok({board_id:nativeBoardId,version:nativeVersion,document:body.document,
         updated_by:user.id,updated_at:"2026-11-14T10:00:00Z"});
     }
@@ -126,7 +138,13 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
       if(!rebased)assert.equal(body.expected_version,nativeVersion);
       nativeDoc=JSON.parse(JSON.stringify(api.applySelfhostDocumentDelta(nativeDoc,body.delta)));
       nativeDelta=body.delta;nativeVersion++;
+      if(nativeWriteReplyGate)await nativeWriteReplyGate;
       return ok({version:nativeVersion,...(rebased?{rebased:true}:{})});
+    }
+    if(u.pathname===`/api/v1/boards/${nativeBoardId}/document`&&capturedReadGate){
+      const release=capturedReadGate;capturedReadGate=null;
+      const snapshot=JSON.parse(JSON.stringify({board_id:nativeBoardId,version:nativeVersion,document:nativeDoc}));
+      await release;return ok(snapshot);
     }
     if(u.pathname===`/api/v1/boards/${nativeBoardId}/document`&&u.searchParams.get("since_version")===String(nativeVersion))
       return ok({board_id:nativeBoardId,version:nativeVersion,base_version:nativeVersion,document:null,patches:[],updated_by:user.id,updated_at:"2026-11-14T10:00:00Z"});
@@ -135,6 +153,10 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
         patches:brokenChain?[{items:{order:[]}}]:[nativeDelta],updated_by:user.id,updated_at:"2026-11-14T10:00:00Z"});
     if(u.pathname===`/api/v1/boards/${nativeBoardId}/document`)
       return ok({board_id:nativeBoardId,version:nativeVersion,document:nativeDoc,
+        ...(u.searchParams.get("include_board")==="true"?{board:{id:nativeBoardId,title:"Нативная доска",owner_id:user.id,
+          created_at:"2026-11-14T10:00:00Z",updated_at:"2026-11-14T10:00:00Z",role:entryRole,
+          participant_role:entryRole==="viewer"?"observer":entryRole==="editor"?"student":"owner",plan_read_only:false},
+          ...(u.searchParams.get("entry_protocol")==="true"?{writer_admission:{state:"legacy",epoch:0,version:nativeVersion}}:{})}:{}),
         ...(pointCapability?{ink_point_deltas:true}:{}),updated_by:user.id,updated_at:"2026-11-14T10:00:00Z"});
     const assetBase=`/api/v1/boards/${nativeBoardId}/assets/`;
     if(u.pathname===assetBase+"asset_1"&&options.method==="HEAD")
@@ -318,6 +340,11 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
     setJournalStatus:v=>{journalStatus=v},setBoardAccess:v=>{boardAccess=v},setBoardResponse:v=>{boardResponseOverride=v},setWriteAck:v=>{writeAckOverride=v},setCombinedEntry:v=>{combinedEntry=v},
     forkApi:(withLocks=true)=>{const tab=makeContext(withLocks);vm.runInContext(compiled,tab);return tab.exports},
     holdRefresh:()=>{let release;refreshGate=new Promise(resolve=>{release=resolve});return ()=>{refreshGate=null;release();}},
+    holdNativeWriteReply:()=>{let release;nativeWriteReplyGate=new Promise(resolve=>{release=resolve});return ()=>{nativeWriteReplyGate=null;release()}},
+    holdNativeRead:()=>{let release;nativeReadGate=new Promise(resolve=>{release=resolve});return ()=>{nativeReadGate=null;release()}},
+    holdCapturedNativeRead:()=>{let release;capturedReadGate=new Promise(resolve=>{release=resolve});return release},
+    setNativeEntryRole:role=>{entryRole=role},
+    rejectNextNativeWrite:status=>{nextNativeWriteStatus=status},
     setRefreshStatus:v=>{refreshStatus=v},setTransientRefresh401:()=>{transientRefresh401=true},rejectOldAccess:()=>{rejectOldAccess=true},
     enablePointCapability:()=>{pointCapability=true},enableHttpRebase:()=>{mockHttpRebase=true},enableHttpCovered:()=>{mockHttpCovered=true},remoteNativeEdit:(delta,broken=false)=>{nativeDoc=JSON.parse(JSON.stringify(api.applySelfhostDocumentDelta(nativeDoc,delta)));nativeVersion++;nativeDelta=delta;brokenChain=broken}};
 }
@@ -1854,4 +1881,190 @@ console.log("Legacy ink and erase contention: visual relay immediate, self/hover
   e=>e.code==="ink_rebased"&&e.committedVersion===2&&e.coveredRoots[0]==="old");
  assert.equal((await env.api.selfhostReadDocument(id)).version,2);
  console.log("HTTP fallback: covered erase at expected+1 reconciles without writing a revision or restoring peer ink");
+}
+
+
+/* Membership write fence: already-transmitted commits still deliver their
+ * ACKs; pending preparation, authentication or fallback may not transmit
+ * under an expired membership generation (even after edit access returns).
+ */
+{
+  const fresh=async()=>{
+    const env=await loadSelfhost(true),api=env.api;
+    await api.selfhostLogin("teacher@example.test","test-password");
+    const board=await api.selfhostCreateBoard("Нативная доска");
+    const base={version:1,title:"Нативная доска",view:{x:0,y:0,zoom:1},items:[]};
+    return {env,api,id:board.id,base};
+  };
+  const writes=env=>env.records.filter(r=>r.path.endsWith("/document")&&["PUT","PATCH"].includes(r.method));
+  const until=async(predicate,label)=>{
+    const deadline=Date.now()+5000;
+    while(!predicate()){
+      assert.ok(Date.now()<deadline,"Timed out: "+label);
+      await new Promise(resolve=>setTimeout(resolve,1));
+    }
+  };
+  const fenced=error=>error.message==="membership_write_fenced";
+  function generation(){
+    let current=0,open=true;
+    const captured=current;
+    return {canSend:()=>open&&current===captured,
+      downgrade:()=>{open=false;current++},
+      regrant:()=>{open=true;current++}};
+  }
+  {
+    const {env,api,id,base}=await fresh(),fence=generation();
+    fence.downgrade();
+    await assert.rejects(api.selfhostSaveDocument(id,0,base,undefined,undefined,undefined,fence.canSend),fenced);
+    assert.equal(writes(env).length,0,"Closed fence cannot send first PUT");
+  }
+  {
+    const {env,api,id,base}=await fresh(),fence=generation();
+    const saved=JSON.parse(env.storage.get("lektrus.selfhost.session.v1"));
+    env.storage.set("lektrus.selfhost.session.v1",JSON.stringify({...saved,expires_at:1}));
+    const release=env.holdRefresh();
+    const attempt=api.selfhostSaveDocument(id,0,base,undefined,undefined,undefined,fence.canSend);
+    const rejected=assert.rejects(attempt,fenced);
+    await until(()=>env.refreshCount()===1,"initial auth refresh before write");
+    fence.downgrade();fence.regrant();release();await rejected;
+    assert.equal(writes(env).length,0,"Expired generation cannot send first HTTP request after auth");
+  }
+  {
+    const {env,api,id,base}=await fresh(),fence=generation();
+    env.rejectNextNativeWrite(401);
+    const release=env.holdRefresh();
+    const attempt=api.selfhostSaveDocument(id,0,base,undefined,undefined,undefined,fence.canSend);
+    const rejected=assert.rejects(attempt,fenced);
+    await until(()=>env.refreshCount()===1,"transport 401-triggered auth refresh");
+    assert.equal(writes(env).length,1);
+    fence.downgrade();fence.regrant();release();await rejected;
+    assert.equal(writes(env).length,1,"Do not replay rejected old write after refresh and regrant");
+  }
+  {
+    const {env,api,id,base}=await fresh(),fence=generation();
+    await api.selfhostSaveDocument(id,0,base);
+    const release=env.holdNativeRead();
+    const independent=env.forkApi();
+    const attempt=independent.selfhostSaveDocument(id,1,{...base,title:"Held draft"},undefined,undefined,base,fence.canSend);
+    const rejected=assert.rejects(attempt,fenced);
+    await until(()=>env.records.some(r=>r.path.endsWith("/document")&&r.method==="GET"),"student projection base read");
+    fence.downgrade();release();await rejected;
+    assert.equal(writes(env).length,1,"No write after a fenced student-base read");
+  }
+  {
+    const {env,api,id,base}=await fresh(),fence=generation();
+    await api.selfhostSaveDocument(id,0,base);
+    env.rejectNextNativeWrite(405);
+    const release=env.holdNativeWriteReply();
+    const attempt=api.selfhostSaveDocument(id,1,{...base,title:"Held delta"},undefined,undefined,undefined,fence.canSend);
+    const rejected=assert.rejects(attempt,fenced);
+    await until(()=>writes(env).length===2,"PATCH awaiting compatibility response");
+    assert.equal(writes(env).at(-1).method,"PATCH");
+    fence.downgrade();fence.regrant();release();await rejected;
+    assert.equal(writes(env).length,2,"A fenced PATCH must not fall through to full PUT");
+  }
+  {
+    const {env,api,id,base}=await fresh(),fence=generation(),release=env.holdNativeWriteReply();
+    const attempt=api.selfhostSaveDocument(id,0,base,undefined,undefined,undefined,fence.canSend);
+    await until(()=>writes(env).length===1,"accepted HTTP write ACK still outstanding");
+    fence.downgrade();release();
+    assert.equal((await attempt).version,1,"An accepted ACK is not discarded by the fence");
+    assert.equal((await api.selfhostReadDocument(id,undefined,false)).version,1);
+  }
+  {
+    const {env,api,id,base}=await fresh(),fence=generation();
+    const v=(await api.selfhostSaveDocument(id,0,base)).version;
+    env.enablePointCapability();await api.selfhostReadDocument(id,undefined,false);
+    const channel=api.selfhostSubscribeBoard(id,()=>{},()=>{});
+    await new Promise(resolve=>setTimeout(resolve,0));
+    const ws=env.sockets.at(-1);ws.open();ws.emit({type:"ready",version:v,durable_ink_commits:true,ink_commit_chain:true});
+    const doc=n=>({...base,items:[{id:"fenced-stroke",kind:"pen",x:0,y:0,width:40,height:10,color:"#000000",weight:2,points:Array.from({length:n},(_,i)=>({x:i,y:0}))}]});
+    const acks=[];
+    const stream=api.selfhostStartInkPipeline(id,v,doc(1),"fenced-stroke",undefined,x=>acks.push(x),undefined,undefined,fence.canSend);
+    assert.ok(stream);assert.ok(stream.offer(doc(2),undefined,x=>acks.push(x)));
+    const commits=()=>ws.sent.filter(f=>f.type==="ink_commit");
+    const sent=commits();
+    assert.equal(sent.length,2);
+    fence.downgrade();fence.regrant();
+    assert.equal(stream.offer(doc(3),undefined,()=>{}),false,"Old pipeline cannot offer after access returns");
+    assert.equal(commits().length,2);
+    for(const [i,frame] of sent.entries())ws.emit({type:"ink_commit_ack",request_id:frame.request_id,version:v+1+i});
+    assert.equal((await stream.done).version,v+2);
+    assert.deepEqual(acks,[v+1,v+2],"Both already submitted checkpoints retain their ACKs");
+    assert.equal(api.selfhostStartInkPipeline(id,v+2,doc(3),"fenced-stroke",undefined,()=>{},undefined,undefined,fence.canSend),null);
+    assert.equal(commits().length,2);
+    channel();await Promise.resolve();
+  }
+  console.log("Membership write fence: pre-auth, auth retry, held read, 405 fallback blocked; transmitted HTTP and WebSocket ACKs retained.");
+}
+
+
+// A fresh membership read must not share an outstanding ordinary conflict
+// read, even at the same document version. Late old reads cannot regress the
+// client's wire base after role recovery has observed an accepted write.
+{
+  const env=await loadSelfhost(true),api=env.api;
+  await api.selfhostLogin("teacher@example.test","test-password");
+  const id=(await api.selfhostCreateBoard("Нативная доска")).id;
+  const base={version:1,title:"Нативная доска",view:{x:0,y:0,zoom:1},items:[]};
+  await api.selfhostSaveDocument(id,0,base);
+  const reads=()=>env.records.filter(r=>r.path.endsWith("/document")&&r.method==="GET");
+  const until=async(predicate,label)=>{const end=Date.now()+5000;while(!predicate()){assert.ok(Date.now()<end,label);await new Promise(r=>setTimeout(r,1));}};
+  const release=env.holdCapturedNativeRead();
+  const stale=api.selfhostReadReconcileDocument(id,1);
+  await until(()=>reads().length===1,"wait for stale ordinary read");
+  env.setNativeEntryRole("viewer");
+  const same=await api.selfhostReadDocument(id,undefined,false,true);
+  assert.equal(same.version,1);assert.equal(same.board.role,"viewer");assert.equal(reads().length,2);
+  assert.ok(reads().at(-1).query.includes("include_board=true"));
+  assert.ok(!reads().at(-1).query.includes("since_version"));
+  env.setNativeEntryRole("editor");
+  let open=true;const permit=()=>open;
+  const updated={...base,items:[{id:"accepted-prefix",kind:"pen",points:[{x:1,y:2}],x:0,y:0,width:20,height:10,color:"#000",weight:2}]};
+  const releaseWrite=env.holdNativeWriteReply();
+  const accepted=api.selfhostSaveDocument(id,1,updated,undefined,undefined,undefined,permit);
+  await until(()=>env.records.filter(r=>r.path.endsWith("/document")&&["PUT","PATCH"].includes(r.method)).length===2,"write reached server");
+  open=false;env.setNativeEntryRole("viewer");releaseWrite();assert.equal((await accepted).version,2);
+  const fresh=await api.selfhostReadDocument(id,undefined,false,true);
+  assert.equal(fresh.version,2);assert.equal(fresh.board.role,"viewer");assert.equal(fresh.document.items[0].id,"accepted-prefix");
+  release();assert.equal((await stale).version,1);
+  const next=await api.selfhostReadDocument(id);
+  assert.equal(next.version,2);assert.equal(next.document.items[0].id,"accepted-prefix");
+  assert.ok(reads().at(-1).query.includes("since_version=2"),"Late read cannot regress durable writer baseline");
+  console.log("Membership independent fresh reads: equal version sees new role; held pre-fence read cannot replace later accepted base.");
+}
+
+// Preserve ACKs from accepted checkpoints even if a successor was rejected
+// after access changed. Ordinary offline still retries under its unchanged
+// generation; no quarantining purely because the transport went offline.
+{
+ const env=await loadSelfhost(true),api=env.api;
+ await api.selfhostLogin("teacher@example.test","test-password");
+ const id=(await api.selfhostCreateBoard("Нативная доска")).id;
+ const base={version:1,title:"Нативная доска",view:{x:0,y:0,zoom:1},items:[]};
+ const v=(await api.selfhostSaveDocument(id,0,base)).version;
+ env.enablePointCapability();await api.selfhostReadDocument(id,undefined,false);
+ const channel=api.selfhostSubscribeBoard(id,()=>{},()=>{});
+ await new Promise(resolve=>setTimeout(resolve,0));
+ const ws=env.sockets.at(-1);ws.open();ws.emit({type:"ready",version:v,durable_ink_commits:true,ink_commit_chain:true});
+ let epoch=0;const sameEpoch=()=>epoch===0;
+ const doc=n=>({...base,items:[{id:"stroke",kind:"pen",x:0,y:0,width:40,height:10,color:"#000000",weight:2,points:Array.from({length:n},(_,i)=>({x:i,y:0}))}]});
+ const acks=[];const stream=api.selfhostStartInkPipeline(id,v,doc(1),"stroke",undefined,n=>acks.push(n),undefined,undefined,sameEpoch);
+ assert.ok(stream);assert.ok(stream.offer(doc(2),undefined,n=>acks.push(n)));
+ const rejected=assert.rejects(stream.done,e=>e.status===403);
+ const sent=ws.sent.filter(f=>f.type==="ink_commit");assert.equal(sent.length,2);
+ epoch++;ws.emit({type:"ink_commit_ack",request_id:sent[0].request_id,version:v+1});
+ ws.emit({type:"ink_commit_ack",request_id:sent[1].request_id,status:403,detail:"read_only"});
+ await rejected;assert.deepEqual(acks,[v+1]);assert.equal(stream.offer(doc(3),undefined,()=>{}),false);
+ channel();await Promise.resolve();
+
+ const offline=await loadSelfhost(true),offlineApi=offline.api;await offlineApi.selfhostLogin("teacher@example.test","test-password");
+ const offlineId=(await offlineApi.selfhostCreateBoard("Нативная доска")).id;
+ const permit=()=>true;
+ offline.nav.onLine=false;offline.rejectNextNativeWrite(503);
+ await assert.rejects(offlineApi.selfhostSaveDocument(offlineId,0,doc(1),undefined,undefined,undefined,permit),e=>e.status===503);
+ offline.nav.onLine=true;
+ assert.equal((await offlineApi.selfhostSaveDocument(offlineId,0,doc(2),undefined,undefined,undefined,permit)).version,1);
+ assert.equal((await offlineApi.selfhostReadDocument(offlineId,undefined,false)).document.items[0].points.length,2);
+ console.log("Membership late partial ACK and ordinary network recovery: accepted prefix ACK retained, denied suffix not resent, same-generation offline retry remains normal.");
 }

@@ -41,6 +41,7 @@ export function connectBoardWorkChannel(
   onEdit?: (mutation:BoardEditorMutation)=>void,
   onTransform?: (mutation:BoardTransformMutation)=>void,
   getVersion?:()=>number,
+  canPublishPreview:()=>boolean=()=>true,
 ): BoardWorkChannel {
   if (isSelfhostBackendEnabled()) {
     let stopped = false, ready = false;
@@ -55,6 +56,16 @@ export function connectBoardWorkChannel(
     let lastEditSent=0;
     const pendingTransforms = new Map<string,{pose:BoardObjectPose;finished:boolean;actionAt:number}>();
     let lastTransformSent = 0, editSequence = 0, transformSeq = 0;
+    const discardPreviews=()=>{
+      clearTimeout(editTimer);editTimer=undefined;queuedEdits.clear();
+      clearTimeout(transformTimer);transformTimer=undefined;pendingTransforms.clear();
+    };
+    const previewsAllowed=()=>{
+      if(canPublishPreview())return true;
+      // This channel belongs to the old permission epoch. Dropping unsent
+      // visual hints cannot erase a durable edit or authorize a new writer.
+      discardPreviews();return false;
+    };
     const clientId = Math.random().toString(36).slice(2) + Date.now().toString(36);
     const seenEdits = new Set<string>();
     const receivedTransformSeq = new Map<string, number>();
@@ -72,7 +83,7 @@ export function connectBoardWorkChannel(
     };
     const sendTransform = () => {
       clearTimeout(transformTimer); transformTimer = undefined;
-      if (!pendingTransforms.size || !ready) return;
+      if(!previewsAllowed()||!pendingTransforms.size||!ready)return;
       const items:BoardObjectPose[]=[];
       let actionAt=0;
       const finished=pendingTransforms.values().next().value!.finished;
@@ -95,6 +106,7 @@ export function connectBoardWorkChannel(
     };
     const flushEdits=()=>{
       clearTimeout(editTimer);editTimer=undefined;
+      if(!previewsAllowed())return;
       if(stopped||!ready){queuedEdits.clear();return;}
       const next=queuedEdits.entries().next().value;
       if(!next)return;
@@ -116,7 +128,7 @@ export function connectBoardWorkChannel(
       ready = status === "online";
       lastFingerprint = "";
       if (ready) sendState();
-      else{clearTimeout(editTimer);editTimer=undefined;queuedEdits.clear();clearTimeout(transformTimer);transformTimer=undefined;pendingTransforms.clear();}
+      else discardPreviews();
     }, event => {
       if (event.type === "presence_diff") {
         for (const user of event.leaves) onLeave(user.user_id);
@@ -192,7 +204,7 @@ export function connectBoardWorkChannel(
         publishTimer = setTimeout(sendState, 80);
       },
       publishEdit: (itemId, ops) => {
-        if (stopped || !publishSelf || !itemId || !ops.length || ops.length > 300) return;
+        if(!previewsAllowed()||stopped||!publishSelf||!itemId||!ops.length||ops.length>300)return;
         if(!ready)return;
         if(JSON.stringify(ops).length>110000)return;
         const candidateVersion=getVersion?.();
@@ -218,7 +230,7 @@ export function connectBoardWorkChannel(
         }
       },
       publishTransform: (items, finished = false) => {
-        if (stopped || !publishSelf || !items.length || !ready) return;
+        if(!previewsAllowed()||stopped||!publishSelf||!items.length||!ready)return;
         // Keep only the newest pose per object. The server's 64-object packet
         // cap is not a selection cap; drain fairly without a network burst.
         const actionAt=clock();
@@ -229,7 +241,7 @@ export function connectBoardWorkChannel(
       },
       close: () => {
         stopped = true;
-        clearTimeout(publishTimer); clearTimeout(transformTimer);clearTimeout(editTimer);queuedEdits.clear();pendingTransforms.clear();
+        clearTimeout(publishTimer);discardPreviews();
         channel(); onLeave(me.userId);
       },
     };

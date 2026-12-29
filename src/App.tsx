@@ -19,11 +19,12 @@ import { ScreenOrientation } from "@capacitor/screen-orientation";
 import { completeEmailConfirmation, getCachedCurrentUser, getCurrentUser, logoutUser, type AuthUser } from "./authStore";
 import { boardStorageKey, getBoardForUser, getSelfhostBoardEntry, listAdminBoards, type BoardSummary } from "./boardStore";
 import {adminBoardPath,adminBoardReturnPath,adminHomePath,type AdminBoardContext} from "./adminBoardNavigation";
-import {accountBoardStorageKey,readBoardDraft,serializeBoardDraft,tryWriteBoardCache,readScopedBoardCache,writeScopedBoardCache} from "./boardDraftStorage";
+import {accountBoardStorageKey,readBoardDraft,serializeBoardDraft,tryWriteBoardCache,readScopedBoardCache,writeScopedBoardCache,readPermissionDraftHold,sealPermissionDraft} from "./boardDraftStorage";
 import { getRemoteBoardDocument, isRemoteBackendEnabled, saveRemoteBoardDocument } from "./backend";
 import { isSelfhostBackendEnabled, selfhostReadDocument, selfhostSaveDocument, SelfhostHttpError, type SelfhostDocument } from "./selfhostApi";
 import { documentFingerprint } from "./boardSync";
 import { mergeBoardDocumentEdits } from "./lektrusBoardThreeWayMerge";
+import {collectTableGridConflicts,archiveTableConflictDrafts,type TableConflictDraft} from "./lektrusLiveEditorMerge";
 import { expandDocumentInk, parseDocument, type DocumentData } from "./boardModel";
 import {partitionStudentDraftInserts,preserveRejectedStudentInserts} from "./lektrusBoardObjectAuth";
 import {canEditBoardMetadata} from "./lektrusBoardRolePreview";
@@ -71,7 +72,7 @@ const FeedbackScreen = lazy(() => import("./FeedbackScreen"));
 
 const loadBoardApp = () => import("./BoardApp");
 const BoardApp = lazy(loadBoardApp);
-type PreparedBoard = {boardId:string;actorId:string;version:number;document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number;localCacheFailed?:boolean;preserveLocalDraft?:boolean};
+type PreparedBoard = {boardId:string;actorId:string;version:number;document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number;localCacheFailed?:boolean;preserveLocalDraft?:boolean;permissionRecoveryHold?:boolean;tableRecoveryDrafts?:TableConflictDraft[]};
 
 type BoardLoadFailure = {message:string;reauth:boolean};
 function isTransientBoardRead(error:unknown):boolean{
@@ -572,18 +573,40 @@ export default function App() {
             let savedRaw:string|null=null;
             let pending:ReturnType<typeof readBoardDraft>=null;
             let preserveLocalDraft=false;
+            let tableRecoveryDrafts:TableConflictDraft[]|undefined;
             // A disabled storage API must not block an authorized server
             // document or allow an unread recovery draft to be overwritten.
             try{savedRaw=await readScopedBoardCache(key);}catch{preserveLocalDraft=true;}
             if(!isCurrent())return;
+            // A previously observed access cutoff survives reload. Never
+            // replay its ordinary draft on regrant; archive first, then use
+            // this already-authorized full server document as the new base.
+            let permissionHold:string|null=null,permissionHoldUnreadable=false,permissionRecoveryHold=false;
+            try{permissionHold=await readPermissionDraftHold(key);}catch{permissionHoldUnreadable=true;}
+            if(!isCurrent())return;
+            if(permissionHold){
+              const clean=JSON.stringify(server);
+              if(await sealPermissionDraft(key,permissionHold,null,clean)){savedRaw=clean;preserveLocalDraft=false;}
+              else{preserveLocalDraft=true;permissionRecoveryHold=true;}
+            }else if(permissionHoldUnreadable){preserveLocalDraft=true;permissionRecoveryHold=true;}
+            if(!isCurrent())return;
             const serverSerialized=preserveLocalDraft?null:JSON.stringify(server);
-            try{pending=readBoardDraft(savedRaw,serverSerialized??undefined);}catch{
+            try{if(!preserveLocalDraft)pending=readBoardDraft(savedRaw,serverSerialized??undefined);}catch{
               // Never overwrite a damaged local draft if archiving it fails.
               preserveLocalDraft=savedRaw!==null&&!await writeScopedBoardCache(key+".recovery-backup",savedRaw);
             }
-            if(pending&&!sameAsServer(pending.document)){
+            // Permission recovery owns any previously revoked writer generation.
+            // Table recovery must never revive the ordinary pre-cutoff draft.
+            if(!permissionRecoveryHold&&pending&&!sameAsServer(pending.document)){
               if(board.role!=="viewer"&&pending.base&&pending.version!==null&&pending.version<=remote.version){
-                parsed=mergeBoardDocumentEdits(pending.base,pending.document,server);
+                const tableConflicts=collectTableGridConflicts(pending.base.items,pending.document.items,server.items);
+                if(!archiveTableConflictDrafts(key,tableConflicts)){
+                  // Keep the entire old account working copy intact. Do not
+                  // adopt a merged draft that omits an unarchived table edit.
+                  preserveLocalDraft=true;
+                  tableRecoveryDrafts=tableConflicts;
+                  parsed=server;
+                }else parsed=mergeBoardDocumentEdits(pending.base,pending.document,server);
                 if(!mayEditMetadata){
                   parsed={...parsed,title:server.title,subject:server.subject};
                   const partition=partitionStudentDraftInserts(expandDocumentInk(server),expandDocumentInk(parsed),actorId!);
@@ -610,7 +633,7 @@ export default function App() {
             const localCacheFailed=preserveLocalDraft||
               (serialized!==null&&serialized!==savedRaw&&!await writeScopedBoardCache(key,serialized));
             prepared={boardId:board.id,actorId:actorId!,version:remote.version,document:parsed,acknowledged:server,
-              startedAt,documentReadyAt:performance.now(),localCacheFailed,preserveLocalDraft};
+              startedAt,documentReadyAt:performance.now(),localCacheFailed,preserveLocalDraft,permissionRecoveryHold,tableRecoveryDrafts};
           }else{
             try{
               const pending=localStorage.getItem(key+".pending-sync")==="1";
@@ -623,6 +646,9 @@ export default function App() {
                   if(baseRaw){
                     const base=parseDocument(baseRaw);
                     const server=parsed;
+                    const tableConflicts=collectTableGridConflicts(base.items,local.items,server.items);
+                    if(tableConflicts.length&&(!actorId||!archiveTableConflictDrafts(accountBoardStorageKey(legacyKey,actorId),tableConflicts)))
+                      throw new Error("Не удалось сохранить конфликтный черновик таблицы. Исходная локальная копия защищена.");
                     parsed=mergeBoardDocumentEdits(base,local,server);
                     if(selfhost&&!mayEditMetadata){
                       parsed={...parsed,title:server.title,subject:server.subject};
@@ -673,7 +699,19 @@ export default function App() {
           let raw = (scoped?await readScopedBoardCache(key):localStorage.getItem(key))??(scoped&&board.role==="owner"&&localStorage.getItem(legacyKey+".pending-sync")!=="1"?localStorage.getItem(legacyKey):null);
           // A missing/rolled-back server document is not a new import when
           // this account has an earlier confirmed revision in its draft.
-          let protectedRecovery=false;
+          let protectedRecovery=false,permissionRecoveryHold=false,permissionSealed=false;
+          if(scoped){
+            // Version zero must not become an ordinary local import after an
+            // observed downgrade either. A retained draft remains separate.
+            let hold:string|null=null,unreadable=false;
+            try{hold=await readPermissionDraftHold(key);}catch{unreadable=true;}
+            if(!isCurrent())return;
+            if(hold||unreadable){
+              const empty=parseDocument(JSON.stringify({version:1,title:board.title,subject:board.initialSubject??"",view:{x:0,y:0,zoom:1},items:[]}));
+              permissionSealed=!!hold&&await sealPermissionDraft(key,hold,null,JSON.stringify(empty));
+              permissionRecoveryHold=!permissionSealed;protectedRecovery=true;raw=null;
+            }
+          }
           if(scoped&&raw){
             let prior:ReturnType<typeof readBoardDraft>=null;
             try{prior=readBoardDraft(raw);}catch{
@@ -692,7 +730,7 @@ export default function App() {
             const empty=parseDocument(JSON.stringify({version:1,title:board.title,subject:board.initialSubject??"",view:{x:0,y:0,zoom:1},items:[]}));
             setRemoteVersion(0);
             prepared={boardId:board.id,actorId,version:0,document:empty,acknowledged:empty,
-              startedAt,documentReadyAt:performance.now(),localCacheFailed:true,preserveLocalDraft:true};
+              startedAt,documentReadyAt:performance.now(),localCacheFailed:!permissionSealed,preserveLocalDraft:!permissionSealed,permissionRecoveryHold};
           }else if (!editingLayout && raw && board.role !== "viewer") {
             let localDocument = parseDocument(raw);
             if(selfhost&&!mayEditMetadata){

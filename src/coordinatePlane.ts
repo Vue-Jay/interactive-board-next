@@ -11,6 +11,32 @@ export const isCoordinatePointGraph=(item:Item)=>isCoordinatePlane(item)||
 
 export const graphPointSnapEnabled=(item:Item)=>item.graphSnap??isCoordinatePointGraph(item);
 
+export type CoordinatePoint = NonNullable<Item["graphPoints"]>[number];
+
+/** Resolve a gesture against the latest point list, never a stale array slot.
+ * Newly added points have identities. Old saved points deliberately keep their
+ * format: an unchanged unique point can still be found by its own fields; if
+ * a peer removed/replaced it or its old identity is ambiguous, refuse to move
+ * an arbitrary neighbouring point. */
+export function resolveCoordinatePointIndex(points:readonly CoordinatePoint[],origin:readonly CoordinatePoint[],index:number):number{
+  const target=origin[index];
+  if(!target)return -1;
+  if(target.id){
+    const matches=points.flatMap((point,i)=>point.id===target.id?[i]:[]);
+    return matches.length===1?matches[0]:-1;
+  }
+  const same=(a:CoordinatePoint,b:CoordinatePoint)=>!a.id&&!b.id&&
+    a.x===b.x&&a.y===b.y&&a.label===b.label&&a.color===b.color&&
+    a.labelDx===b.labelDx&&a.labelDy===b.labelDy&&a.schoolGroupId===b.schoolGroupId&&a.schoolGroupLabel===b.schoolGroupLabel;
+  // An unchanged list still permits ordinary selection of overlapping legacy
+  // points. Once its structure changes, positional identity is not evidence.
+  if(points===origin||points.length===origin.length&&points.every((point,i)=>
+    point===origin[i]||point.id&&point.id===origin[i]?.id||same(point,origin[i])))return index;
+  const matches=points.flatMap((point,i)=>same(point,target)?[i]:[]);
+  return matches.length===1?matches[0]:-1;
+}
+
+
 export function coordinatePlaneViewport(item:Item){
   if(item.graphPurpose==="number-line")return {width:600,height:360};
   // One SVG unit equals one local board unit, independently of the aspect ratio.

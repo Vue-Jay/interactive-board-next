@@ -1,4 +1,4 @@
-import {accountBoardStorageKey,readIndexedBoardCache} from "./boardDraftStorage";
+import {accountBoardStorageKey,readIndexedBoardCache,permissionArchiveKey} from "./boardDraftStorage";
 import {boardStorageKey} from "./boardStore";
 
 type Read=(key:string)=>string|null|Promise<string|null>;
@@ -57,3 +57,16 @@ export function importedAttachmentKey(base:string,epoch:number):string{
   if(!Number.isSafeInteger(epoch)||epoch<1)throw Error("legacy_recovery_invalid_epoch");
   return base+".imported-authority."+epoch;
 }
+
+// Never enumerate all browser storage or inspect another participant's data.
+// This export is separate from rollback/migration retained recovery.
+export async function inspectPermissionRetainedRecovery(board:string,account:string,volatileRaw:string|null=null,readers:Readers={
+ indexed:readIndexedBoardCache,local:key=>localStorage.getItem(key)
+}){
+ if(!uuid(board)||!uuid(account))throw Error("legacy_recovery_invalid_scope");
+ const key=permissionArchiveKey(accountBoardStorageKey(boardStorageKey(board),account));
+ const [indexedPermissionArchive,localPermissionArchive]=await Promise.all([inspect(readers.indexed,key),inspect(readers.local,key)]);
+ const volatilePermissionDraft:RetainedValue=volatileRaw===null?{status:"missing"}:{status:"present",raw:volatileRaw};
+ return {format:"lektrus-legacy-permission-retained-v1",board,account,records:{indexedPermissionArchive,localPermissionArchive,volatilePermissionDraft}};
+}
+export type PermissionRetainedRecovery=Awaited<ReturnType<typeof inspectPermissionRetainedRecovery>>;

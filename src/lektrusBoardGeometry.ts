@@ -9,6 +9,35 @@ import {removeConstruction,removeSchoolConstructionGroup,type ConstructionKind} 
 
 type Geometry=Pick<GraphDraft,"points"|"segments"|"circles"|"angles"|"polygons"|"midpoints"|"constraints">;
 export type BoardGeometryResult={item:Item;error?:string};
+export type BoardGeometryPoint=NonNullable<Item["graphPoints"]>[number];
+
+// Construction references remain positional in the saved document. Keep the
+// user's *selection* anchored to the point data it was made against, then
+// resolve current indices before highlighting or writing a construction.
+// Do not add synthetic IDs to old geometry: the references in existing
+// segments, angles, circles and constraints must keep their document order.
+function sameGeometryPoint(a:BoardGeometryPoint,b:BoardGeometryPoint):boolean{
+  if(a===b)return true;
+  const keys=new Set([...Object.keys(a),...Object.keys(b)]) as Set<keyof BoardGeometryPoint>;
+  return [...keys].every(key=>a[key]===b[key]);
+}
+export function resolveBoardGeometrySelection(source:readonly BoardGeometryPoint[],latest:readonly BoardGeometryPoint[],selected:readonly number[]):number[]|null{
+  if(!selected.every(index=>Number.isInteger(index)&&index>=0&&index<source.length))return null;
+  if(new Set(selected).size!==selected.length)return null;
+  if(!selected.length)return [];
+  if(source.length===latest.length&&source.every((point,i)=>sameGeometryPoint(point,latest[i])))return [...selected];
+  const resolved:number[]=[];
+  for(const index of selected){
+    const point=source[index],matches=point.id?((candidate:BoardGeometryPoint)=>candidate.id===point.id):
+      ((candidate:BoardGeometryPoint)=>!candidate.id&&sameGeometryPoint(point,candidate));
+    const indices=latest.flatMap((candidate,i)=>matches(candidate)?[i]:[]);
+    // A vanished or ambiguous old point is not a request to operate on its
+    // former index, and a mutable label alone is not a reliable identity.
+    if(indices.length!==1||source.filter(matches).length!==1)return null;
+    resolved.push(indices[0]);
+  }
+  return new Set(resolved).size===resolved.length?resolved:null;
+}
 
 /** The canvas and the full editor operate on the same geometry data.
  * All links refer to original vertex indices. No detached duplicate points. */

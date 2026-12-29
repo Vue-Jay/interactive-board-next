@@ -3,14 +3,22 @@ import {editorDiff,type LiveEditorOp} from "./lektrusLiveEditorMerge";
 
 // Visual edits never grant durable write permission or replace object identity,
 // ownership, private assets, ink, or the lab's generation-checked delta stream.
-const fields=new Set<string>(["text","x","y","width","height","rotation","color","weight","fontSize","textAlign","fontWeight","fontStyle","textDecoration","textList","lineHeight","shapeType","instrumentScale","imageCrop","imageSourceAspect","pdfPage","connectorStart","connectorEnd","connectorStyle","arrowHeadStyle","arrowHeadSize","connectorRouting","connectorStartBinding","connectorEndBinding","tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","graphPurpose","graphFigureId","chartStyle","chartEntries","scienceCircuit","scienceOptics","scienceMechanics","scienceAtomModel","sciencePeriodicHighlights","sciencePeriodicShowNames","sciencePeriodicLayout","scienceExperimentStage","scienceReactionDomain","scienceOrganicAnnotations","scienceOrganicShowSystematic","scienceOrganicShowTrivial","scienceReactionConditions","scienceReactionSteps","subjectBoardEntries","subjectBoardStandalone","scienceReagents","scienceEnvironment","schoolDiagram","graphRotationX","graphRotationY","graphParallelMarks","fractionMode","fractionNumerator","fractionDenominator","graphAxisMode","graphIntervalStartClosed","graphIntervalEndClosed","graphType","graphExpression","graphConnectPoints","graphA","graphB","graphC","graphXMin","graphXMax","graphYMin","graphYMax","graphGrid","graphPoints","graphShowLabels","graphSegments","graphAngles","graphCircles","graphPolygons","graphTriangleLines","graphTriangleVertex","graphShowArea","graphGivenSides","graphGivenAngles","graphTriangleInputMode","graphMidpoints","graphConstraints","graphMagneticSnap","graphFreePathStart","graphSnap","graphAxisLabels","graphAxisLabelScale","graphAxisLabelStep","graphGridStep","graphShowCurve","graphProjections","resolved","commentTargetId","presentationOrder","notes","checklistItems","checklistDone","quizOptions","quizCorrect","quizSelected","quizRevealed","quizExplanation","flashcardBack","flashcardFlipped","flashcardMastery","coverOpen","coverOpacity","mediaTitle","instrumentType"]);
+const fields=new Set<string>(["text","x","y","width","height","rotation","color","weight","fontSize","textAlign","fontWeight","fontStyle","textDecoration","textList","lineHeight","shapeType","instrumentScale","imageCrop","imageSourceAspect","pdfPage","connectorStart","connectorEnd","connectorStyle","arrowHeadStyle","arrowHeadSize","connectorRouting","connectorStartBinding","connectorEndBinding","tableRows","tableCols","tableCells","tableRowIds","tableColIds","tableHeader","tableAlign","tableStripe","tableCompact","graphPurpose","graphFigureId","chartStyle","chartEntries","scienceCircuit","scienceOptics","scienceMechanics","scienceAtomModel","sciencePeriodicHighlights","sciencePeriodicShowNames","sciencePeriodicLayout","scienceExperimentStage","scienceReactionDomain","scienceOrganicAnnotations","scienceOrganicShowSystematic","scienceOrganicShowTrivial","scienceReactionConditions","scienceReactionSteps","subjectBoardEntries","subjectBoardStandalone","scienceReagents","scienceEnvironment","schoolDiagram","graphRotationX","graphRotationY","graphParallelMarks","fractionMode","fractionNumerator","fractionDenominator","graphAxisMode","graphIntervalStartClosed","graphIntervalEndClosed","graphType","graphExpression","graphConnectPoints","graphA","graphB","graphC","graphXMin","graphXMax","graphYMin","graphYMax","graphGrid","graphPoints","graphShowLabels","graphSegments","graphAngles","graphCircles","graphPolygons","graphTriangleLines","graphTriangleVertex","graphShowArea","graphGivenSides","graphGivenAngles","graphTriangleInputMode","graphMidpoints","graphConstraints","graphMagneticSnap","graphFreePathStart","graphSnap","graphAxisLabels","graphAxisLabelScale","graphAxisLabelStep","graphGridStep","graphShowCurve","graphProjections","resolved","commentTargetId","presentationOrder","notes","checklistItems","checklistDone","quizOptions","quizCorrect","quizSelected","quizRevealed","quizExplanation","flashcardBack","flashcardFlipped","flashcardMastery","coverOpen","coverOpacity","mediaTitle","instrumentType"]);
 export function isLiveBoardObjectField(field:unknown):field is string{
  return typeof field==="string"&&fields.has(field);
+}
+const gridFields=["tableRows","tableCols","tableCells","tableRowIds","tableColIds"];
+function atomicGridOps(after:Item,ops:LiveEditorOp[]):LiveEditorOp[]{
+ if(after.kind!=="table"||!Number.isInteger(after.tableRows)||!Number.isInteger(after.tableCols)||
+    !ops.some(op=>gridFields.includes(String(op.path[0]))))return ops;
+ const data=after as unknown as Record<string,unknown>;
+ const grid:LiveEditorOp[]=gridFields.map(field=>data[field]===undefined?{path:[field],kind:"remove"}:{path:[field],kind:"set",value:data[field]});
+ return [...ops.filter(op=>!gridFields.includes(String(op.path[0]))),...grid];
 }
 export function boardObjectLiveOps(before:Item,after:Item):LiveEditorOp[]{
  if(before===after||before.id!==after.id||before.kind!==after.kind||
     before.kind==="pen"||before.kind==="marker")return [];
- return editorDiff(before,after).filter(op=>isLiveBoardObjectField(op.path[0]));
+ return atomicGridOps(after,editorDiff(before,after).filter(op=>isLiveBoardObjectField(op.path[0])));
 }
 // Drafts have not been persisted yet. Send absolute values at the root so a
 // repeated or cancelled draft cannot replay an append against another draft.
@@ -22,7 +30,7 @@ export function boardDraftLiveOps(before:Item,after:Item):LiveEditorOp[]{
   if(a[field]===b[field]||JSON.stringify(a[field])===JSON.stringify(b[field]))continue;
   ops.push(b[field]===undefined?{path:[field],kind:"remove"}:{path:[field],kind:"set",value:b[field]});
  }
- return ops;
+ return atomicGridOps(after,ops);
 }
 
 // Geometry has an independently sequenced, origin-checked stream. Even an
@@ -55,5 +63,5 @@ export function boardModalDraftOps(stored:Item,previous:Item|undefined,next:Item
   if(!allowed.has(key)||!isLiveBoardObjectField(key)||ops.has(key))continue;
   ops.set(key,draft[key]===undefined?{path:[key],kind:"remove"}:{path:[key],kind:"set",value:draft[key]});
  }
- return [...ops.values()];
+ return atomicGridOps(next,[...ops.values()]);
 }

@@ -1,15 +1,15 @@
 import {useEffect,useRef,useState} from "react";
-import {inspectLegacyRetainedRecovery,inspectMigrationRetainedRecovery,type LegacyRetainedRecovery,type MigrationRetainedRecovery} from "./legacyRetainedRecovery";
+import {inspectLegacyRetainedRecovery,inspectMigrationRetainedRecovery,inspectPermissionRetainedRecovery,type LegacyRetainedRecovery,type MigrationRetainedRecovery,type PermissionRetainedRecovery} from "./legacyRetainedRecovery";
 
 const labels={indexedWorkingCopy:"Рабочая копия IndexedDB",localWorkingCopy:"Рабочая копия localStorage",
   attachmentPending:"Заявки на вложения",attachmentDecisions:"Решения по вложениям",
   indexedRecoveryBackup:"Архив черновика IndexedDB",localRecoveryBackup:"Локальный архив черновика",
   localPendingMarker:"Отметка несохранённых изменений",localPendingBase:"Базовая версия черновика",
-  rejectedStudentInserts:"Отдельно сохранённые объекты ученика"} as const;
+  rejectedStudentInserts:"Отдельно сохранённые объекты ученика",indexedPermissionArchive:"Архив после смены прав IndexedDB",localPermissionArchive:"Локальный архив после смены прав",volatilePermissionDraft:"Черновик в памяти этой вкладки"} as const;
 
 // Mounted only in the isolated fresh rollback editor or authenticated recovery entry.
-export default function LegacyRetainedRecoveryMenu({board,account,migration=false,inline=false}:{board:string;account:string;migration?:boolean;inline?:boolean}){
-  const [report,setReport]=useState<LegacyRetainedRecovery|MigrationRetainedRecovery|null>(null);
+export default function LegacyRetainedRecoveryMenu({board,account,migration=false,permission=false,volatileRaw=null,inline=false}:{board:string;account:string;migration?:boolean;permission?:boolean;volatileRaw?:string|null;inline?:boolean}){
+  const [report,setReport]=useState<LegacyRetainedRecovery|MigrationRetainedRecovery|PermissionRetainedRecovery|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(false);
   const generation=useRef(0);
   useEffect(()=>()=>{generation.current++},[]);
@@ -17,7 +17,7 @@ export default function LegacyRetainedRecoveryMenu({board,account,migration=fals
   async function inspect(){
     const current=++generation.current;setBusy(true);setError(false);setReport(null);
     try{
-      const data=await (migration?inspectMigrationRetainedRecovery:inspectLegacyRetainedRecovery)(board,account);
+      const data=permission?await inspectPermissionRetainedRecovery(board,account,volatileRaw):await (migration?inspectMigrationRetainedRecovery:inspectLegacyRetainedRecovery)(board,account);
       if(generation.current===current)setReport(data);
     }catch{if(generation.current===current)setError(true)}
     finally{if(generation.current===current)setBusy(false)}
@@ -25,15 +25,15 @@ export default function LegacyRetainedRecoveryMenu({board,account,migration=fals
   function download(){
     if(!report||report.board!==board||report.account!==account)return;
     const url=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:"application/json"}));
-    const a=document.createElement("a");a.href=url;a.download="lektrus-legacy-retained-"+board+".json";
+    const a=document.createElement("a");a.href=url;a.download=(permission?"lektrus-permission-retained-":"lektrus-legacy-retained-")+board+".json";
     try{a.click()}finally{setTimeout(()=>URL.revokeObjectURL(url),1000)}
   }
   const records=report?Object.entries(report.records):[];
   return <details className={inline?"legacy-draft-action":"lectris-layout-picker"} data-dismiss-outside
     onToggle={event=>{if(!event.currentTarget.open)clear()}}>
-    <summary aria-label="Старые черновики" title="Старые черновики">{inline?"Старые черновики":"Черновики"}</summary>
+    <summary aria-label={permission?"Черновики после смены прав":"Старые черновики"} title={permission?"Черновики после смены прав":"Старые черновики"}>{permission?"Черновики после смены прав":inline?"Старые черновики":"Черновики"}</summary>
     <div className={inline?"topbar-menu-section":"lectris-layout-menu"} data-legacy-retained-recovery>
-      <strong>Сохранённые данные старого редактора</strong>
+      <strong>{permission?"Локальные черновики при смене прав":"Сохранённые данные старого редактора"}</strong>
       <span>Только чтение. Не восстанавливаются автоматически.</span>
       {migration&&<span>Проверяется только этот браузер и аккаунт. Проверьте остальные устройства отдельно.</span>}
       <button type="button" disabled={busy} onClick={()=>void inspect()}>{busy?"Чтение…":"Проверить черновики"}</button>
@@ -43,7 +43,7 @@ export default function LegacyRetainedRecoveryMenu({board,account,migration=fals
       {records.some(([,value])=>value.status==="unavailable")&&<span role="alert">Часть данных недоступна. Выгрузка будет неполной.</span>}
       {records.some(([,value])=>value.status==="present")&&<>
         <span>Файл содержит локальные данные доски. Сами файлы вложений в него не входят.</span>
-        <button type="button" onClick={download}>Выгрузить старые черновики JSON</button>
+        <button type="button" onClick={download}>{permission?"Выгрузить сохранённые черновики JSON":"Выгрузить старые черновики JSON"}</button>
       </>}
     </div>
   </details>;

@@ -15,6 +15,133 @@ const sameContent=(a:unknown,b:unknown):boolean=>{
  const keys=Object.keys(a).filter(k=>a[k]!==undefined);
  return keys.length===Object.keys(b).filter(k=>b[k]!==undefined).length&&keys.every(k=>sameContent(a[k],b[k]));
 };
+/** A table is a matrix, not three unrelated positional arrays. Identity
+ * belongs to a row/column, not its text: equal blank rows are common. Legacy
+ * tables acquire deterministic initial IDs on their first actual grid edit. */
+export type TableGrid={tableRows:number;tableCols:number;tableCells:string[];tableRowIds?:string[];tableColIds?:string[]};
+export type TableGridMerge={grid:TableGrid;conflict?:"ambiguous-structure"|"deleted-cell"|"cell-conflict"};
+export const tableGridFields=["tableRows","tableCols","tableCells","tableRowIds","tableColIds"] as const;
+const validTableIds=(ids:unknown,count:number):ids is string[]=>Array.isArray(ids)&&ids.length===count&&
+ ids.every(id=>typeof id==="string"&&/^[a-zA-Z0-9:_-]{1,80}$/.test(id))&&new Set(ids).size===count;
+export function readTableGrid(value:unknown):TableGrid|null{
+ if(!record(value))return null;
+ const {tableRows:r,tableCols:c,tableCells:cells,tableRowIds:rows,tableColIds:cols}=value;
+ if(typeof r!=="number"||typeof c!=="number"||!Number.isInteger(r)||!Number.isInteger(c)||r<1||r>20||c<1||c>12||
+    !Array.isArray(cells)||cells.length!==r*c||!cells.every(v=>typeof v==="string"))return null;
+ if(rows===undefined&&cols===undefined)return {tableRows:r,tableCols:c,tableCells:cells};
+ if(!validTableIds(rows,r)||!validTableIds(cols,c))return null;
+ return {tableRows:r,tableCols:c,tableCells:cells,tableRowIds:rows,tableColIds:cols};
+}
+export function identifyTableGrid(g:TableGrid){
+ return {...g,tableRowIds:g.tableRowIds??Array.from({length:g.tableRows},(_,i)=>"legacy:r:"+i),
+  tableColIds:g.tableColIds??Array.from({length:g.tableCols},(_,i)=>"legacy:c:"+i)};
+}
+export const sameTableGrid=(a:TableGrid,b:TableGrid)=>a.tableRows===b.tableRows&&a.tableCols===b.tableCols&&
+ same(a.tableCells,b.tableCells)&&same(a.tableRowIds,b.tableRowIds)&&same(a.tableColIds,b.tableColIds);
+type IdentifiedGrid=ReturnType<typeof identifyTableGrid>;
+/** Do not guess missing IDs on a modified compatibility-client grid. This
+ * rejects even equal-size structural edits made by an older client rather
+ * than addressing potentially different cells by a stale index. */
+function identifiedChange(base:TableGrid,changed:TableGrid):IdentifiedGrid|null{
+ if(changed.tableRowIds&&changed.tableColIds)return identifyTableGrid(changed);
+ if(sameTableGrid(base,changed))return identifyTableGrid(base);
+ return null;
+}
+function mergeTableAxis(base:string[],local:string[],peer:string[]):string[]|null{
+ if(same(local,base)||same(local,peer))return peer;
+ if(same(peer,base))return local;
+ // Independent changes to different axes compose. On one axis, conflicting
+ // order or membership needs explicit recovery, not guessed positioning.
+ return null;
+}
+function tableCellMap(g:IdentifiedGrid):Map<string,string>{
+ const cells=new Map<string,string>();
+ for(let r=0;r<g.tableRows;r++)for(let c=0;c<g.tableCols;c++)
+  cells.set(JSON.stringify([g.tableRowIds[r],g.tableColIds[c]]),g.tableCells[r*g.tableCols+c]);
+ return cells;
+}
+export function mergeTableGrid(base:TableGrid,local:TableGrid,remote:TableGrid):TableGridMerge{
+ if(sameTableGrid(base,local)||sameTableGrid(local,remote))return {grid:remote};
+ if(sameTableGrid(base,remote))return {grid:local};
+ const before=identifyTableGrid(base),mine=identifiedChange(base,local),peer=identifiedChange(base,remote);
+ if(!mine||!peer)return {grid:remote,conflict:"ambiguous-structure"};
+ const rows=mergeTableAxis(before.tableRowIds,mine.tableRowIds,peer.tableRowIds),
+  cols=mergeTableAxis(before.tableColIds,mine.tableColIds,peer.tableColIds);
+ if(!rows||!cols)return {grid:remote,conflict:"ambiguous-structure"};
+ const b=tableCellMap(before),l=tableCellMap(mine),r=tableCellMap(peer);
+ const keys=rows.flatMap(row=>cols.map(col=>JSON.stringify([row,col]))),kept=new Set(keys);
+ // Neither removal of an existing edited cell nor deletion of a genuinely
+ // new nonempty crossing cell may silently discard the other author's text.
+ for(const k of new Set([...l.keys(),...r.keys()])){
+  if(kept.has(k))continue;
+  if((l.has(k)&&l.get(k)!==(b.get(k)??""))||(r.has(k)&&r.get(k)!==(b.get(k)??"")))
+   return {grid:remote,conflict:"deleted-cell"};
+ }
+ const cells:string[]=[];
+ for(const k of keys){
+  const old=b.get(k)??"",left=l.get(k)??old,right=r.get(k)??old;
+  if(left!==old&&right!==old&&left!==right)return {grid:remote,conflict:"cell-conflict"};
+  cells.push(left===old?right:left);
+ }
+ return {grid:{tableRows:rows.length,tableCols:cols.length,tableCells:cells,tableRowIds:rows,tableColIds:cols}};
+}
+export type TableConflictDraft={id:string;at:number;reason:NonNullable<TableGridMerge["conflict"]>|"deleted-table"|"locked-table";base:TableGrid;local:TableGrid;remote:TableGrid|null};
+export function tableGridConflict(base:unknown,local:unknown,remote:unknown,at=Date.now()):TableConflictDraft|null{
+ if(!record(base)||!record(local)||base.kind!=="table"||local.kind!=="table"||typeof base.id!=="string"||base.id!==local.id)return null;
+ const b=readTableGrid(base),l=readTableGrid(local),r=readTableGrid(remote);
+ if(!b||!l||sameTableGrid(b,l))return null;
+ const reason=!record(remote)||remote.kind!=="table"||!r?"deleted-table":remote.locked===true?"locked-table":mergeTableGrid(b,l,r).conflict;
+ return reason?{id:base.id,at,reason,base:b,local:l,remote:r}:null;
+}
+export function collectTableGridConflicts(base:readonly unknown[],local:readonly unknown[],remote:readonly unknown[]):TableConflictDraft[]{
+ const tables=(items:readonly unknown[])=>{
+  const result=new Map<string,Record<string,unknown>>();
+  for(const i of items)if(record(i)&&i.kind==="table"&&typeof i.id==="string")result.set(i.id,i);
+  return result;
+ };
+ const b=tables(base),out:TableConflictDraft[]=[];
+ if(!b.size)return out; // Don't scan pen objects three times on a busy board.
+ const l=tables(local),r=tables(remote);
+ for(const [id,mine] of l){const conflict=tableGridConflict(b.get(id),mine,r.get(id));if(conflict)out.push(conflict);}
+ return out;
+}
+/** One immutable scoped key per conflict, not a read/modify/write list that
+ * can lose the other window's recovery when two tabs share one account. */
+const conflictPrefix=(scope:string)=>scope+".table-grid-conflicts.v1.";
+const validDraft=(v:unknown):v is TableConflictDraft=>record(v)&&typeof v.id==="string"&&typeof v.at==="number"&&
+ ["ambiguous-structure","deleted-cell","cell-conflict","deleted-table","locked-table"].includes(String(v.reason))&&
+ !!readTableGrid(v.base)&&!!readTableGrid(v.local)&&(v.remote===null||!!readTableGrid(v.remote));
+type ConflictStorage=Pick<Storage,"getItem"|"setItem"|"key"|"length">;
+export function readTableConflictDrafts(scope:string,storage:ConflictStorage=localStorage):TableConflictDraft[]{
+ const prefix=conflictPrefix(scope),keys=Array.from({length:storage.length},(_,i)=>storage.key(i))
+  .filter((key):key is string=>key!==null&&key.startsWith(prefix));
+ const drafts:TableConflictDraft[]=[];
+ for(const key of keys){
+  const raw=storage.getItem(key);if(raw===null)continue;
+  const draft:unknown=JSON.parse(raw);
+  if(!validDraft(draft))throw Error("Unreadable table conflict archive");
+  drafts.push(draft);
+ }
+ return drafts.sort((a,b)=>a.at-b.at);
+}
+export function archiveTableConflictDrafts(scope:string,drafts:readonly TableConflictDraft[],storage?:ConflictStorage,
+ makeId:()=>string=()=>crypto.randomUUID()):boolean{
+ if(!drafts.length)return true;
+ try{
+  storage??=localStorage;
+  const signature=(d:TableConflictDraft)=>JSON.stringify([d.id,d.base,d.local,d.remote,d.reason]);
+  const seen=new Set(readTableConflictDrafts(scope,storage).map(signature));
+  for(const d of drafts){
+   const sig=signature(d);if(seen.has(sig))continue;
+   const key=conflictPrefix(scope)+makeId(),raw=JSON.stringify(d);
+   if(storage.getItem(key)!==null)return false;
+   storage.setItem(key,raw);if(storage.getItem(key)!==raw)return false;
+   seen.add(sig);
+  }
+  return true;
+ }catch{return false;}
+}
+
 // Old saved motion graphs used positional points. Assign a stable identity
 // on both sides before merging, so the first live edit upgrades safely.
 export function withMotionPointIds<T extends {id:string;graphPoints?:{id?:string}[]}>(item:T):T{
@@ -74,6 +201,17 @@ function mergeArray(base:unknown[],edit:unknown[],latest:unknown[],key:string):u
 export function mergeEditedValue<T>(base:T,edit:T,latest:T,key=""):T{
  if(same(base,edit))return latest;
  if(same(edit,latest))return latest;
+ // Read-side projections and durable merges share the same matrix rule.
+ // The durable caller must archive any rejected local intent before adopting
+ // this remote grid (see collectTableGridConflicts).
+ if(record(base)&&record(edit)&&record(latest)&&base.kind==="table"&&edit.kind==="table"&&latest.kind==="table"){
+  const before=readTableGrid(base),mine=readTableGrid(edit),peer=readTableGrid(latest);
+  if(before&&mine&&peer){
+   const strip=(v:Record<string,unknown>)=>Object.fromEntries(Object.entries(v).filter(([k])=>!(tableGridFields as readonly string[]).includes(k)));
+   const grid=latest.locked===true?peer:mergeTableGrid(before,mine,peer).grid;
+   return {...mergeEditedValue(strip(base),strip(edit),strip(latest),key),...grid} as T;
+  }
+ }
  // A queued pupil response can reach the three-way merge *after* a teacher
  // has replaced the exercise. Reject stale response fields at this boundary,
  // not only in the UI callback (which may run before the peer revision).

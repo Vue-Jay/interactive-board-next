@@ -16,6 +16,19 @@ function load(moduleCode,dependencies={}){
 }
 const names=load(transpile("src/lektrusGeometryPointNames.ts"));
 const plane=load(transpile("src/coordinatePlane.ts"));
+// A peer deleting another point must not retarget an active dragged point.
+{
+ const a={x:-5,y:-4,label:""},b={x:0,y:0,label:""},c={x:4,y:-3,label:""};
+ assert.equal(plane.resolveCoordinatePointIndex([b,c],[a,b,c],1),0);
+ assert.equal(plane.resolveCoordinatePointIndex([a,c],[a,b,c],1),-1);
+ assert.equal(plane.resolveCoordinatePointIndex([b,{...b},c],[a,b,c],1),-1);
+ assert.equal(plane.resolveCoordinatePointIndex([{...a},{...b},{...b}],[a,b,b],1),1);
+ const stable=[{...a,id:"a"},{...b,id:"b"},{...c,id:"c"}];
+ assert.equal(plane.resolveCoordinatePointIndex([{...stable[2],x:8},{...stable[1],x:6}],stable,1),1);
+ assert.equal(plane.resolveCoordinatePointIndex([stable[0],stable[2]],stable,1),-1);
+ assert.equal(plane.resolveCoordinatePointIndex([stable[1],{...stable[1]}],stable,1),-1);
+}
+
 const presets=load(transpile("src/lektrusMathPresets.ts"));
 const initialPlane=presets.makeMathPresetItem("blank",400,500,"default-plane");
 assert.deepEqual(plane.planeRange(initialPlane),{xMin:-10,xMax:10,yMin:-10,yMax:10});
@@ -344,6 +357,25 @@ const geometry={
  points:[{x:0,y:0,label:"A"},{x:4,y:0,label:"B"},{x:4,y:3,label:"C"},{x:0,y:3,label:"D"}],
  segments:[],polygons:[],angles:[],circles:[],midpoints:[]
 };
+const selectionModel=load(transpile("src/lektrusBoardGeometry.ts"));
+const {resolveBoardGeometrySelection}=selectionModel;
+const originalPoints=geometry.points,afterPeerDelete=originalPoints.slice(1);
+// B was picked at position 1. Deleting A must not turn it into C when
+// the next click selects D. The saved construction remains index-based.
+const rebased=resolveBoardGeometrySelection(originalPoints,afterPeerDelete,[1]);
+assert.deepEqual(rebased,[0],"selection follows the surviving original vertex after a peer deletes an earlier one");
+const afterPeerLink=linkExistingPoints({...geometry,points:afterPeerDelete},"segment",[...rebased,2]);
+assert.equal(afterPeerLink.error,undefined);
+assert.deepEqual(afterPeerLink.draft.segments.map(v=>[afterPeerLink.draft.points[v.a].label,afterPeerLink.draft.points[v.b].label]),[["B","D"]]);
+assert.equal(resolveBoardGeometrySelection(originalPoints,afterPeerDelete,[0]),null,"a deleted chosen point cancels rather than selecting its successor");
+assert.deepEqual(resolveBoardGeometrySelection(originalPoints,[...originalPoints,{x:2,y:8,label:"E"}],[1,3]),[1,3],"independent appended vertices keep selections");
+assert.deepEqual(resolveBoardGeometrySelection(originalPoints,[...originalPoints].reverse(),[1,3]),[2,0],"reordering preserves original order of selection");
+assert.equal(resolveBoardGeometrySelection(originalPoints,originalPoints.map((p,i)=>i===1?{...p,x:p.x+1}:p),[1]),null,"older id-less modified vertex requires a new pick");
+assert.equal(resolveBoardGeometrySelection(originalPoints,[...afterPeerDelete,{...originalPoints[1]}],[1]),null,"ambiguous old point cannot silently retarget");
+const stable=originalPoints.map((p,i)=>({...p,id:"point-"+i}));
+assert.deepEqual(resolveBoardGeometrySelection(stable,[...stable.slice(1)].map((p,i)=>i===0?{...p,x:2,label:"Q"}:p),[1,3]),[0,2],"stable identity survives a peer move and rename");
+assert.deepEqual(resolveBoardGeometrySelection(originalPoints,originalPoints.map(p=>({label:p.label,y:p.y,x:p.x})),[1]),[1],"JSONB key ordering is not a geometry change");
+assert.equal(resolveBoardGeometrySelection(originalPoints,afterPeerDelete,[50]),null,"malformed selection fails closed");
 const horizontal=adjustGeometryPoints(geometry,[0,2],"horizontal");
 assert.equal(horizontal.draft.points[2].y,0);
 assert.deepEqual(horizontal.draft.points[0],geometry.points[0],"fixed reference point does not move");

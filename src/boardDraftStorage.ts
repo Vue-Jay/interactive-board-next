@@ -184,3 +184,128 @@ export async function readScopedBoardCache(key:string):Promise<string|null>{
  // Older builds' copies remain readable until their first committed migration.
  return cached??localStorage.getItem(key);
 }
+
+// A confirmed membership downgrade retires the normal automatic-replay
+// working copy. A separate account/board archive never becomes input to
+// readBoardDraft(). Preserve older recovery records, including malformed bytes.
+export const permissionHoldKey=(key:string)=>key+".permission-hold";
+export const permissionArchiveKey=(key:string)=>key+".permission-recovery";
+type PermissionArchiveEntry={capturedAt:string;raw:string};
+export function appendPermissionArchive(previous:string|null,raws:readonly (string|null)[],at:string):string{
+ const entries:PermissionArchiveEntry[]=[];
+ if(previous!==null){
+  try{
+   const parsed=JSON.parse(previous);
+   if(parsed?.format!=="lektrus-permission-recovery-v1"||!Array.isArray(parsed.entries)||
+      parsed.entries.some((e:PermissionArchiveEntry)=>typeof e?.raw!=="string"||typeof e?.capturedAt!=="string"))throw Error("invalid_archive");
+   entries.push(...parsed.entries);
+  }catch{entries.push({capturedAt:at,raw:previous});}
+ }
+ const known=new Set(entries.map(e=>e.raw));
+ for(const raw of raws)if(raw!==null&&!known.has(raw)){known.add(raw);entries.push({capturedAt:at,raw});}
+ return JSON.stringify({format:"lektrus-permission-recovery-v1",entries});
+}
+// Write the hold synchronously into legacy storage when it is available, so
+// a rapid reload cannot mistake an unretired draft for an ordinary offline
+// queue while the IndexedDB marker is still being committed.
+export function markPermissionDraftHold(key:string,token:string):Promise<boolean>{
+ const hold=permissionHoldKey(key),local=tryWriteBoardCache(hold,token);
+ return writeScopedBoardCache(hold,token).then(ok=>ok||local,()=>local);
+}
+export async function readPermissionDraftHold(key:string):Promise<string|null>{
+ const hold=permissionHoldKey(key);
+ let legacy:string|null=null;try{legacy=localStorage.getItem(hold);}catch{/* IndexedDB may still be available. */}
+ if(legacy&&legacy!=="0")return legacy;
+ const raw=await readScopedBoardCache(hold);
+ return raw&&raw!=="0"?raw:null;
+}
+// A clean acknowledged cache is not a forbidden draft. Keep pending
+// envelopes and malformed bytes, while omitting known plain server copies.
+function pendingPermissionRaw(raw:string|null):string|null{
+ if(raw===null)return null;
+ try{const parsed=JSON.parse(raw);return !parsed||typeof parsed!=="object"||parsed.version!==1||!Array.isArray(parsed.items)||Object.hasOwn(parsed,"__lektrusDraft")?raw:null;}
+ catch{return raw;}
+}
+export function savePermissionDraftImmediately(key:string,raw:string):boolean{
+ const archive=permissionArchiveKey(key);
+ try{return tryWriteBoardCache(archive,appendPermissionArchive(localStorage.getItem(archive),[raw],new Date().toISOString()));}
+ catch{return false;}
+}
+async function archivePermissionValues(key:string,raws:readonly (string|null)[]):Promise<boolean>{
+ if(!raws.some(raw=>raw!==null))return true;
+ const archive=permissionArchiveKey(key),at=new Date().toISOString();
+ if(typeof indexedDB==="undefined"){
+  try{return tryWriteBoardCache(archive,appendPermissionArchive(localStorage.getItem(archive),raws,at));}catch{return false;}
+ }
+ try{
+  const database=await openWorkingCopyDatabase();
+  // Atomic read/append within one writer transaction. Concurrent tabs cannot
+  // replace a previously archived draft with a later one.
+  await new Promise<void>((resolve,reject)=>{
+   const tx=database.transaction("copies","readwrite");
+   tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error??Error("permission_archive_aborted"));
+   tx.onerror=()=>reject(tx.error??Error("permission_archive_failed"));
+   const store=tx.objectStore("copies"),request=store.get(archive);
+   request.onsuccess=()=>{try{store.put(appendPermissionArchive(typeof request.result==="string"?request.result:null,raws,at),archive)}catch{tx.abort()}};
+  });
+  return true;
+ }catch{
+  // Keep the IndexedDB archive intact when inaccessible. A separate legacy
+  // fallback is still exportable, never copied into the working draft.
+  try{return tryWriteBoardCache(archive,appendPermissionArchive(localStorage.getItem(archive),raws,at));}catch{return false;}
+ }
+}
+export async function archivePermissionDraft(key:string,token:string,raw:string|null):Promise<boolean>{
+ try{
+  if(await readPermissionDraftHold(key)!==token)return false;
+  const previous=await readScopedBoardCache(key);
+  let legacy:string|null=null;try{legacy=localStorage.getItem(key);}catch{}
+  return await archivePermissionValues(key,[raw,pendingPermissionRaw(previous),pendingPermissionRaw(legacy)]);
+ }catch{return false;}
+}
+
+// Archive, clean working copy and retire *only our* hold in one IndexedDB
+// transaction. We never replace the normal copy before archive commit; an
+// expired generation in another tab cannot erase a newly observed hold.
+export async function sealPermissionDraft(key:string,token:string,raw:string|null,clean:string,valid=()=>true):Promise<boolean>{
+ const hold=permissionHoldKey(key),archive=permissionArchiveKey(key),at=new Date().toISOString();
+ const stringOrNull=(value:unknown)=>typeof value==="string"?value:null;
+ const local=(k:string)=>{try{return localStorage.getItem(k);}catch{return null;}};
+ const tokenCurrent=()=>{const marker=local(hold);return valid()&&(!marker||marker==="0"||marker===token)};
+ try{
+  if(await readPermissionDraftHold(key)!==token||!tokenCurrent())return false;
+  if(typeof indexedDB==="undefined"){
+   if(!await archivePermissionValues(key,[raw,pendingPermissionRaw(local(key))])||!tokenCurrent()||local(hold)!==token)return false;
+   return tryWriteBoardCache(key,clean)&&local(hold)===token&&tryWriteBoardCache(hold,"0");
+  }
+  // Drain ordinary cache writes in this realm before an authoritative clean
+  // replacement, so a pre-cutoff queued write cannot come after the seal.
+  for(const name of [key,hold]){const pending=workingCopyWrites.get(name);if(pending)await pending.drained;}
+  if(!tokenCurrent())return false;
+  const db=await openWorkingCopyDatabase();if(!tokenCurrent())return false;
+  let committed=false,oldLegacy:string|null=null;
+  await new Promise<void>((resolve,reject)=>{
+   const tx=db.transaction("copies","readwrite");tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error??Error("permission_seal_aborted"));
+   tx.onerror=()=>reject(tx.error??Error("permission_seal_failed"));
+   const store=tx.objectStore("copies"),marker=store.get(hold),copy=store.get(key),prior=store.get(archive);
+   // All reads are enqueued synchronously, so the final callback may append
+   // and write while the same transaction is still active.
+   prior.onsuccess=()=>{
+    if(marker.result!==token||!tokenCurrent())return;
+    try{
+     oldLegacy=local(key);
+     const raws=[raw,pendingPermissionRaw(stringOrNull(copy.result)),pendingPermissionRaw(oldLegacy)];
+     if(raws.some(value=>value!==null))store.put(appendPermissionArchive(stringOrNull(prior.result),raws,at),archive);
+     store.put(clean,key);store.put("0",hold);committed=true;
+    }catch{tx.abort();}
+   };
+  });
+  if(!committed||!tokenCurrent())return false;
+  // Do not remove a changed legacy fallback or another tab's newer marker.
+  try{
+   if(oldLegacy!==null&&localStorage.getItem(key)===oldLegacy)localStorage.removeItem(key);
+   if(localStorage.getItem(hold)===token)localStorage.removeItem(hold);
+  }catch{}
+  return valid()&&await readPermissionDraftHold(key)===null;
+ }catch{return false;}
+}

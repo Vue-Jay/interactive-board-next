@@ -76,7 +76,7 @@ assert.ok(receiver.indexOf('if (preliminary === "ignore")')<
  "Stale Realtime echoes must be discarded before hashing the local board");
 assert.match(receiver,/applyServerDocument\(row,\s*data,\s*remoteFingerprint\)/,
  "Pass the already parsed and hashed remote document to the apply path");
-assert.match(app,/const applyServerDocument = \(row: RemoteBoardDocument, data: DocumentData, remoteFingerprint: string\) => \{/);
+assert.match(app,/const applyServerDocument = \(row: RemoteBoardDocument, data: DocumentData, remoteFingerprint: string,\s*forceFull=false\) => \{/);
 
 const applyStart=app.indexOf("  const applyServerDocument = ");
 const applyEnd=app.indexOf("  receiveRemote.current = row => {",applyStart);
@@ -135,17 +135,20 @@ vm.runInNewContext(compiledSync,{exports:syncAPI,require:()=>({})});
 // Exercise the actual save admission path with a pending retry. Repeated
 // pointer/autosave calls must return before even inspecting the document.
 const saveEntry=app.slice(app.indexOf("  const pushRemoteSnapshot = useCallback(async"),app.indexOf("    // An inverse edit can equal"));
-const admissionStart=saveEntry.indexOf("    if (rollbackWriteBlocked.current || layoutEditing");
+const admissionStart=saveEntry.indexOf("    if (!membershipCanSend() || rollbackWriteBlocked.current || layoutEditing");
 assert.ok(admissionStart>=0,"Exercise the actual recovery stop and ordinary save guard");
 const saveAdmission=saveEntry.slice(admissionStart);
-const guard=new Function("rollbackWriteBlocked","remoteRetryTimer","layoutEditing","documentSyncEnabled","canEdit","boardMounted","pendingRemote","boardIdleSleeping","boardResumePendingRef",saveAdmission+"return true;");
+const guard=new Function("membershipCanSend","rollbackWriteBlocked","remoteRetryTimer","layoutEditing","documentSyncEnabled","canEdit","boardMounted","pendingRemote","boardIdleSleeping","boardResumePendingRef",saveAdmission+"return true;");
 const retry={current:1},blocked={current:false};
-const canSave=()=>guard(blocked,retry,false,true,true,{current:true},{current:null},{current:false},{current:false});
+let membershipAllowed=true;
+const canSave=()=>guard(()=>membershipAllowed,blocked,retry,false,true,true,{current:true},{current:null},{current:false},{current:false});
 for(let i=0;i<200;i++)assert.equal(canSave(),undefined,"Fresh edits must not bypass an active retry timer");
 retry.current=null;assert.equal(canSave(),true,"Retry timer may send the newest snapshot");
 blocked.current=true;
 for(let i=0;i<200;i++)assert.equal(canSave(),undefined,"A stopped rollback editor must never retry");
 blocked.current=false;assert.equal(canSave(),true);
+membershipAllowed=false;assert.equal(canSave(),undefined,"Revoked membership must stop stale save entry");
+membershipAllowed=true;assert.equal(canSave(),true);
 assert.deepEqual([1,2,3,4,5,50].map(n=>syncAPI.remoteSaveRetryDelay(n,false)),[1000,2000,4000,8000,8000,8000]);
 assert.equal(syncAPI.remoteSaveRetryDelay(1,true),30000);
 assert.equal(syncAPI.canReleaseDeniedSaveRetry(null,140,"a","b"),false,"Network backoff is not a permission denial");
@@ -524,14 +527,14 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  const finalize=new Function("state","retryAfterFailure",`
   const {inkPipeline,remoteSaveInFlight,remoteSaveInkMayRebase,remoteSaveSuperseded,
    deferredRemote,remoteVersion,queuedRemoteSnapshot,snapshot,boardMounted,
-   receiveRemote,saveTimer,flushSave,pushRemoteSnapshot,setTimeout}=state;
+   receiveRemote,saveTimer,flushSave,pushRemoteSnapshot,setTimeout,membershipCanSend}=state;
   ${app.slice(start,end)}
  `);
  const ref=current=>({current});
- const run=({revision=null,accept=true,retry=false,mounted=true,timer=null}={})=>{
+ const run=({revision=null,accept=true,retry=false,mounted=true,timer=null,permission=true}={})=>{
   const queued={id:"before-rebase"},merged={id:"merged"};
   const calls=[],timers=[];
-  const state={inkPipeline:ref({}),remoteSaveInFlight:ref(true),remoteSaveInkMayRebase:ref(true),
+  const state={membershipCanSend:()=>permission,inkPipeline:ref({}),remoteSaveInFlight:ref(true),remoteSaveInkMayRebase:ref(true),
    remoteSaveSuperseded:ref(true),deferredRemote:ref(revision),remoteVersion:ref(10),
    queuedRemoteSnapshot:ref(queued),snapshot:ref(queued),boardMounted:ref(mounted),saveTimer:ref(timer),
    receiveRemote:ref(row=>{
@@ -548,6 +551,10 @@ assert.match(coldBoard,/event:"board_first_frame"/);
   return {state,calls,timers};
  };
  assert.deepEqual(run().calls,[["send","before-rebase"]]);
+ const denied=run({revision:{version:11},permission:false});
+ assert.equal(denied.calls.length,0,"Old writer must not drain revoked membership");
+ assert.equal(denied.state.queuedRemoteSnapshot.current,null);
+ assert.equal(denied.state.deferredRemote.current.version,11,"Retain deferred server revision for authoritative reconciliation");
  assert.deepEqual(run({revision:{version:10}}).calls,[["send","before-rebase"]]);
  const accepted=run({revision:{version:11}});
  assert.deepEqual(accepted.calls,[["flush","merged"]],"Rebased quiet ACK must drain latest model");
@@ -787,7 +794,9 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  }).outputText,{exports,trustedAssetIds,selfhostMode:true});
  exports.remember({items:[{kind:"image",assetId:"peer-photo"},{kind:"pdf",assetId:"peer-pdf"},{kind:"text",assetId:"not-an-attachment"}]});
  assert.deepEqual([...trustedAssetIds.current],["initial","peer-photo","peer-pdf"]);
- assert.equal((app.match(/rememberCommittedAssets\(data\);/g)||[]).length,2);
+ assert.equal((app.match(/rememberCommittedAssets\(data\);/g)||[]).length,3);
+ // A membership refresh is an authoritative full-document read too.
+ assert.match(app,/rememberCommittedAssets\(data\);\s*const clean=localDraftSerializer\.document\(data\);\s*if\(!await sealPermissionDraft/);
  assert.match(app,/useLayoutEffect\(\(\) => \{\s*const keyDown = \(e: KeyboardEvent\)/);
 }
 

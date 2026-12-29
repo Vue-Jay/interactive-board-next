@@ -238,7 +238,20 @@ export function applyPersonalBoardEdit(
   const was=old as unknown as Record<string,unknown>;
   const to=target as unknown as Record<string,unknown>;
   let changed=false;
+  const tableFields=old.kind==="table"&&target.kind==="table"&&live.kind==="table"?
+    ["tableRows","tableCols","tableCells","tableRowIds","tableColIds"]:[];
+  // Undo the matrix as one unit. If another participant changed any part
+  // of it, fail closed; never detach cell payload from its row/column IDs.
+  if(tableFields.some(field=>!same(was[field],to[field]))){
+   if(tableFields.every(field=>same(was[field],comparison[field]))){
+    for(const field of tableFields){
+     if(to[field]===undefined)delete next[field];else next[field]=to[field];
+    }
+    changed=true;
+   }else conflicts++;
+  }
   for(const field of new Set([...Object.keys(was),...Object.keys(to)])){
+   if(tableFields.includes(field))continue;
    if(field==="id"||field==="createdBy"||same(was[field],to[field]))continue;
    const inverse=inverseValue(was[field],to[field],comparison[field]);
    conflicts+=inverse.conflicts;

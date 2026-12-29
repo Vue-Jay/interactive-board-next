@@ -417,12 +417,21 @@ export async function selfhostLogout():Promise<void>{
   try{await rawRequest("/api/v1/auth/logout",{method:"POST"},session.access_token)}
   catch{/* Clearing the local session is unconditional. */}
 }
-export async function selfhostRequest<T>(path:string,init:RequestInit={},timeoutMs=TIMEOUT_MS):Promise<T>{
+// Legacy membership changes can retire a board write while it awaits auth
+// or a compatibility fallback. Gate each new transmission, not its ACK.
+const requireBoardWritePermit=(canSend?:()=>boolean)=>{
+  if(canSend&&!canSend())throw new Error("membership_write_fenced");
+};
+export async function selfhostRequest<T>(path:string,init:RequestInit={},timeoutMs=TIMEOUT_MS,canSend?:()=>boolean):Promise<T>{
+  requireBoardWritePermit(canSend);
   let session=await selfhostSession();
+  requireBoardWritePermit(canSend);
   if(!session)throw new SelfhostHttpError(401,"Сессия завершена. Войдите в Lektrus заново.");
   let response=await rawRequest(path,init,session.access_token,timeoutMs);
   if(response.status===401){
+    requireBoardWritePermit(canSend);
     session=await refreshAfterUnauthorized(session);
+    requireBoardWritePermit(canSend);
     if(!session)throw new SelfhostHttpError(401,"Сессия завершена. Войдите снова.");
     response=await rawRequest(path,init,session.access_token,timeoutMs);
   }
@@ -947,7 +956,8 @@ function inkPipelineDelta(base:JsonObject,next:JsonObject,delta:DocumentDelta,ge
 }
 export function selfhostStartInkPipeline(boardId:string,expectedVersion:number,document:JsonObject,inkGesture:string,
   cursor:InkCommitCursor|undefined,onAck:(version:number)=>void,studentBase?:JsonObject,
-  onRebased?:(accepted:JsonObject,version:number,coveredRoots?:readonly string[])=>void):SelfhostInkPipeline|null{
+  onRebased?:(accepted:JsonObject,version:number,coveredRoots?:readonly string[])=>void,canSend?:()=>boolean):SelfhostInkPipeline|null{
+  if(canSend&&!canSend())return null;
   const userId=loadSession()?.user.id;
   const base=documentBase;
   const socket=selfhostBoardSockets.get(boardId);
@@ -965,7 +975,7 @@ export function selfhostStartInkPipeline(boardId:string,expectedVersion:number,d
     if(failed)rejectDone(failed);else resolveDone({version:committed});
   };
   const offer:SelfhostInkPipeline["offer"]=(raw,position,ack)=>{
-    if(closed||failed||pending>=socket.inkPipelineLimit()||socket.latestForeignRevision()>committed)return false;
+    if(closed||failed||canSend&&!canSend()||pending>=socket.inkPipelineLimit()||socket.latestForeignRevision()>committed)return false;
     const wire=canonical?projectStudentDocument(planned,canonical,raw):raw;
     if(!wire)return false;
     const prepared=prepareSmallDocumentDelta(planned,wire,version,inkGesture);
@@ -1006,7 +1016,8 @@ export function selfhostStartInkPipeline(boardId:string,expectedVersion:number,d
   return {offer,done};
 }
 
-export async function selfhostSaveDocument(boardId:string,expectedVersion:number,document:JsonObject,inkGesture?:string,inkCursor?:InkCommitCursor,studentBase?:JsonObject){
+export async function selfhostSaveDocument(boardId:string,expectedVersion:number,document:JsonObject,inkGesture?:string,inkCursor?:InkCommitCursor,studentBase?:JsonObject,canSend?:()=>boolean){
+  requireBoardWritePermit(canSend);
   const userId=loadSession()?.user.id,started=journalClock();
   // Any known foreign revision invalidates this CAS, not just ink. An
   // ordinary text/shape/worksheet edit must also rebase before transmitting.
@@ -1015,6 +1026,7 @@ export async function selfhostSaveDocument(boardId:string,expectedVersion:number
   let base=documentBase?.boardId===boardId&&documentBase.userId===userId&&documentBase.version===expectedVersion?documentBase:null;
   if(studentBase&&expectedVersion>0&&!base){
     const row=await selfhostReadDocument(boardId,undefined,false);
+    requireBoardWritePermit(canSend);
     if(row.version!==expectedVersion||!row.document)throw new SelfhostHttpError(409,"Версия доски изменилась.");
     base=documentBase;
   }
@@ -1041,12 +1053,13 @@ export async function selfhostSaveDocument(boardId:string,expectedVersion:number
         try{
           // Never replay an ambiguous websocket write as HTTP. A lost ACK
           // takes the normal version-conflict recovery path.
+          requireBoardWritePermit(canSend);
           const ws=selfhostBoardSockets.get(boardId)?.commitInk({
             ...JSON.parse(body),...(inkGesture?{ink_gesture:inkGesture}:{}),...(inkCursor?{cursor:inkCursor}:{})
           });
           sentOverSocket=!!ws;
           result=ws?await ws:await selfhostRequest<{version:number;rebased?:boolean;covered_roots?:unknown}>(
-            path+(inkGesture?"&disjoint_ink_rebase=true&covered_erase_ack=true":""),{method:"PATCH",body});
+            path+(inkGesture?"&disjoint_ink_rebase=true&covered_erase_ack=true":""),{method:"PATCH",body},TIMEOUT_MS,canSend);
         }
         catch(error){
           // Older servers still support the version-checked full PUT. Do not
@@ -1057,7 +1070,7 @@ export async function selfhostSaveDocument(boardId:string,expectedVersion:number
       }
     }
   }
-  result??=await selfhostRequest<{version:number}>(path,{method:"PUT",body:fullBody??JSON.stringify({expected_version:expectedVersion,document:next})});
+  result??=await selfhostRequest<{version:number}>(path,{method:"PUT",body:fullBody??JSON.stringify({expected_version:expectedVersion,document:next})},TIMEOUT_MS,canSend);
   // HTTP fallback negotiates the same disjoint-ink proof as the socket.
   // A remapped ACK confirms local work, not the complete peer-inclusive
   // snapshot. Use the existing BoardApp reconciliation path, never cache
