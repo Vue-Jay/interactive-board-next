@@ -1,4 +1,5 @@
 import type {Item} from "./boardModel";
+import {imageCropFrameFields,undoImageCropFrame} from "./imageCropGeometry";
 
 /**
  * An operation belongs to the viewer who COMMITTED it, not to the author
@@ -238,6 +239,18 @@ export function applyPersonalBoardEdit(
   const was=old as unknown as Record<string,unknown>;
   const to=target as unknown as Record<string,unknown>;
   let changed=false;
+  const cropUndo=old.kind==="image"&&target.kind==="image"&&live.kind==="image"?undoImageCropFrame(old,target,live,direction):null;
+  if(cropUndo){
+   if(cropUndo.conflict)conflicts++;
+   else if(cropUndo.frame){
+    for(const field of imageCropFrameFields){
+     const value=cropUndo.frame[field];
+     if(same(comparison[field],value))continue;
+     if(value===undefined)delete next[field];else next[field]=value;
+     changed=true;
+    }
+   }
+  }
   const tableFields=old.kind==="table"&&target.kind==="table"&&live.kind==="table"?
     ["tableRows","tableCols","tableCells","tableRowIds","tableColIds"]:[];
   // Undo the matrix as one unit. If another participant changed any part
@@ -277,7 +290,9 @@ export function applyPersonalBoardEdit(
    }else conflicts++;
   }
   for(const field of new Set([...Object.keys(was),...Object.keys(to)])){
-   if(tableFields.includes(field)||studyFields.includes(field))continue;
+   if(tableFields.includes(field)||studyFields.includes(field)||cropUndo&&(
+     (imageCropFrameFields as readonly string[]).includes(field)||
+     cropUndo.conflict&&["assetId","name","mime","imageSourceAspect"].includes(field)))continue;
    if(field==="id"||field==="createdBy"||same(was[field],to[field]))continue;
    const inverse=inverseValue(was[field],to[field],comparison[field]);
    conflicts+=inverse.conflicts;

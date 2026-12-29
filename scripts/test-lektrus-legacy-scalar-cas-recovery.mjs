@@ -5,6 +5,7 @@ const read=name=>readFileSync(new URL("../src/"+name,import.meta.url),"utf8"),mo
 let quota=false;const storage={get length(){return cache.size},key:i=>[...cache.keys()][i]??null,getItem:k=>cache.get(k)??null,setItem:(k,v)=>{if(quota&&k.includes(".study-editor-conflicts.v"))throw Error("quota");cache.set(k,v);},removeItem:k=>cache.delete(k)};
 function compile(body,tsx=false){const result=ts.transpileModule(body,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,...(tsx?{jsx:ts.JsxEmit.Preserve}:{})},reportDiagnostics:true});assert.equal(result.diagnostics?.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0,result.diagnostics?.map(d=>ts.flattenDiagnosticMessageText(d.messageText,"\n")).join("\n"));return result.outputText;}
 function load(name){const ex={};modules["./"+name]=ex;new Function("exports","require","localStorage",compile(read(name+".ts")))(ex,key=>modules[key]??{},storage);return ex;}
+load("imageCropGeometry");
 const merge=load("lektrusLiveEditorMerge"),model=load("boardModel"),docMerge=load("lektrusBoardThreeWayMerge"),draft=load("boardDraftStorage"),sync=load("boardSync"),history=load("lektrusPersonalBoardHistory");
 const canonical=items=>model.parseDocument(JSON.stringify({version:1,title:"scalar CAS QA",view:{x:0,y:0,zoom:1},items}));
 const item=(kind,props={})=>({id:"target",kind,x:30,y:30,width:320,height:200,text:kind==="formula"?"old formula":"frame title",...(kind==="frame"?{notes:"old notes"}:{}),...props});

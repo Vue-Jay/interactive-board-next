@@ -9,7 +9,8 @@ function load(name,require=()=>({})){
  const exports={};new Function("exports","require",result.outputText)(exports,require);
  return modules["./"+name]=exports;
 }
-const merge=load("lektrusLiveEditorMerge"),model=load("boardModel"),history=load("lektrusPersonalBoardHistory");
+load("imageCropGeometry");
+const merge=load("lektrusLiveEditorMerge"),model=load("boardModel"),history=load("lektrusPersonalBoardHistory",key=>modules[key]);
 const live=load("boardLiveObjectEdits",key=>modules[key]);
 const boardMerge=load("lektrusBoardThreeWayMerge",key=>key==="./lektrusChemistryBenchModel"?{mergeLabBench:()=>{throw Error("unexpected chemistry merge")}}:modules[key]);
 const {mergeEditedValue,mergeTableGrid,tableGridConflict,collectTableGridConflicts,archiveTableConflictDrafts,readTableConflictDrafts,identifyTableGrid,readTableGrid,sameTableGrid,applyEditorOps}=merge;

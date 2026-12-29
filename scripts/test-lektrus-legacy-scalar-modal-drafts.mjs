@@ -5,6 +5,7 @@ const read=name=>readFileSync(new URL("../src/"+name,import.meta.url),"utf8");
 const modules=Object.create(null);
 const compile=body=>ts.transpileModule(body,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS},reportDiagnostics:true});
 function load(name){const result=compile(read(name+".ts"));assert.equal(result.diagnostics?.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0,name);const ex={};modules["./"+name]=ex;new Function("exports","require",result.outputText)(ex,k=>modules[k]??{});return ex;}
+load("imageCropGeometry");
 const {mergeEditedValue,applyEditorOps}=load("lektrusLiveEditorMerge"),model=load("boardModel"),history=load("lektrusPersonalBoardHistory"),docMerge=load("lektrusBoardThreeWayMerge"),live=load("boardLiveObjectEdits"),helpers=load("lektrusScalarModalDraft");
 const doc=items=>({version:1,title:"scalar QA",view:{x:0,y:0,zoom:1},items});
 const canonical=item=>model.parseDocument(JSON.stringify(doc([item]))).items[0];

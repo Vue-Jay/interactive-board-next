@@ -6,6 +6,7 @@ function load(name){
  const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
  const exports={};new Function("exports","require",code)(exports,k=>mods[k]??{});return mods["./"+name]=exports;
 }
+load("imageCropGeometry");
 const merge=load("lektrusLiveEditorMerge"),model=load("boardModel"),documentMerge=load("lektrusBoardThreeWayMerge");
 const input=JSON.parse(fs.readFileSync(0,"utf8"));
 const parse=raw=>model.parseDocument(JSON.stringify(raw));

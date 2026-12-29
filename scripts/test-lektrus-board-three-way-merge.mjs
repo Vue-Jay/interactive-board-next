@@ -7,7 +7,8 @@ const compile=path=>ts.transpileModule(read(path),{compilerOptions:{
 }}).outputText.replace(/^import[\s\S]*?from ["'][^"']+["'];\s*$/gm,"").replace(/^export /gm,"");
 const edit=new Function(compile("src/lektrusLiveEditorMerge.ts")+
  "\nreturn {mergeEditedValue,legacyScalarTextBlocked};")();
-const sync=new Function("expandDocumentInk","packDocumentInk","mergeEditedValue","legacyScalarTextBlocked","mergeLabBench",
+const images=new Function(compile("src/imageCropGeometry.ts")+"\nreturn {mergeImageCropFrame};")();
+const sync=new Function("expandDocumentInk","packDocumentInk","mergeEditedValue","legacyScalarTextBlocked","mergeLabBench","mergeImageCropFrame",
  compile("src/lektrusBoardThreeWayMerge.ts")+
  "\nreturn {mergeBoardItems,mergeBoardDocumentEdits,mergeDetachedBoardItem,prepareCommittedBoardProjection,projectCommittedBoardItems};")(
  data=>[...data.items,...(data.ink??[])],
@@ -15,7 +16,7 @@ const sync=new Function("expandDocumentInk","packDocumentInk","mergeEditedValue"
  edit.mergeEditedValue,edit.legacyScalarTextBlocked,
  // The independent board-merge test exercises ordinary shapes only.
  // A separate chemical reset test supplies the real chemistry merger.
- ()=>{throw Error("Unexpected lab merge in ordinary board test")}
+ ()=>{throw Error("Unexpected lab merge in ordinary board test")},images.mergeImageCropFrame
 );
 const item=(id,x=0,y=0,kind="shape")=>({id,x,y,width:100,height:100,kind,text:"",color:"#000"});
 const base=[item("box"),item("pen",10,10,"pen"),item("eraserTarget",20,20,"pen")];

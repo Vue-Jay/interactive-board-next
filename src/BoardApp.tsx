@@ -822,16 +822,20 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
   previous.item.pdfPage === next.item.pdfPage
 );
 type CropRect = { x: number; y: number; width: number; height: number };
+type CropOrigin = {assetId?:string;crop:CropRect};
 type CropHandle = "move" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "nw";
 
 function InlineImageCrop({ item, boardId, onApply, registerApply, rollbackAsset }: {
   item: Item; boardId: string; rollbackAsset?:LegacyRollbackEditor["readAsset"];
-  onApply: (crop: CropRect) => Promise<void> | void;
+  onApply: (crop: CropRect, origin:CropOrigin) => Promise<void> | void;
   registerApply: (apply: (() => Promise<void>) | null) => void;
 }) {
   // This editor always works in ORIGINAL image coordinates, even after multiple
   // crops. The hidden pixels remain inside the original asset, not deleted.
   const original=item.imageCrop??{x:0,y:0,width:1,height:1};
+  // Capture the source pixels and intended initial crop for this editor, not
+  // the latest prop after a peer revision. An untouched close is not an edit.
+  const origin=useRef<CropOrigin>({assetId:item.assetId,crop:{...original}});
   const [src,setSrc]=useState("");
   const [crop,setCrop]=useState<CropRect>(()=>({...original}));
   const dragRef=useRef<{mode:CropHandle;startX:number;startY:number;crop:CropRect;box:DOMRect}|null>(null);
@@ -876,7 +880,7 @@ function InlineImageCrop({ item, boardId, onApply, registerApply, rollbackAsset 
   const finish=(event:React.PointerEvent<HTMLElement>)=>{
     event.stopPropagation();dragRef.current=null;
   };
-  const apply=async()=>{if(src)await onApply(crop)};
+  const apply=async()=>{if(src)await onApply(crop,origin.current)};
   useEffect(()=>{registerApply(apply);return()=>registerApply(null)},[crop,src,item.assetId]);
   const shadeTop={left:0,top:0,width:"100%",height:`${crop.y*100}%`};
   const shadeBottom={left:0,top:`${(crop.y+crop.height)*100}%`,width:"100%",bottom:0};
@@ -13339,9 +13343,20 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 {item.kind === "image" && imageCropEditorId === item.id && canCropImage(item) && <InlineImageCrop
                   item={item} boardId={boardSummary.id} rollbackAsset={authorityEditor?.readAsset??rollbackEditor?.readAsset}
                   registerApply={apply=>{imageCropApplyRef.current=apply}}
-                  onApply={async crop=>{
+                  onApply={async(crop,origin)=>{
                     const current=itemsRef.current.find(candidate=>candidate.id===item.id&&candidate.kind==="image");
                     if(!current||!canCropImage(current)){setImageCropEditorId(null);return;}
+                    if(!authorityEditor){
+                      if(!membershipCanSend()||boardResumePendingRef.current){setNotice("Сохранение обрезки сейчас недоступно");return;}
+                      if(current.assetId!==origin.assetId){
+                        setImageCropEditorId(null);setNotice("Исходное изображение заменено. Откройте обрезку заново.");return;
+                      }
+                      if((["x","y","width","height"] as const).every(k=>Math.abs(origin.crop[k]-crop[k])<.00001)){
+                        // A peer may have cropped the same image while this
+                        // form was open. Do not restore an untouched draft.
+                        setImageCropEditorId(null);setSelected([current.id]);return;
+                      }
+                    }
                     const previous=current.imageCrop??{x:0,y:0,width:1,height:1};
                     const same=([ "x","y","width","height"] as const).every(k=>Math.abs(previous[k]-crop[k])<.00001);
                     if(!same){
@@ -13350,10 +13365,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                       // remains editable after reopening the same board.
                       commit(itemsRef.current.map(candidate=>candidate.id===current.id?
                         {...candidate,...framed}:candidate));
+                      if(!authorityEditor){
+                        const applied=itemsRef.current.find(candidate=>candidate.id===current.id);
+                        if(!applied||applied.assetId!==origin.assetId||
+                           !(["x","y","width","height"] as const).every(k=>applied.imageCrop?.[k]===crop[k])){
+                          setNotice("Обрезка не принята локально. Повторите сохранение.");return;
+                        }
+                      }
                     }
                     setImageCropEditorId(null);
                     setSelected([current.id]);
-                    setNotice("Обрезка изменена · оригинал сохранён");
+                    if(authorityEditor||!same)setNotice("Обрезка изменена · оригинал сохранён");
                   }}/>}
                 {item.kind === "linkmedia" && <LinkMediaPlayer item={item}/>}
                 {item.kind === "frame" && editing !== item.id && <BoardFrameTitle item={item}/>}

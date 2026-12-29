@@ -385,12 +385,19 @@ export function withMotionPointIds<T extends {id:string;graphPoints?:{id?:string
  if(!item.graphPoints?.some(point=>!point.id))return item;
  return {...item,graphPoints:item.graphPoints.map((point,index)=>({...point,id:point.id??`legacy-${item.id}-${index}`}))};
 }
+// Atlas user markers already require unique, nonempty string IDs in both
+// the editor and durable validator. Never infer identity for malformed old
+// arrays or collapse duplicate IDs in a Map.
+const atlasMarkerIds=(value:unknown):boolean=>Array.isArray(value)&&value.every(v=>
+ record(v)&&typeof v.id==="string"&&!!v.id.trim()&&v.id.length<=64)&&
+ new Set(value.map(v=>v.id)).size===value.length;
 const isIdCollection=(values:unknown[],key:string)=>(
- ["contourMarks","contourStrokes","bodies","supports","forces","components","junctions","wires","elements","rays",
+ ["markers","contourMarks","contourStrokes","bodies","supports","forces","components","junctions","wires","elements","rays",
   // Chemical glassware and appliances are addressed by persistent IDs.
   // Index-based array appends can duplicate a beaker on an evaporation tick.
   "vessels","placedDevices","graphPoints","points","stickerInk","subjectBoardEntries"].includes(key)&&
- values.every(x=>record(x)&&typeof x.id==="string")
+ values.every(x=>record(x)&&typeof x.id==="string")&&
+ (key!=="markers"||atlasMarkerIds(values))
 );
 function mergeArray(base:unknown[],edit:unknown[],latest:unknown[],key:string):unknown[]{
  if(isIdCollection(base,key)&&isIdCollection(edit,key)&&isIdCollection(latest,key)){
@@ -680,6 +687,13 @@ export function mergeEditedValue<T>(base:T,edit:T,latest:T,key=""):T{
   const result:{[k:string]:unknown}={...latest};
   for(const field of new Set([...Object.keys(base),...Object.keys(effectiveEdit)])){
    if(!same(base[field],effectiveEdit[field])){
+    // There is no safe positional target when both peers structurally change
+    // an invalid/ID-less atlas marker list. Keep the latest list rather than
+    // guessing identity; valid atlas lists take the ID merge below. Other
+    // document types and independent atlas fields retain their old path.
+    if(field==="markers"&&base.kind==="atlas"&&effectiveEdit.kind==="atlas"&&
+       latest.kind==="atlas"&&!same(base[field],latest[field])&&
+       ![base[field],effectiveEdit[field],latest[field]].every(atlasMarkerIds))continue;
     if(!(field in effectiveEdit))delete result[field];
     else result[field]=mergeEditedValue(base[field],effectiveEdit[field],latest[field],field);
    }

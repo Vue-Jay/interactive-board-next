@@ -2,6 +2,7 @@ import type {DocumentData,Item} from "./boardModel";
 import {expandDocumentInk,packDocumentInk} from "./boardModel";
 import {mergeEditedValue,legacyScalarTextBlocked} from "./lektrusLiveEditorMerge";
 import {mergeLabBench} from "./lektrusChemistryBenchModel";
+import {mergeImageCropFrame} from "./imageCropGeometry";
 
 /**
  * Rebase local unsaved board edits onto a newer server version.
@@ -177,12 +178,19 @@ function mergeIndexedBoardItems(base:readonly Item[],local:readonly Item[],remot
  for(const serverItem of remote){
   const original=originals.get(serverItem.id);
   const localItem=changed.get(serverItem.id);
+  const imageFrame=original&&localItem&&original.kind==="image"&&localItem.kind==="image"&&serverItem.kind==="image"?
+    mergeImageCropFrame(original,localItem,serverItem):null;
   // A locally deleted stroke stays erased instead of reappearing whenever
   // a collaborator commits a different change.
   if(original&&!localItem)continue;
   if(!localItem){result.push(serverItem);continue;}
   if(!original){
    result.push(same(localItem,serverItem)?serverItem:localItem);
+  }else if(imageFrame){
+   // Crop and visible world frame form one geometric transaction. Merge only
+   // unrelated metadata through the normal field-wise rule.
+   const strip=(item:Item)=>Object.fromEntries(Object.entries(item).filter(([field])=>!Object.hasOwn(imageFrame,field)));
+   result.push({...mergeEditedValue(strip(original),strip(localItem),strip(serverItem)),...imageFrame} as Item);
   }else if(legacyScalarTextBlocked(original,localItem,serverItem)){
    // The caller archives the unpublished form before advancing its CAS.
    // A locked/replaced target cannot receive that stale text (or its style).

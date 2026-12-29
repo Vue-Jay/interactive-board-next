@@ -9,6 +9,7 @@ function load(name){
  const exports={};new Function("exports","require",result.outputText)(exports,key=>modules[key]??{});
  return modules["./"+name]=exports;
 }
+load("imageCropGeometry");
 const merge=load("lektrusLiveEditorMerge"),model=load("boardModel"),history=load("lektrusPersonalBoardHistory"),
  docMerge=load("lektrusBoardThreeWayMerge");
 const {collectStudyEditorConflicts,studyEditorConflict,mergeLegacyStudyFields,checklistAddresses,legacyStudyActionMatches,readStudyConflictDrafts,archiveStudyConflictDrafts}=merge;
