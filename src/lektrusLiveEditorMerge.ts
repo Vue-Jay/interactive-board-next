@@ -142,6 +142,190 @@ export function archiveTableConflictDrafts(scope:string,drafts:readonly TableCon
  }catch{return false;}
 }
 
+/** Legacy collaborative study items have a definition and a response.
+ * A response belongs to that definition, not to the current positional array. */
+type StudyKind="checklist"|"quiz"|"flashcard";
+type StudyRecord=Record<string,unknown>&{kind:StudyKind;id:string};
+const studyDefinitionFields:Record<StudyKind,readonly string[]>={
+ checklist:["text","checklistItems","checklistEntryIds"],
+ quiz:["text","quizOptions","quizCorrect","quizExplanation"],
+ flashcard:["text","flashcardBack"]
+};
+const studyAnswerFields:Record<StudyKind,readonly string[]>={
+ checklist:["checklistDone"],quiz:["quizSelected","quizRevealed"],flashcard:["flashcardFlipped","flashcardMastery"]
+};
+const isStudyRecord=(v:unknown):v is StudyRecord=>record(v)&&typeof v.id==="string"&&
+ (v.kind==="checklist"||v.kind==="quiz"||v.kind==="flashcard");
+export const legacyStudyFields=(kind:StudyKind)=>[...studyDefinitionFields[kind],...studyAnswerFields[kind]];
+export const legacyStudyResponseFields=(kind:StudyKind)=>studyAnswerFields[kind];
+const copyStudyField=(to:Record<string,unknown>,from:Record<string,unknown>,field:string)=>{
+ if(from[field]===undefined)delete to[field];else to[field]=from[field];
+};
+const studySubset=(item:StudyRecord)=>Object.fromEntries(["id","kind",...legacyStudyFields(item.kind)].flatMap(k=>item[k]===undefined?[]:[[k,item[k]]]));
+const changedStudyFields=(a:StudyRecord,b:StudyRecord,fields:readonly string[])=>fields.some(f=>!sameContent(a[f],b[f]));
+const textList=(x:unknown):x is string[]=>Array.isArray(x)&&x.every(v=>typeof v==="string");
+// The real board parser supplies a complete definition. Generic editor
+// helpers are also called on partial non-persisted field fixtures; leave
+// such objects to the existing generic field merge.
+const usableStudyRecord=(v:unknown):v is StudyRecord=>isStudyRecord(v)&&typeof v.text==="string"&&
+ (v.kind==="checklist"?textList(v.checklistItems)&&Array.isArray(v.checklistDone)&&v.checklistDone.length===v.checklistItems.length:
+  v.kind==="quiz"?textList(v.quizOptions)&&typeof v.quizCorrect==="number":typeof v.flashcardBack==="string");
+
+export function checklistAddresses(items:readonly string[],ids?:readonly string[]):string[]{
+ return ids&&ids.length===items.length?[...ids]:items.map((_,i)=>"legacy:check:"+i);
+}
+function sameStudyDefinition(a:StudyRecord,b:StudyRecord):boolean{
+ if(a===b)return true;
+ if(a.kind!==b.kind||a.id!==b.id)return false;
+ if(a.kind!=="checklist")return !changedStudyFields(a,b,studyDefinitionFields[a.kind]);
+ if(a.text!==b.text||!sameContent(a.checklistItems,b.checklistItems))return false;
+ const items=a.checklistItems;
+ if(!textList(items))return false;
+ // Deterministic identity adoption for old lists is not a new task. Once
+ // actual row IDs diverge from legacy positions, their loss is ambiguous.
+ const aIds=textList(a.checklistEntryIds)?a.checklistEntryIds:undefined;
+ const bIds=textList(b.checklistEntryIds)?b.checklistEntryIds:undefined;
+ return sameContent(checklistAddresses(items,aIds),checklistAddresses(items,bIds));
+}
+export function legacyStudyActionMatches(stored:unknown,rendered:unknown):boolean{
+ if(!isStudyRecord(stored)||!isStudyRecord(rendered)||stored.locked||!sameStudyDefinition(stored,rendered))return false;
+ return !changedStudyFields(stored,rendered,studyAnswerFields[stored.kind]);
+}
+type StudyFieldMerge={fields:Record<string,unknown>;conflict?:boolean;staleResponse?:boolean};
+const quizMeaning=["text","quizOptions","quizCorrect"];
+const sameMeaning=(a:StudyRecord,b:StudyRecord)=>a.kind===b.kind&&a.id===b.id&&
+ !(a.kind==="quiz"?changedStudyFields(a,b,quizMeaning):!sameStudyDefinition(a,b));
+function studyResponseChanged(a:StudyRecord,b:StudyRecord):boolean{
+ return changedStudyFields(a,b,studyAnswerFields[a.kind]);
+}
+function checklistRowState(item:StudyRecord){
+ if(!textList(item.checklistItems)||!Array.isArray(item.checklistDone)||item.checklistDone.length!==item.checklistItems.length)return null;
+ const raw=item.checklistEntryIds;
+ if(raw!==undefined&&!validTableIds(raw,item.checklistItems.length))return null;
+ const ids=checklistAddresses(item.checklistItems,raw as string[]|undefined),rows=new Map<string,{text:string;done:boolean}>();
+ ids.forEach((id,i)=>rows.set(id,{text:(item.checklistItems as string[])[i],done:(item.checklistDone as boolean[])[i]===true}));
+ return {ids,rows,known:raw!==undefined};
+}
+function checklistMerge(base:StudyRecord,local:StudyRecord,peer:StudyRecord,chosen:StudyRecord):StudyFieldMerge{
+ const fields=studySubset(chosen),b=checklistRowState(base),l=checklistRowState(local),r=checklistRowState(peer),target=checklistRowState(chosen);
+ if(!b||!l||!r||!target)return {fields:studySubset(peer),conflict:true};
+ const localSame=sameStudyDefinition(base,local),peerSame=sameStudyDefinition(base,peer);
+ const chosenSame=sameStudyDefinition(base,chosen);
+ // If a compatibility client changed the structure with no explicit IDs,
+ // its new positional indices are not proof of retained row identity.
+ const mayCarry=chosenSame||target.known;
+ const done=target.ids.map(id=>{
+  const targetRow=target.rows.get(id)!;
+  // Source-changing author controls genuinely new/renamed rows. A stale
+  // answer may transfer only to a retained ID AND unchanged prompt/title.
+  const before=b.rows.get(id),mine=l.rows.get(id),theirs=r.rows.get(id);
+  if(!mayCarry||base.text!==chosen.text||!before||before.text!==targetRow.text)return targetRow.done;
+  const eligible=(row:typeof mine,side:typeof l,sameSource:boolean)=>!!row&&row.text===before.text&&
+   (sameSource||side.known);
+  const localEligible=eligible(mine,l,localSame)&&local.text===base.text;
+  const peerEligible=eligible(theirs,r,peerSame)&&peer.text===base.text;
+  if(localEligible&&mine!.done!==before.done)return mine!.done;
+  if(peerEligible&&theirs!.done!==before.done)return theirs!.done;
+  return targetRow.done;
+ });
+ fields.checklistDone=done;
+ // Keep proven persisted IDs even when the old source was adopted by an
+ // editor with identical legacy positions. No metadata is invented for a
+ // pure learner response when the server still uses its old representation.
+ if(!target.known&&sameStudyDefinition(chosen,peer)&&r.known)fields.checklistEntryIds=r.ids;
+ let staleResponse=false;
+ if(localSame&&!sameStudyDefinition(base,peer)&&studyResponseChanged(base,local)){
+  for(const id of b.ids){
+   const old=b.rows.get(id)!,mine=l.rows.get(id),newRow=target.rows.get(id);
+   if(mine&&mine.done!==old.done&&(!mayCarry||base.text!==chosen.text||!newRow||newRow.text!==old.text))staleResponse=true;
+  }
+ }
+ return {fields,...(staleResponse?{staleResponse:true}:{})};
+}
+/** Atomic source/response merge. Different author definitions conflict; the
+ * committed definition stays intact and caller retains the local draft. */
+export function mergeLegacyStudyFields(base:StudyRecord,local:StudyRecord,peer:StudyRecord):StudyFieldMerge{
+ const localSource=!sameStudyDefinition(base,local),remoteSource=!sameStudyDefinition(base,peer);
+ const localAnswer=studyResponseChanged(base,local),remoteAnswer=studyResponseChanged(base,peer);
+ if(peer.locked===true)return {fields:studySubset(peer),...(localSource?{conflict:true}:localAnswer?{staleResponse:true}:{})};
+ if(localSource&&remoteSource&&!sameStudyDefinition(local,peer))return {fields:studySubset(peer),conflict:true};
+ const chosen=localSource&&!remoteSource?local:peer;
+ if(base.kind==="checklist")return checklistMerge(base,local,peer,chosen);
+ const fields=studySubset(chosen),answers=studyAnswerFields[base.kind];
+ const localMeaning=!sameMeaning(base,local),remoteMeaning=!sameMeaning(base,peer);
+ const copyAnswers=(from:StudyRecord)=>answers.forEach(field=>copyStudyField(fields,from,field));
+ if(localMeaning&&!remoteMeaning){
+  // Authoring changed the actual task. A prior answer is not a response
+  // to the new question, even when a stale editor included that answer.
+  for(const field of answers)delete fields[field];
+  fields[base.kind==="quiz"?"quizRevealed":"flashcardFlipped"]=false;
+ }else if(remoteMeaning||localMeaning&&sameMeaning(local,peer)){
+  // The committed new meaning may already have received a valid response.
+  copyAnswers(peer);
+  if(!localMeaning&&localAnswer)return {fields,staleResponse:true};
+ }else if(localAnswer){
+  // Selected answer and reveal form one action. A reveal referring to the
+  // old selection cannot reveal a peer's newly selected answer. Likewise
+  // a mere card flip cannot overwrite a concurrent mastery/reset action.
+  const anchor=base.kind==="quiz"?"quizSelected":"flashcardMastery";
+  const localAnchor=!sameContent(base[anchor],local[anchor]);
+  const peerAnchor=!sameContent(base[anchor],peer[anchor]);
+  copyAnswers(remoteAnswer&&peerAnchor&&!localAnchor?peer:local);
+ }else copyAnswers(peer);
+ return {fields};
+}
+export type StudyConflictDraft={id:string;kind:StudyKind;at:number;reason:"definition"|"deleted"|"locked";base:Record<string,unknown>;local:Record<string,unknown>;remote:Record<string,unknown>|null};
+export function studyEditorConflict(base:unknown,local:unknown,remote:unknown,at=Date.now()):StudyConflictDraft|null{
+ if(!isStudyRecord(base)||!isStudyRecord(local)||base.kind!==local.kind||base.id!==local.id||sameStudyDefinition(base,local))return null;
+ const peer=isStudyRecord(remote)&&remote.kind===base.kind&&remote.id===base.id?remote:null;
+ const reason=!peer?"deleted":peer.locked===true?"locked":mergeLegacyStudyFields(base,local,peer).conflict?"definition":null;
+ return reason?{id:base.id,kind:base.kind,at,reason,base:studySubset(base),local:studySubset(local),remote:peer?studySubset(peer):null}:null;
+}
+export function collectStudyEditorConflicts(base:readonly unknown[],local:readonly unknown[],peer:readonly unknown[]){
+ const index=(items:readonly unknown[])=>{const m=new Map<string,StudyRecord>();for(const i of items)if(isStudyRecord(i))m.set(i.id,i);return m;};
+ const b=index(base),conflicts:StudyConflictDraft[]=[];let staleResponses=0;
+ if(!b.size)return {conflicts,staleResponses};
+ const l=index(local),r=index(peer);
+ for(const [id,mine] of l){
+  const before=b.get(id),theirs=r.get(id);if(!before||before.kind!==mine.kind||
+    (sameStudyDefinition(before,mine)&&!studyResponseChanged(before,mine)))continue;
+  const conflict=studyEditorConflict(before,mine,theirs);if(conflict)conflicts.push(conflict);
+  else if(theirs&&theirs.kind===before.kind){if(mergeLegacyStudyFields(before,mine,theirs).staleResponse)staleResponses++;}
+  else if(studyResponseChanged(before,mine))staleResponses++;
+ }
+ return {conflicts,staleResponses};
+}
+const studyArchivePrefix=(scope:string)=>scope+".study-editor-conflicts.v1.";
+const validStudyConflict=(d:unknown):d is StudyConflictDraft=>record(d)&&typeof d.id==="string"&&typeof d.at==="number"&&
+ ["definition","deleted","locked"].includes(String(d.reason))&&isStudyRecord(d.base)&&isStudyRecord(d.local)&&
+ d.base.id===d.id&&d.local.id===d.id&&d.base.kind===d.kind&&d.local.kind===d.kind&&
+ (d.remote===null||isStudyRecord(d.remote)&&d.remote.id===d.id&&d.remote.kind===d.kind);
+export function readStudyConflictDrafts(scope:string,storage:ConflictStorage=localStorage):StudyConflictDraft[]{
+ const prefix=studyArchivePrefix(scope),keys=Array.from({length:storage.length},(_,i)=>storage.key(i))
+  .filter((key):key is string=>key!==null&&key.startsWith(prefix)),drafts:StudyConflictDraft[]=[];
+ for(const key of keys){
+  const raw=storage.getItem(key);if(raw===null)continue;
+  const d:unknown=JSON.parse(raw);if(!validStudyConflict(d))throw Error("Unreadable study conflict archive");
+  drafts.push(d);
+ }
+ return drafts.sort((a,b)=>a.at-b.at);
+}
+export function archiveStudyConflictDrafts(scope:string,drafts:readonly StudyConflictDraft[],storage?:ConflictStorage,makeId:()=>string=()=>crypto.randomUUID()):boolean{
+ if(!drafts.length)return true;
+ try{
+  storage??=localStorage;
+  const signature=(d:StudyConflictDraft)=>JSON.stringify([d.id,d.base,d.local,d.remote,d.reason]);
+  const seen=new Set(readStudyConflictDrafts(scope,storage).map(signature));
+  for(const d of drafts){
+   const sig=signature(d);if(seen.has(sig))continue;
+   const key=studyArchivePrefix(scope)+makeId(),raw=JSON.stringify(d);
+   if(storage.getItem(key)!==null)return false;
+   storage.setItem(key,raw);if(storage.getItem(key)!==raw)return false;seen.add(sig);
+  }
+  return true;
+ }catch{return false;}
+}
+
 // Old saved motion graphs used positional points. Assign a stable identity
 // on both sides before merging, so the first live edit upgrades safely.
 export function withMotionPointIds<T extends {id:string;graphPoints?:{id?:string}[]}>(item:T):T{
@@ -211,6 +395,15 @@ export function mergeEditedValue<T>(base:T,edit:T,latest:T,key=""):T{
    const grid=latest.locked===true?peer:mergeTableGrid(before,mine,peer).grid;
    return {...mergeEditedValue(strip(base),strip(edit),strip(latest),key),...grid} as T;
   }
+ }
+ // Keep Legacy checkpoint definitions and answer payload coherent even
+ // when the response CAS reaches a newer author revision.
+ if(usableStudyRecord(base)&&usableStudyRecord(edit)&&usableStudyRecord(latest)&&
+    base.kind===edit.kind&&base.kind===latest.kind&&base.id===edit.id&&base.id===latest.id){
+  const fields=legacyStudyFields(base.kind);
+  const strip=(v:Record<string,unknown>)=>Object.fromEntries(Object.entries(v).filter(([k])=>k!=="kind"&&k!=="id"&&!fields.includes(k)));
+  return {...mergeEditedValue(strip(base),strip(edit),strip(latest),key),
+    ...mergeLegacyStudyFields(base,edit,latest).fields} as T;
  }
  // A queued pupil response can reach the three-way merge *after* a teacher
  // has replaced the exercise. Reject stale response fields at this boundary,

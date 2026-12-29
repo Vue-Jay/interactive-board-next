@@ -3,6 +3,8 @@ import type {Item} from "./boardModel";
 import {analyzeOrganicStructure,organicAtomColor,organicAtomCaption} from "./lektrusOrganicFormula";
 import LektrusOrganicHandwriting from "./LektrusOrganicHandwriting";
 import {regularizeOrganicCycle} from "./lektrusOrganicCycle";
+import {captureOrganicAtom, resolveOrganicAtom, moveAnchoredOrganicAtom, type OrganicAtomAnchor, type OrganicAtomPosition} from "./lektrusOrganicAtomIdentity";
+import {captureOrganicHistory, restoreOrganicHistory, type OrganicHistorySnapshot} from "./lektrusOrganicLiveDraft";
 
 type Point=NonNullable<Item["graphPoints"]>[number];
 type Bond=NonNullable<Item["graphSegments"]>[number];
@@ -52,32 +54,38 @@ export default function LektrusOrganicCanvas({item,onChange}:Props){
  const pan=useRef<{id:number;startX:number;startY:number;x:number;y:number;zoom:number}|null>(null);
  const pinch=useRef<{distance:number;midX:number;midY:number;x:number;y:number;zoom:number}|null>(null);
  const pendingBlankTouch=useRef<{id:number;x:number;y:number}|null>(null);
- const [selected,setSelected]=useState<number|null>(null);
- const [closingStart,setClosingStart]=useState<number|null>(null);
+ const [selectedAtom,setSelectedAtom]=useState<OrganicAtomAnchor|null>(null);
+ const [closingAtom,setClosingAtom]=useState<OrganicAtomAnchor|null>(null);
  const [carbonLabels,setCarbonLabels]=useState(false);
  const [handwriting,setHandwriting]=useState(false);
  const [draftEnd,setDraftEnd]=useState<{x:number;y:number}|null>(null);
  const [hoverPoint,setHoverPoint]=useState<{x:number;y:number}|null>(null);
  const [status,setStatus]=useState("");
- const undoStack=useRef<{points:Point[];segments:Bond[];notes:NonNullable<Item["scienceOrganicAnnotations"]>}[]>([]);
+ const undoStack=useRef<OrganicHistorySnapshot[]>([]);
  const redoStack=useRef<typeof undoStack.current>([]);
- const snapshot=()=>({points:structuredClone(points),segments:structuredClone(segments),notes:structuredClone(item.scienceOrganicAnnotations??[])});
+ const snapshot=()=>captureOrganicHistory(item);
  const remember=()=>{undoStack.current.push(snapshot());redoStack.current=[];
     if(undoStack.current.length>35)undoStack.current.shift();};
  const undo=()=>{const previous=undoStack.current.pop();if(previous){
     redoStack.current.push(snapshot());
-    onChange(old=>({...old,graphPoints:previous.points,graphSegments:previous.segments,scienceOrganicAnnotations:previous.notes}));
+    onChange(old=>restoreOrganicHistory(old,previous));
     setSelected(null);setStatus("");
  }};
  const redo=()=>{const next=redoStack.current.pop();if(next){
     undoStack.current.push(snapshot());
-    onChange(old=>({...old,graphPoints:next.points,graphSegments:next.segments,scienceOrganicAnnotations:next.notes}));
+    onChange(old=>restoreOrganicHistory(old,next));
     setSelected(null);setStatus("");
  }};
 
- const pointer=useRef<{id:number;start:{x:number;y:number};from:number|null;moving:boolean}|null>(null);
+ const pointer=useRef<{id:number;start:{x:number;y:number};from:OrganicAtomAnchor;moving:boolean;issued:OrganicAtomPosition[];tool:Tool}|null>(null);
  const svg=useRef<SVGSVGElement>(null);
  const points=item.graphPoints??[],segments=item.graphSegments??[];
+ const activeAtom=pointer.current;
+ const selected=activeAtom?.tool==="select"?resolveOrganicAtom(activeAtom.from,points,activeAtom.issued):resolveOrganicAtom(selectedAtom,points);
+ const closingStart=resolveOrganicAtom(closingAtom,points);
+ const setSelected=(index:number|null,source:readonly Point[]=points)=>setSelectedAtom(index===null?null:captureOrganicAtom(source,index));
+ const setClosingStart=(index:number|null)=>setClosingAtom(index===null?null:captureOrganicAtom(points,index));
+ const changedAtomNotice="Атом изменился у другого участника. Выберите его заново.";
  const info=analyzeOrganicStructure(item);
  const selectedBond=(tool==="single"||tool==="double"||tool==="triple")?({single:1,double:2,triple:3} as const)[tool]:1;
  const svgPoint=(e:ReactPointerEvent<SVGElement>)=>{
@@ -163,7 +171,7 @@ export default function LektrusOrganicCanvas({item,onChange}:Props){
   if(!possible(nextPts,nextBonds,from,to,selectedBond)){setStatus("Слишком много связей для выбранного атома");return;}
   const closing=matched!==null&&existingIndex<0;
   const ring=closing?regularizeOrganicCycle(nextPts,segments,from,to):null;
-  mutate(ring??nextPts,nextBonds);setSelected(to);
+  const finalPoints=ring??nextPts;mutate(finalPoints,nextBonds);setSelected(to,finalPoints);
   if(closing)setStatus(ring?"Цепь замкнута: кольцо выровнено.":"Атомы соединены. Разветвлённая структура сохранена без перестройки.");
  };
  const extend=(index:number,target?:{x:number;y:number},existing:number|null=null)=>{
@@ -202,7 +210,7 @@ export default function LektrusOrganicCanvas({item,onChange}:Props){
   if(degrees.some((value,i)=>value>(positions[ringPts[i]?.label]??6))){
     setStatus("Кольцо нарушает валентность атома. Выберите другое место присоединения.");return;
   }
-  mutate(ringPts,combined);setStatus("");setSelected(ids[0]);
+  mutate(ringPts,combined);setStatus("");setSelected(ids[0],ringPts);
  };
  const attachFunctionalGroup=(from:number,kind:"OH"|"NH2"|"COOH",target?:{x:number;y:number})=>{
    const point=points[from],degree=segments.filter(e=>e.a===from||e.b===from)
@@ -218,16 +226,18 @@ export default function LektrusOrganicCanvas({item,onChange}:Props){
    const index=points.length;
    if(kind==="OH"||kind==="NH2"){
      if(index+1>80)return;
-     mutate([...points,add(next,kind==="OH"?"O":"N")],[...segments,bond(from,index,1)]);
+     const nextPoints=[...points,add(next,kind==="OH"?"O":"N")];
+     mutate(nextPoints,[...segments,bond(from,index,1)]);setSelected(index,nextPoints);
    }else{
      if(index+3>80)return;
      const ox=at(next,2.05,theta+Math.PI/2);
      const oh=at(next,2.05,theta-Math.PI/2);
      const more=[add(next,"C"),add(ox,"O"),add(oh,"O")];
-     mutate([...points,...more],[...segments,bond(from,index,1),
-       bond(index,index+1,2),bond(index,index+2,1)]);
+     const nextPoints=[...points,...more];
+     mutate(nextPoints,[...segments,bond(from,index,1),
+       bond(index,index+1,2),bond(index,index+2,1)]);setSelected(index,nextPoints);
    }
-   setSelected(index);setStatus("");
+   setStatus("");
  };
  const handleBlank=(e:ReactPointerEvent<SVGElement>)=>{
   if(e.button!==0)return;
@@ -243,9 +253,9 @@ export default function LektrusOrganicCanvas({item,onChange}:Props){
    const symbol=(["C","N","O","H","S","F","Cl","Br"] as Tool[]).includes(tool)?tool:"C";
    if(tool==="single"||tool==="double"||tool==="triple"||tool==="chain"){
     const end={x:pos.x+2.15,y:pos.y};
-    mutate([{...pos,label:"C",color:organicAtomColor("C")},{...end,label:"C",color:organicAtomColor("C")}],
-     [bond(0,1,selectedBond)]);setSelected(1);
-   }else{mutate([{...pos,label:symbol,color:organicAtomColor(symbol)}],[]);setSelected(0);}
+    const nextPoints=[{...pos,label:"C",color:organicAtomColor("C")},{...end,label:"C",color:organicAtomColor("C")}];
+    mutate(nextPoints,[bond(0,1,selectedBond)]);setSelected(1,nextPoints);
+   }else{const nextPoints=[{...pos,label:symbol,color:organicAtomColor(symbol)}];mutate(nextPoints,[]);setSelected(0,nextPoints);}
    setStatus("");return;
   }
   const from=nearestAttachment(pos,ring?2:tool==="double"?2:tool==="triple"?3:1);
@@ -262,8 +272,8 @@ export default function LektrusOrganicCanvas({item,onChange}:Props){
   e.stopPropagation();e.preventDefault();
   const p=svgPoint(e);
   const el=e.currentTarget.ownerSVGElement;if(!el)return;
-  pointer.current={id:e.pointerId,start:p,from:index,moving:false};
-  if(tool==="select")remember();
+  const from=captureOrganicAtom(points,index);if(!from)return;
+  pointer.current={id:e.pointerId,start:p,from,moving:false,issued:[],tool};
   el.setPointerCapture(e.pointerId);setSelected(index);
  };
  const onMove=(e:ReactPointerEvent<SVGSVGElement>)=>{
@@ -291,11 +301,24 @@ export default function LektrusOrganicCanvas({item,onChange}:Props){
   if(!pointer.current){setHoverPoint(pos);return;}
   const ptr=pointer.current;if(ptr.id!==e.pointerId)return;
   setHoverPoint(null);
-  if(Math.hypot(pos.x-ptr.start.x,pos.y-ptr.start.y)>.2)ptr.moving=true;
-  if(tool==="select"&&ptr.from!==null&&ptr.moving){
-   const moving=ptr.from;
-   onChange(old=>({...old,graphPoints:(old.graphPoints??[]).map((p,i)=>i===moving?{...p,...pos}:p)}));
-  }else if(ptr.from!==null&&(tool==="single"||tool==="double"||tool==="triple"||tool==="chain"))setDraftEnd(pos);
+  if(ptr.tool!==tool||resolveOrganicAtom(ptr.from,points,ptr.issued)===null){
+   pointer.current=null;setDraftEnd(null);setSelected(null);setClosingStart(null);setStatus(changedAtomNotice);
+   if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+   return;
+  }
+  if(Math.hypot(pos.x-ptr.start.x,pos.y-ptr.start.y)>.2&&!ptr.moving){
+   // Record the actual beginning of a drag, not a stale model at the
+   // earlier pointerdown. A peer may have changed the molecule in between.
+   if(tool==="select")remember();
+   ptr.moving=true;
+  }
+  if(tool==="select"&&ptr.moving){
+   const from=ptr.from,issued=ptr.issued;
+   // Retain a small window of locally issued positions so batched React
+   // movement events can still resolve the same old-format atom.
+   ptr.issued=[...issued,pos].slice(-64);
+   onChange(old=>moveAnchoredOrganicAtom(old,from,issued,pos));
+  }else if(tool==="single"||tool==="double"||tool==="triple"||tool==="chain")setDraftEnd(pos);
  };
  const onEnd=(e:ReactPointerEvent<SVGSVGElement>)=>{
   const pending=pendingBlankTouch.current;
@@ -306,14 +329,21 @@ export default function LektrusOrganicCanvas({item,onChange}:Props){
   const ptr=pointer.current;if(!ptr||ptr.id!==e.pointerId)return;
   pointer.current=null;setDraftEnd(null);
   if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
-  if(ptr.from===null)return;
-  const p=svgPoint(e),index=ptr.from;
+  const index=resolveOrganicAtom(ptr.from,points,ptr.issued);
+  if(index===null||ptr.tool!==tool){setSelected(null);setClosingStart(null);setStatus(changedAtomNotice);return;}
+  const p=svgPoint(e);
+  if(tool==="select"){
+   const last=ptr.issued.at(-1);
+   setSelected(index,last?points.map((value,i)=>i===index?{...value,...last}:value):points);
+   return;
+  }
   if(tool==="erase"){
    const kept=segments.filter(l=>l.a!==index&&l.b!==index).map(l=>({...l,
     a:l.a>index?l.a-1:l.a,b:l.b>index?l.b-1:l.b}));
    mutate(points.filter((_,i)=>i!==index),kept);setSelected(null);return;
   }
   if(tool==="close"){
+   if(closingAtom&&closingStart===null){setClosingStart(null);setSelected(null);setStatus(changedAtomNotice);return;}
    const endIndex=points.findIndex((v,i)=>i!==index&&Math.hypot(v.x-p.x,v.y-p.y)<.6);
    if(closingStart===null&&endIndex<0){setClosingStart(index);setSelected(index);setStatus("Теперь выберите второй атом, чтобы замкнуть цепь.");return;}
    const from=closingStart??index,to=endIndex??index;
@@ -327,7 +357,8 @@ export default function LektrusOrganicCanvas({item,onChange}:Props){
   if((["C","N","O","H","S","F","Cl","Br"] as Tool[]).includes(tool)){
    const used=segments.reduce((sum,edge)=>sum+(edge.a===index||edge.b===index?(edge.bondOrder??1):0),0);
    if(used>(positions[tool]??0)){setStatus("Замена атома нарушает валентность");return;}
-   mutate(points.map((v,i)=>i===index?{...v,label:tool,color:organicAtomColor(tool)}:v),segments);
+   const nextPoints=points.map((v,i)=>i===index?{...v,label:tool,color:organicAtomColor(tool)}:v);
+   mutate(nextPoints,segments);setSelected(index,nextPoints);
    return;
   }
   if(tool==="ring5"||tool==="ring6"||tool==="benzene"){addRing(tool==="ring5"?5:6,undefined,index,tool==="benzene");return;}
@@ -490,8 +521,9 @@ export default function LektrusOrganicCanvas({item,onChange}:Props){
       <circle cx={to.x} cy={to.y} r="10" fill="#dcecff" stroke="#3986d2" strokeDasharray="3 3"/>
      </g>;
     })()}
-    {draftEnd!==null&&pointer.current?.from!=null&&(()=>{
-     const from=points[pointer.current.from];if(!from)return null;
+    {draftEnd!==null&&pointer.current&&(()=>{
+     const index=resolveOrganicAtom(pointer.current.from,points,pointer.current.issued);
+     const from=index===null?null:points[index];if(!from)return null;
      const p=toSvg(from),q=toSvg(snapAngle(draftEnd,from));
      return <line x1={p.x} y1={p.y} x2={q.x} y2={q.y}
       stroke="#7aa3d8" strokeWidth="2" strokeDasharray="6 5" pointerEvents="none"/>;

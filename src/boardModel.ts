@@ -673,6 +673,8 @@ export type Item = {
   presentationOrder?: number;
   notes?: string;
   checklistItems?: string[];
+  /** Stable addresses for Legacy checklist prompts; native items omit them. */
+  checklistEntryIds?: string[];
   checklistDone?: boolean[];
   quizOptions?: string[];
   quizCorrect?: number;
@@ -1480,14 +1482,17 @@ export function parseDocument(raw: string): DocumentData {
     }
     if (i.kind === "checklist") {
       if (!Array.isArray(i.checklistItems) || i.checklistItems.length < 1 || i.checklistItems.length > 40 || !i.checklistItems.every((value: unknown) => typeof value === "string" && value.length <= 2000)) throw new Error("Повреждён чек-лист");
+      if(i.checklistEntryIds!==undefined&&(!Array.isArray(i.checklistEntryIds)||i.checklistEntryIds.length!==i.checklistItems.length||
+         !i.checklistEntryIds.every((id:unknown)=>typeof id==="string"&&/^[a-zA-Z0-9:_-]{1,80}$/.test(id))||
+         new Set(i.checklistEntryIds).size!==i.checklistEntryIds.length))throw new Error("Повреждены идентификаторы чек-листа");
       if (!Array.isArray(i.checklistDone) || i.checklistDone.length !== i.checklistItems.length || !i.checklistDone.every((value: unknown) => typeof value === "boolean")) throw new Error("Повреждены отметки чек-листа");
       if (i.fontSize != null && (!finite(i.fontSize) || i.fontSize < 10 || i.fontSize > 32)) throw new Error("Повреждён размер текста чек-листа");
       if (i.color != null && !color(i.color)) throw new Error("Повреждён цвет чек-листа");
     }
     if (i.kind === "quiz") {
       if (!Array.isArray(i.quizOptions) || i.quizOptions.length < 2 || i.quizOptions.length > 8 || !i.quizOptions.every((value: unknown) => typeof value === "string" && value.length <= 2000)) throw new Error("Повреждены варианты ответа");
-      if (!finite(i.quizCorrect) || i.quizCorrect < 0 || i.quizCorrect >= i.quizOptions.length) throw new Error("Повреждён правильный ответ");
-      if (i.quizSelected != null && (!finite(i.quizSelected) || i.quizSelected < 0 || i.quizSelected >= i.quizOptions.length)) throw new Error("Повреждён выбранный ответ");
+      if (!finite(i.quizCorrect) || !Number.isInteger(i.quizCorrect) || i.quizCorrect < 0 || i.quizCorrect >= i.quizOptions.length) throw new Error("Повреждён правильный ответ");
+      if (i.quizSelected != null && (!finite(i.quizSelected) || !Number.isInteger(i.quizSelected) || i.quizSelected < 0 || i.quizSelected >= i.quizOptions.length)) throw new Error("Повреждён выбранный ответ");
       if (i.quizRevealed != null && typeof i.quizRevealed !== "boolean") throw new Error("Повреждён режим показа ответа");
       if (i.quizExplanation != null && (typeof i.quizExplanation !== "string" || i.quizExplanation.length > 5000)) throw new Error("Повреждено пояснение к вопросу");
       if (i.fontSize != null && (!finite(i.fontSize) || i.fontSize < 10 || i.fontSize > 32)) throw new Error("Повреждён размер текста вопроса");
@@ -1588,6 +1593,7 @@ export function parseDocument(raw: string): DocumentData {
       ...(i.kind === "formula" && finite(i.fontSize) && i.fontSize >= 12 && i.fontSize <= 96 ? { fontSize: i.fontSize } : {}),
       ...(i.kind === "checklist" ? {
         checklistItems: Array.isArray(i.checklistItems) ? i.checklistItems.map((value) => String(value).slice(0, 2000)) : ["Новый пункт"],
+        ...(i.checklistEntryIds?{checklistEntryIds:[...i.checklistEntryIds]}:{}),
         checklistDone: Array.isArray(i.checklistDone) ? i.checklistDone.map((value) => value === true) : [false],
         ...(finite(i.fontSize) && i.fontSize >= 10 && i.fontSize <= 32 ? { fontSize: i.fontSize } : {}),
         color: color(i.color) ? i.color : "#5355c9",

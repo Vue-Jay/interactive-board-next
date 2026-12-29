@@ -250,8 +250,34 @@ export function applyPersonalBoardEdit(
     changed=true;
    }else conflicts++;
   }
+  const studyKind=old.kind===target.kind&&old.kind===live.kind?old.kind:null;
+  const studySource=studyKind==="checklist"?["text","checklistItems","checklistEntryIds"]:
+    studyKind==="quiz"?["text","quizOptions","quizCorrect","quizExplanation"]:
+    studyKind==="flashcard"?["text","flashcardBack"]:[];
+  const studyResponses=studyKind==="checklist"?["checklistDone"]:studyKind==="quiz"?["quizSelected","quizRevealed"]:
+    studyKind==="flashcard"?["flashcardFlipped","flashcardMastery"]:[];
+  const studyFields=[...studySource,...studyResponses];
+  if(studyFields.some(field=>!same(was[field],to[field]))){
+   const sourceChanged=studySource.some(field=>!same(was[field],to[field]));
+   const peerSourceChanged=studySource.some(field=>!same(was[field],comparison[field]));
+   const write=(field:string)=>{if(to[field]===undefined)delete next[field];else next[field]=to[field];changed=true;};
+   if(!sourceChanged&&!peerSourceChanged&&studyKind==="checklist"&&Array.isArray(was.checklistDone)&&
+      Array.isArray(to.checklistDone)&&Array.isArray(comparison.checklistDone)&&
+      was.checklistDone.length===to.checklistDone.length&&was.checklistDone.length===comparison.checklistDone.length){
+    // Independent completed rows can undo independently, but only on the
+    // exact unchanged prompt list. Never apply marks by stale index.
+    const marks=comparison.checklistDone.slice();let any=false;
+    for(let i=0;i<marks.length;i++)if(was.checklistDone[i]!==to.checklistDone[i]){
+     if(marks[i]===was.checklistDone[i]){marks[i]=to.checklistDone[i];any=true;}else conflicts++;
+    }
+    if(any){next.checklistDone=marks;changed=true;}
+   }else if(!peerSourceChanged&&studyResponses.every(field=>same(was[field],comparison[field]))){
+    // Source replacement and responses form one indivisible undo step.
+    for(const field of studyFields)if(!same(was[field],to[field]))write(field);
+   }else conflicts++;
+  }
   for(const field of new Set([...Object.keys(was),...Object.keys(to)])){
-   if(tableFields.includes(field))continue;
+   if(tableFields.includes(field)||studyFields.includes(field))continue;
    if(field==="id"||field==="createdBy"||same(was[field],to[field]))continue;
    const inverse=inverseValue(was[field],to[field],comparison[field]);
    conflicts+=inverse.conflicts;

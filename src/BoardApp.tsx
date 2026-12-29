@@ -149,7 +149,9 @@ import { objectPoseOrigin, objectPoseMatches, createCurrentItemIndex } from "./b
 import { connectAttachmentApprovalChannel, connectNativeAttachmentApprovalChannel, type AttachmentApprovalChannel, type AttachmentApprovalRequest, type AttachmentApprovalResult } from "./boardAttachmentApprovalSync";
 import { createDocumentFingerprintReader, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay, canReleaseDeniedSaveRetry, createVisibleFrameSampler, canonicalCheckpointFingerprints } from "./boardSync";
 import { mergeEditedValue, editorDiff, applyEditorOps, withMotionPointIds } from "./lektrusLiveEditorMerge";
+import { mergeOrganicBoardEdit } from "./lektrusOrganicLiveDraft";
 import {readTableGrid,identifyTableGrid,tableGridConflict,collectTableGridConflicts,readTableConflictDrafts,archiveTableConflictDrafts,tableGridFields,type TableConflictDraft} from "./lektrusLiveEditorMerge";
+import {checklistAddresses,legacyStudyActionMatches,legacyStudyFields,legacyStudyResponseFields,studyEditorConflict,collectStudyEditorConflicts,readStudyConflictDrafts,archiveStudyConflictDrafts,type StudyConflictDraft} from "./lektrusLiveEditorMerge";
 import {boardObjectLiveOps,boardDraftLiveOps,boardModalDraftOps,isLiveBoardObjectField,boardLiveContent} from "./boardLiveObjectEdits";
 import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
 import { labSimulationCheckpointDelayMs } from "./lektrusLabPersistence";
@@ -2150,7 +2152,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   onLogout: () => void;
   onBoardChanged: (board: BoardSummary) => void;
   initialRemoteVersion?: number | null;
-  initialPrepared?: {document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number;localCacheFailed?:boolean;preserveLocalDraft?:boolean;permissionRecoveryHold?:boolean;tableRecoveryDrafts?:TableConflictDraft[]};
+  initialPrepared?: {document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number;localCacheFailed?:boolean;preserveLocalDraft?:boolean;permissionRecoveryHold?:boolean;tableRecoveryDrafts?:TableConflictDraft[];studyRecoveryDrafts?:StudyConflictDraft[];studyStaleResponses?:number};
   demoMode?: boolean;
   demoInitialDocument?:DocumentData;
   selfhostMode?: boolean;
@@ -2522,6 +2524,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     let message="";
     if(initialPrepared?.preserveLocalDraft)return {message:"Старая локальная копия сохранена без изменений. Открыта серверная доска; новые изменения сохраняются на сервере.",sequence:0};
     if(initialPrepared?.localCacheFailed)return {message:"Доска открыта с сервера. Локальная резервная копия недоступна: проверьте свободное место в браузере.",sequence:0};
+    if(initialPrepared?.studyStaleResponses)return {message:"Задание изменилось. Ответы к старой версии не перенесены.",sequence:0};
     try{if(!demoMode&&localStorage.getItem(storageKey+".recovery-backup"))
       message="Неподтверждённая старая копия сохранена отдельно; открыта актуальная общая доска.";}catch{}
     return {message,sequence:0};
@@ -2581,7 +2584,36 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [pendingStudyItem, setPendingStudyItem] = useState<Item | null>(null);
   const checklistSaving=useRef(false);
   const [checklistEditorId, setChecklistEditorId] = useState<string | null>(null);
-  const [checklistDraft, setChecklistDraft] = useState<{ title: string; items: string[]; done: boolean[]; fontSize: number; color: string } | null>(null);
+  type ChecklistDraft={title:string;items:string[];done:boolean[];entryIds?:string[];fontSize:number;color:string};
+  const [checklistDraft,setChecklistDraft]=useState<ChecklistDraft|null>(null);
+  const [studyModalConflict,setStudyModalConflict]=useState<{id:string;message:string;archived:boolean;draft:StudyConflictDraft|null}|null>(null);
+  const [studyRecoveryDrafts,setStudyRecoveryDrafts]=useState<StudyConflictDraft[]>(()=>{
+    try{return [...readStudyConflictDrafts(viewerKey),...(initialPrepared?.studyRecoveryDrafts??[])];}
+    catch{return initialPrepared?.studyRecoveryDrafts??[];}
+  });
+  const [studyRecoveryBlocked,setStudyRecoveryBlocked]=useState(false);
+  const [studyRecoveryHidden,setStudyRecoveryHidden]=useState(false);
+  const rememberStudyConflicts=(drafts:StudyConflictDraft[])=>{
+    if(!drafts.length)return true;
+    const saved=archiveStudyConflictDrafts(viewerKey,drafts,undefined,createId);
+    setStudyRecoveryHidden(false);
+    const signature=(d:StudyConflictDraft)=>JSON.stringify([d.id,d.base,d.local,d.remote,d.reason]);
+    setStudyRecoveryDrafts(previous=>{
+      const all=new Map(previous.map(d=>[signature(d),d]));
+      for(const d of drafts)all.set(signature(d),d);
+      return [...all.values()];
+    });
+    return saved;
+  };
+  const downloadStudyRecovery=(drafts:readonly StudyConflictDraft[])=>{
+    if(!drafts.length)return;
+    const blob=new Blob([JSON.stringify({version:1,drafts},null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob),link=document.createElement("a");
+    link.href=url;link.download="Lektrus-study-recovery.json";link.click();
+    window.setTimeout(()=>URL.revokeObjectURL(url),30000);
+  };
+  const legacyStudyIdentity=!authorityEditor&&!rollbackEditor;
+
   const [quizEditorId, setQuizEditorId] = useState<string | null>(null);
   const [quizDraft, setQuizDraft] = useState<{ question: string; options: string[]; correct: number; explanation: string; fontSize: number; color: string } | null>(null);
   const [flashcardEditorId, setFlashcardEditorId] = useState<string | null>(null);
@@ -8351,15 +8383,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const liveOrganicEditorUpdate=(before:Item,next:Item)=>{
      const latest=itemsRef.current.find(candidate=>candidate.id===next.id);
      if(!latest||latest.hidden||latest.locked||!canEdit||structurallyLockedForStudent(latest))return;
-     const fields=(item:Item)=>({graphPoints:item.graphPoints??[],graphSegments:item.graphSegments??[],
-       scienceOrganicAnnotations:item.scienceOrganicAnnotations??[],
-       scienceOrganicShowSystematic:item.scienceOrganicShowSystematic===true,
-       scienceOrganicShowTrivial:item.scienceOrganicShowTrivial===true,text:item.text});
-     const merged=mergeEditedValue(fields(before),fields(next),fields(latest));
-     const updated={...latest,...merged};
-     if(JSON.stringify(updated)===JSON.stringify(latest))return;
+     const updated=mergeOrganicBoardEdit(before,next,latest);
+     if(updated===latest)return;
      commitSubjectChange(latest,updated);
-     if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
+     if(!authorityEditor){
+       // Do not show a protected edit to other participants when the existing
+       // commit permission gate refused it. display() advances itemsRef
+       // synchronously only for accepted Legacy edits.
+       const committed=itemsRef.current.find(candidate=>candidate.id===latest.id);
+       const ops=committed?editorDiff(latest,committed):[];
+       if(ops.length)workChannel.current?.publishEdit(latest.id,ops);
+     }
    };
    const liveChemistryBenchUpdate=(before:Item,next:Item,simulationOnly=false)=>{
      const latest=itemsRef.current.find(v=>v.id===next.id);
@@ -9004,18 +9038,68 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setNotice("Изменения таблицы приняты локально");
   };
 
+  const studyDurableItem=(item:Item)=>{
+    const stored=itemsRef.current.find(candidate=>candidate.id===item.id);
+    return stored?.kind===item.kind&&!stored.locked?stored:undefined;
+  };
+  const studyModalCanSave=(id:string,patch:Partial<Item>)=>{
+    if(!membershipCanSend())return false;
+    const base=modalEditorBase.current,latest=itemsRef.current.find(item=>item.id===id);
+    if(!base||base.id!==id)return false;
+    const proposed={...base,...patch};
+    const conflict=studyEditorConflict(base,proposed,latest);
+    const stale=latest?collectStudyEditorConflicts([base],[proposed],[latest]).staleResponses:0;
+    if(conflict||stale||!latest||latest.kind!==base.kind||latest.locked){
+      const archived=conflict?rememberStudyConflicts([conflict]):false;
+      setStudyModalConflict({id,archived,draft:conflict,message:conflict?
+        archived?"Задание изменилось одновременно. Ваш черновик сохранён отдельно; чужая версия не заменена.":
+          "Задание изменилось. Резервную копию сохранить не удалось; черновик оставлен открытым.":
+        stale?"Задание изменилось. Отметки к старым пунктам не перенесены; откройте актуальную версию.":
+          "Задание удалено или заблокировано другим участником. Черновик оставлен открытым."});
+      return false;
+    }
+    setStudyModalConflict(null);return true;
+  };
+  const checklistPatch=(draft:ChecklistDraft,cleanItems=draft.items,cleanDone=draft.done,ids=draft.entryIds):Partial<Item>=>{
+    const base=modalEditorBase.current;
+    const items=cleanItems.length?cleanItems:["Новый пункт"],done=items.map((_,i)=>cleanDone[i]===true);
+    const changed=!base||JSON.stringify(base.checklistItems)!==JSON.stringify(items)||
+      JSON.stringify(checklistAddresses(base.checklistItems??[] ,base.checklistEntryIds))!==JSON.stringify(ids);
+    return {text:draft.title.slice(0,200),checklistItems:items,checklistDone:done,
+      ...(legacyStudyIdentity&&ids?.length===items.length&&(changed||base?.checklistEntryIds)?{checklistEntryIds:ids}:{}),
+      fontSize:Math.max(10,Math.min(32,Math.round(draft.fontSize))),color:draft.color};
+  };
+  const quizPatch=(draft:NonNullable<typeof quizDraft>):Partial<Item>=>{
+    const base=modalEditorBase.current,rawOptions=draft.options.slice(0,8).map(value=>value.slice(0,2000));
+    const options=rawOptions.length>=2?rawOptions:[rawOptions[0]??"Вариант 1","Вариант 2"];
+    const text=draft.question.slice(0,2000),quizCorrect=Math.max(0,Math.min(options.length-1,Math.round(draft.correct)));
+    const sourceChanged=!base||base.kind!=="quiz"||base.text!==text||
+      JSON.stringify(base.quizOptions)!==JSON.stringify(options)||base.quizCorrect!==quizCorrect;
+    return {text,quizOptions:options,quizCorrect,quizExplanation:draft.explanation.slice(0,5000),
+      fontSize:Math.max(10,Math.min(32,Math.round(draft.fontSize))),color:draft.color,
+      ...(sourceChanged?{quizSelected:undefined,quizRevealed:false}:{})};
+  };
+  const flashcardPatch=(draft:NonNullable<typeof flashcardDraft>):Partial<Item>=>{
+    const base=modalEditorBase.current,text=draft.front.slice(0,5000),flashcardBack=draft.back.slice(0,5000);
+    const sourceChanged=!base||base.kind!=="flashcard"||base.text!==text||base.flashcardBack!==flashcardBack;
+    return {text,flashcardBack,fontSize:Math.max(10,Math.min(48,Math.round(draft.fontSize))),color:draft.color,
+      ...(sourceChanged?{flashcardFlipped:false,flashcardMastery:undefined}:{})};
+  };
   const openChecklistEditor = (item: Item) => {
-    if (!canEdit || structurallyLockedForStudent(item)) return;
-    if (item.kind !== "checklist" || item.locked || !canEditChecklist || checklistSaving.current) return;
-    modalEditorBase.current=item;
+    if(!canEdit||!membershipCanSend()||structurallyLockedForStudent(item))return;
+    if(item.kind!=="checklist"||item.locked||!canEditChecklist||checklistSaving.current)return;
+    if(!authorityEditor){const durable=studyDurableItem(item);if(!durable)return;item=durable;}
+    modalEditorBase.current=item;setStudyModalConflict(null);
     const entries = item.checklistItems?.length ? [...item.checklistItems] : ["Новый пункт"];
     const done = entries.map((_, index) => item.checklistDone?.[index] === true);
     setSelected([item.id]);
     setChecklistEditorId(item.id);
-    setChecklistDraft({ title: item.text || "Чек-лист", items: entries, done, fontSize: item.fontSize ?? 15, color: item.color ?? "#5355c9" });
+    setChecklistDraft({title:item.text||"Чек-лист",items:entries,done,
+      ...(legacyStudyIdentity?{entryIds:checklistAddresses(entries,item.checklistEntryIds)}:{}),fontSize:item.fontSize??15,color:item.color??"#5355c9"});
   };
 
   const saveChecklistEditor = () => {
+    if(!membershipCanSend())return;
     if(!canEditChecklist){setNotice("Изменять структуру задания может преподаватель");return;}
     if(checklistSaving.current)return;
     if (!checklistEditorId || !checklistDraft) { setChecklistEditorId(null); setChecklistDraft(null); return; }
@@ -9028,6 +9112,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     const cleanItems = rows.map(row=>row.text);
     const cleanDone = rows.map(row=>row.done);
+    const cleanIds=checklistDraft.entryIds?.slice(0,rows.length);
     if(pendingStudyItem?.id===checklistEditorId && (!checklistDraft.title.trim()||!cleanItems.some(x=>x.trim()))){
       setNotice("Введите название и хотя бы один пункт чек-листа");return;
     }
@@ -9063,30 +9148,35 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }).catch(error=>setNotice(String(error))).finally(()=>{checklistSaving.current=false});
       return;
     }
+    const patch=checklistPatch(checklistDraft,cleanItems,cleanDone,cleanIds);
+    if(!original&&!studyModalCanSave(checklistEditorId,patch))return;
     const source=original?[...itemsRef.current,original]:itemsRef.current;
-    commit(source.map((item) => item.id === checklistEditorId ? mergeModalPatch(item,{
-      text: checklistDraft.title.slice(0, 200),
-      checklistItems: cleanItems.length ? cleanItems : ["Новый пункт"],
-      checklistDone: cleanItems.length ? cleanDone : [false],
-      fontSize: Math.max(10, Math.min(32, Math.round(checklistDraft.fontSize))),
-      color: checklistDraft.color,
-    }) : item));
+    commit(source.map(item=>item.id===checklistEditorId?original?{...item,...patch}:mergeModalPatch(item,patch):item));
     if(original){setSelected([original.id]);setPendingStudyItem(null)}
     setChecklistEditorId(null);
     setChecklistDraft(null);
     setNotice("Чек-лист сохранён");
   };
 
-  const addChecklistRow = () => setChecklistDraft((current) => current && current.items.length < 40 ? { ...current, items: [...current.items, ""], done: [...current.done, false] } : current);
+  const addChecklistRow=()=>setChecklistDraft(current=>current&&current.items.length<40?
+    {...current,items:[...current.items,""],done:[...current.done,false],entryIds:current.entryIds?[...current.entryIds,createId()]:undefined}:current);
+  const changeChecklistPrompt=(indexValue:number,value:string)=>setChecklistDraft(current=>{
+    if(!current||current.items[indexValue]===value||indexValue<0||indexValue>=current.items.length)return current;
+    return {...current,items:current.items.map((row,i)=>i===indexValue?value:row),
+      ...(current.entryIds?{entryIds:current.entryIds.map((id,i)=>i===indexValue?createId():id),
+        done:current.done.map((mark,i)=>i===indexValue?false:mark)}:{})};
+  });
   const removeChecklistRow = (indexValue: number) => setChecklistDraft((current) => {
     if (!current || current.items.length <= 1) return current;
-    return { ...current, items: current.items.filter((_, index) => index !== indexValue), done: current.done.filter((_, index) => index !== indexValue) };
+    return {...current,items:current.items.filter((_,i)=>i!==indexValue),done:current.done.filter((_,i)=>i!==indexValue),
+      entryIds:current.entryIds?.filter((_,i)=>i!==indexValue)};
   });
 
   const openQuizEditor = (item: Item) => {
-    if (!canEdit || structurallyLockedForStudent(item)) return;
-    if (item.kind !== "quiz" || item.locked || !canEditChecklist || checklistSaving.current) return;
-    modalEditorBase.current=item;
+    if(!canEdit||!membershipCanSend()||structurallyLockedForStudent(item))return;
+    if(item.kind!=="quiz"||item.locked||!canEditChecklist||checklistSaving.current)return;
+    if(!authorityEditor){const durable=studyDurableItem(item);if(!durable)return;item=durable;}
+    modalEditorBase.current=item;setStudyModalConflict(null);
     const options = item.quizOptions?.length ? [...item.quizOptions] : ["Вариант 1", "Вариант 2"];
     setSelected([item.id]);
     setQuizEditorId(item.id);
@@ -9159,6 +9249,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const saveQuizEditor = () => {
+    if(!membershipCanSend())return;
     if(checklistSaving.current)return;
     if(!canEditChecklist){setNotice("Изменять структуру задания может преподаватель");return;}
     if (!quizEditorId || !quizDraft) { setQuizEditorId(null); setQuizDraft(null); return; }
@@ -9175,17 +9266,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         ()=>{setQuizEditorId(null);setQuizDraft(null)});
       return;
     }
+    const patch=quizPatch(quizDraft);
+    if(!original&&!studyModalCanSave(quizEditorId,patch))return;
     const source=original?[...itemsRef.current,original]:itemsRef.current;
-    commit(source.map((item) => item.id === quizEditorId ? mergeModalPatch(item,{
-      text: quizDraft.question.slice(0, 2000),
-      quizOptions: options.length >= 2 ? options : [...options, "Вариант 2"].slice(0, 2),
-      quizCorrect: correct,
-      quizExplanation: quizDraft.explanation.slice(0, 5000),
-      fontSize: Math.max(10, Math.min(32, Math.round(quizDraft.fontSize))),
-      color: quizDraft.color,
-      quizRevealed: false,
-      quizSelected: undefined,
-    }) : item));
+    commit(source.map(item=>item.id===quizEditorId?original?{...item,...patch}:mergeModalPatch(item,patch):item));
     if(original){setSelected([original.id]);setPendingStudyItem(null)}
     setQuizEditorId(null);
     setQuizDraft(null);
@@ -9200,7 +9284,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     return { ...current, options, correct: Math.max(0, Math.min(options.length - 1, correct)) };
   });
   const selectQuizAnswer = (item: Item, indexValue: number) => {
-    if (!canEdit||item.kind !== "quiz" || item.locked) return;
+    if(!canEdit||!membershipCanSend()||item.kind!=="quiz"||item.locked||!Number.isInteger(indexValue))return;
+    const durable=studyDurableItem(item);
+    if(!durable||!legacyStudyActionMatches(durable,item)||indexValue<0||indexValue>=(durable.quizOptions?.length??0)){
+      setNotice("Вопрос изменился. Ответьте по актуальной версии.");return;
+    }
     if(authorityEditor){
       const latest=itemsRef.current.find(candidate=>candidate.id===item.id);
       if(!latest||latest.locked||Object.keys({...latest,...item}).some(key=>JSON.stringify(latest[key as keyof Item])!==JSON.stringify(item[key as keyof Item])))return;
@@ -9208,24 +9296,30 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, quizSelected: indexValue, quizRevealed: false } : candidate));
   };
   const toggleQuizReveal = (item: Item) => {
-    if (item.kind !== "quiz" || item.locked) return;
+    if(!canEdit||!membershipCanSend()||item.kind!=="quiz"||item.locked)return;
+    const durable=studyDurableItem(item);
+    if(!durable||!legacyStudyActionMatches(durable,item)){setNotice("Вопрос изменился. Повторите действие.");return;}
     commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, quizRevealed: !item.quizRevealed } : candidate));
   };
   const resetQuizAnswer = (item: Item) => {
-    if (item.kind !== "quiz" || item.locked) return;
+    if(!canEdit||!membershipCanSend()||item.kind!=="quiz"||item.locked)return;
+    const durable=studyDurableItem(item);
+    if(!durable||!legacyStudyActionMatches(durable,item)){setNotice("Вопрос изменился. Повторите действие.");return;}
     commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, quizSelected: undefined, quizRevealed: false } : candidate));
   };
 
   const openFlashcardEditor = (item: Item) => {
-    if (!canEdit || structurallyLockedForStudent(item)) return;
-    if (item.kind !== "flashcard" || item.locked || !canEditChecklist || checklistSaving.current) return;
-    modalEditorBase.current=item;
+    if(!canEdit||!membershipCanSend()||structurallyLockedForStudent(item))return;
+    if(item.kind!=="flashcard"||item.locked||!canEditChecklist||checklistSaving.current)return;
+    if(!authorityEditor){const durable=studyDurableItem(item);if(!durable)return;item=durable;}
+    modalEditorBase.current=item;setStudyModalConflict(null);
     setSelected([item.id]);
     setFlashcardEditorId(item.id);
     setFlashcardDraft({ front: item.text || "Вопрос", back: item.flashcardBack ?? "Ответ", fontSize: item.fontSize ?? 18, color: item.color ?? "#5355c9" });
   };
 
   const saveFlashcardEditor = () => {
+    if(!membershipCanSend())return;
     if(checklistSaving.current)return;
     if(!canEditChecklist){setNotice("Изменять структуру задания может преподаватель");return;}
     if (!flashcardEditorId || !flashcardDraft) { setFlashcardEditorId(null); setFlashcardDraft(null); return; }
@@ -9239,11 +9333,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         ()=>{setFlashcardEditorId(null);setFlashcardDraft(null)});
       return;
     }
+    const patch=flashcardPatch(flashcardDraft);
+    if(!original&&!studyModalCanSave(flashcardEditorId,patch))return;
     const source=original?[...itemsRef.current,original]:itemsRef.current;
-    commit(source.map((item) => item.id === flashcardEditorId ? mergeModalPatch(item,{
-      text: flashcardDraft.front.slice(0, 5000), flashcardBack: flashcardDraft.back.slice(0, 5000),
-      fontSize: Math.max(10, Math.min(48, Math.round(flashcardDraft.fontSize))), color: flashcardDraft.color, flashcardFlipped: false,
-    }) : item));
+    commit(source.map(item=>item.id===flashcardEditorId?original?{...item,...patch}:mergeModalPatch(item,patch):item));
     if(original){setSelected([original.id]);setPendingStudyItem(null)}
     setFlashcardEditorId(null); setFlashcardDraft(null); setNotice("Карточка сохранена");
   };
@@ -9265,11 +9358,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }else if(tableEditorId&&tableDraft&&canCreateAssignments){
       id=tableEditorId;patch=tablePatch(tableDraft,modalEditorBase.current);
     }else if(checklistEditorId&&checklistDraft&&canCreateAssignments){
-      id=checklistEditorId;patch={text:checklistDraft.title.slice(0,200),checklistItems:checklistDraft.items.slice(0,40).map(value=>value.slice(0,2000)),checklistDone:checklistDraft.items.slice(0,40).map((_,i)=>checklistDraft.done[i]===true),fontSize:Math.max(10,Math.min(32,Math.round(checklistDraft.fontSize))),color:checklistDraft.color};
+      id=checklistEditorId;patch=checklistPatch(checklistDraft);
     }else if(quizEditorId&&quizDraft&&canCreateAssignments){
-      id=quizEditorId;patch={text:quizDraft.question.slice(0,2000),quizOptions:quizDraft.options.slice(0,8).map(value=>value.slice(0,2000)),quizCorrect:quizDraft.correct,quizExplanation:quizDraft.explanation.slice(0,5000),fontSize:Math.max(10,Math.min(32,Math.round(quizDraft.fontSize))),color:quizDraft.color};
+      id=quizEditorId;patch=quizPatch(quizDraft);
     }else if(flashcardEditorId&&flashcardDraft&&canCreateAssignments){
-      id=flashcardEditorId;patch={text:flashcardDraft.front.slice(0,5000),flashcardBack:flashcardDraft.back.slice(0,5000),fontSize:Math.max(10,Math.min(48,Math.round(flashcardDraft.fontSize))),color:flashcardDraft.color};
+      id=flashcardEditorId;patch=flashcardPatch(flashcardDraft);
     }
     const previous=lastModalLiveDraft.current;
     const latest=id?getCurrentItemIndex(itemsRef.current).get(id):undefined;
@@ -9312,14 +9405,43 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   },[membershipRenderEpoch,canEdit,canCreateAssignments,items,realtimeStatus,boardRealtimeAwake,formulaEditorId,formulaDraft,tableEditorId,tableDraft,checklistEditorId,checklistDraft,quizEditorId,quizDraft,flashcardEditorId,flashcardDraft]);
 
   // An educational task is a draft until Save, not a half-built board object.
+  const currentStudyProposal=(id:string)=>{
+    const base=modalEditorBase.current;if(!base||base.id!==id)return null;
+    const patch=base.kind==="checklist"&&checklistDraft?checklistPatch(checklistDraft):
+      base.kind==="quiz"&&quizDraft?quizPatch(quizDraft):base.kind==="flashcard"&&flashcardDraft?flashcardPatch(flashcardDraft):null;
+    return patch?{base,proposed:{...base,...patch},latest:itemsRef.current.find(item=>item.id===id)}:null;
+  };
+  const studyConflictPanel=(id:string)=>studyModalConflict?.id===id?<div role="alert" style={{padding:8,background:"#fff0d6",color:"#562b00"}}>
+    <p>{studyModalConflict.message}</p>
+    {studyModalConflict.draft&&<button type="button" onClick={()=>{
+      const current=currentStudyProposal(id),draft=current?studyEditorConflict(current.base,current.proposed,current.latest):null;
+      downloadStudyRecovery([draft??studyModalConflict.draft!]);
+    }}>Скачать черновик задания</button>}
+    {studyModalConflict.archived&&<button type="button" onClick={()=>{
+      if(!membershipCanSend())return;
+      const current=currentStudyProposal(id);if(!current)return;
+      const conflict=studyEditorConflict(current.base,current.proposed,current.latest);
+      if(conflict&&!rememberStudyConflicts([conflict])){
+        setStudyModalConflict({id,draft:conflict,archived:false,message:"Не удалось сохранить новый текст черновика. Скачайте его или освободите место."});return;
+      }
+      const latest=current.latest;
+      if(latest&&!latest.locked&&latest.kind==="checklist")openChecklistEditor(latest);
+      else if(latest&&!latest.locked&&latest.kind==="quiz")openQuizEditor(latest);
+      else if(latest&&!latest.locked&&latest.kind==="flashcard")openFlashcardEditor(latest);
+      else cancelStudyEditor(current.base.kind as "checklist"|"quiz"|"flashcard");
+    }}>Закрыть черновик и открыть актуальное задание</button>}
+  </div>:null;
   const cancelStudyEditor=(kind:"checklist"|"quiz"|"flashcard")=>{
     if(checklistSaving.current)return;
+    setStudyModalConflict(null);
     if(kind==="checklist"){if(checklistSaving.current)return;setChecklistEditorId(null);setChecklistDraft(null)}
     if(kind==="quiz"){setQuizEditorId(null);setQuizDraft(null)}
     if(kind==="flashcard"){setFlashcardEditorId(null);setFlashcardDraft(null)}
     setPendingStudyItem(null);
   };
   const beginStudyCreation=(kind:"checklist"|"quiz"|"flashcard",point:Point)=>{
+    if(!membershipCanSend())return;
+    setStudyModalConflict(null);
     if(!canEditChecklist){setNotice("Создание заданий доступно преподавателю");return;}
     const size=kind==="quiz"?{width:380,height:310}:
       kind==="flashcard"?{width:360,height:250}:{width:340,height:260};
@@ -9330,7 +9452,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setPendingStudyItem(item);setSelected([]);setTool("select");
     if(kind==="checklist"){
       setChecklistEditorId(item.id);
-      setChecklistDraft({title:"",items:[""],done:[false],fontSize:15,color:"#5355c9"});
+      setChecklistDraft({title:"",items:[""],done:[false],...(legacyStudyIdentity?{entryIds:[createId()]}:{}),fontSize:15,color:"#5355c9"});
     }else if(kind==="quiz"){
       setQuizEditorId(item.id);
       setQuizDraft({question:"",options:["",""],correct:0,explanation:"",fontSize:15,color:"#5355c9"});
@@ -9392,7 +9514,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const flipFlashcard = (item: Item) => {
-    if (!canEdit||item.kind !== "flashcard" || item.locked) return;
+    if(!canEdit||!membershipCanSend()||item.kind!=="flashcard"||item.locked)return;
+    const durable=studyDurableItem(item);
+    if(!durable||!legacyStudyActionMatches(durable,item)){setNotice("Карточка изменилась. Повторите действие.");return;}
     if(authorityEditor){
       const latest=itemsRef.current.find(candidate=>candidate.id===item.id);
       if(!latest||latest.locked||Object.keys({...latest,...item}).some(key=>JSON.stringify(latest[key as keyof Item])!==JSON.stringify(item[key as keyof Item])))return;
@@ -9427,7 +9551,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setNotice("Ответы мини-теста сброшены");
   };
   const markStudyCard = (mastery: "again"|"known") => {
-    if (!currentStudyCard) return;
+    if(!currentStudyCard||!canEdit||!membershipCanSend())return;
+    const durable=studyDurableItem(currentStudyCard);
+    if(!durable||!legacyStudyActionMatches(durable,currentStudyCard)){setNotice("Карточка изменилась. Повторите оценку.");return;}
     commit(itemsRef.current.map((item) => item.id === currentStudyCard.id ? { ...item, flashcardMastery: mastery, flashcardFlipped: false } : item));
     setStudyCardIndex((index) => flashcardItems.length ? (index + 1) % flashcardItems.length : 0);
   };
@@ -10005,6 +10131,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     confirmAttachmentDecisions(data);
     pendingRemote.current = null;
     if(forceFull)setTableRecoveryBlocked(false);
+    if(forceFull)setStudyRecoveryBlocked(false);
     queuedRemoteSnapshot.current = null;
     remoteSaveFailures.current = 0;
     remoteDeniedRetryVersion.current=null;
@@ -10177,6 +10304,22 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             }
             setNotice("Конфликт таблицы: ваш черновик сохранён отдельно, доступно скачивание.");
           }else if(pendingRemote.current)setTableRecoveryBlocked(false);
+        }
+        if(!authorityEditor){
+          const study=collectStudyEditorConflicts(acknowledgedBoardData.current?.items??[],local.items,remote.items);
+          if(study.conflicts.length){
+            const saved=rememberStudyConflicts(study.conflicts);
+            setStudyRecoveryBlocked(!saved);
+            if(!saved){
+              // Never replace an unarchived definition or advance its CAS.
+              pendingRemote.current=row;
+              if(maySupersede)remoteSaveSuperseded.current=true;
+              setSaveStatus("Локальный черновик задания защищён; синхронизация приостановлена");
+              return false;
+            }
+            setNotice("Конфликт учебного задания: черновик сохранён отдельно.");
+          }else if(pendingRemote.current)setStudyRecoveryBlocked(false);
+          if(study.staleResponses)setNotice("Задание изменилось. Ответы к старой версии не перенесены.");
         }
         const merged=mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote,localInkDeletes.current,isStudent&&!isBoardOwner,authUser.id);
         const mergedItems=expandDocumentInk(merged);
@@ -10761,10 +10904,23 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             gridOps.some(op=>op.path.length!==1||!["set","remove"].includes(op.kind))||
             tableGridFields.some(field=>!gridOps.some(op=>op.path[0]===field))))return;
         }
+        let useDurableStudyBase=false;
+        if(stored.kind==="checklist"||stored.kind==="quiz"||stored.kind==="flashcard"){
+          const group=legacyStudyFields(stored.kind),answers=legacyStudyResponseFields(stored.kind);
+          const ops=mutation.ops.filter(op=>group.includes(String(op.path[0])));
+          if(ops.length){
+            const complete=group.every(field=>ops.some(op=>op.path[0]===field))&&
+              ops.every(op=>op.path.length===1&&["set","remove"].includes(op.kind));
+            if(!complete){
+              if(mutation.baseVersion===undefined||ops.some(op=>!answers.includes(String(op.path[0]))))return;
+              useDurableStudyBase=true;
+            }
+          }
+        }
         if(!remoteLiveBases.current.has(mutation.itemId))
           remoteLiveBases.current.set(mutation.itemId,{item:stored,serialized:JSON.stringify(stored)});
         setRemoteLiveItems(current=>{
-          const base=current[mutation.itemId]??stored;
+          const base=useDurableStudyBase?stored:current[mutation.itemId]??stored;
           const labMutation=liveLab&&mutation.ops.every(op=>op.path[0]==="scienceLabBench");
           const preview=labMutation?
             applyLabLivePreview(stored,base,mutation.ops):
@@ -11488,6 +11644,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <button type="button" onClick={()=>downloadTableRecovery(tableRecoveryDrafts)} aria-label="Скачать черновики таблиц"><Icon name="download" size={15}/></button>
           {tableRecoveryBlocked?<button type="button" style={{width:"auto"}} disabled={!canEdit||!membershipCanSend()} onClick={()=>{if(!membershipCanSend())return;const pending=pendingRemote.current;if(pending)receiveRemote.current(pending)}}>Повторить</button>:<button type="button" onClick={()=>setTableRecoveryHidden(true)} aria-label="Скрыть до следующего открытия доски"><Icon name="close" size={15}/></button>}
         </div>}
+        {(studyRecoveryBlocked||studyRecoveryDrafts.length>0&&!studyRecoveryHidden)&&<div className="board-system-notice" role="alert" style={{bottom:tableRecoveryBlocked||tableRecoveryDrafts.length>0&&!tableRecoveryHidden?145:68,top:"auto",zIndex:1100,animation:"none"}}>
+          <span>{studyRecoveryBlocked?"Не удалось отдельно сохранить черновик задания. Синхронизация приостановлена. Освободите место и повторите.":initialPrepared?.studyRecoveryDrafts?.length?"Исходная локальная копия защищена; конфликтные задания можно скачать.":`Сохранено конфликтных черновиков заданий: ${studyRecoveryDrafts.length}. Можно скачать свои изменения.`}</span>
+          <button type="button" onClick={()=>downloadStudyRecovery(studyRecoveryDrafts)} aria-label="Скачать черновики заданий"><Icon name="download" size={15}/></button>
+          {studyRecoveryBlocked?<button type="button" style={{width:"auto"}} disabled={!canEdit||!membershipCanSend()} onClick={()=>{if(!membershipCanSend())return;const pending=pendingRemote.current;if(pending)receiveRemote.current(pending)}}>Повторить</button>:<button type="button" onClick={()=>setStudyRecoveryHidden(true)} aria-label="Скрыть черновики заданий до следующего открытия"><Icon name="close" size={15}/></button>}
+        </div>}
         {notice.message && (
           <div key={notice.sequence} className="board-system-notice" role="status">
             <span>{notice.message}</span>
@@ -12034,6 +12195,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             <div className="checklist-editor-modal" role="dialog" aria-modal="false" aria-label="Редактор чек-листа" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelStudyEditor("checklist"); } if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); saveChecklistEditor(); } }}>
               <div className="checklist-editor-header"><div className="checklist-editor-header-main"><strong>{pendingStudyItem?.id===checklistEditorId?"Создание чек-листа":"Чек-лист / задание"}</strong><span>{checklistDraft.done.filter(Boolean).length} из {checklistDraft.items.length} выполнено</span></div><button onClick={() => { cancelStudyEditor("checklist"); }} aria-label="Закрыть без сохранения"><Icon name="close" size={17}/></button></div>
               <div className="checklist-editor-scroll">
+              {studyConflictPanel(checklistEditorId)}
               {pendingStudyItem?.id===checklistEditorId&&<p className="lektrus-study-creation-hint">
                 Объект появится на доске только после сохранения. Отмена не создаёт задание.
               </p>}
@@ -12048,7 +12210,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 {checklistDraft.items.map((entry, indexValue) => (
                   <div className="checklist-editor-row" key={indexValue}>
                     <label className="checklist-editor-check"><input type="checkbox" checked={checklistDraft.done[indexValue] ?? false} onChange={(e) => setChecklistDraft((current) => current ? { ...current, done: current.done.map((value, index) => index === indexValue ? e.target.checked : value) } : current)}/><span><Icon name="check" size={13}/></span></label>
-                    <input value={entry} maxLength={2000} placeholder={`Пункт ${indexValue + 1}`} onChange={(e) => setChecklistDraft((current) => current ? { ...current, items: current.items.map((value, index) => index === indexValue ? e.target.value : value) } : current)}/>
+                    <input value={entry} maxLength={2000} placeholder={`Пункт ${indexValue + 1}`} onChange={(e)=>changeChecklistPrompt(indexValue,e.target.value)}/>
                     <button disabled={checklistDraft.items.length <= 1} onClick={() => removeChecklistRow(indexValue)} title="Удалить пункт"><Icon name="trash" size={15}/></button>
                   </div>
                 ))}
@@ -12066,6 +12228,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); saveFlashcardEditor(); }
             }}>
               <div className="flashcard-editor-header"><div><strong>{pendingStudyItem?.id===flashcardEditorId?"Создание карточки":"Карточка вопрос–ответ"}</strong><span>Лицевая и обратная стороны одной учебной карточки</span></div><button onClick={() => { cancelStudyEditor("flashcard"); }} aria-label="Закрыть без сохранения"><Icon name="close" size={17}/></button></div>
+              {studyConflictPanel(flashcardEditorId)}
               {pendingStudyItem?.id===flashcardEditorId&&<p className="lektrus-study-creation-hint">
                 Объект появится на доске только после сохранения. Отмена не создаёт задание.
               </p>}
@@ -12100,6 +12263,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <div><strong>{pendingStudyItem?.id===quizEditorId?"Создание теста":"Вопрос / мини-тест"}</strong><span>Выберите правильный вариант и при необходимости добавьте пояснение</span></div>
                 <button onClick={() => { cancelStudyEditor("quiz"); }} aria-label="Закрыть без сохранения"><Icon name="close" size={17}/></button>
               </div>
+              {studyConflictPanel(quizEditorId)}
               {pendingStudyItem?.id===quizEditorId&&<p className="lektrus-study-creation-hint">
                 Объект появится на доске только после сохранения. Отмена не создаёт задание.
               </p>}
@@ -13322,11 +13486,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                     commit(itemsRef.current.map(candidate=>candidate.id===latest.id?removeGraphBoardPoint(latest,target):candidate));setSelected([item.id]);
                   }:selectedIds.has(item.id)&&tool==="select"&&!item.locked&&canEdit&&!structurallyLockedForStudent(item)&&item.graphPurpose==="geometry"&&item.graphFigureId!=="ray"&&!isSolidFigure(item.graphFigureId)&&!isSchoolDiagramId(item.graphFigureId)&&!item.graphFigureId?.startsWith("physics-")&&!item.graphFigureId?.startsWith("chem-")?(index)=>{commit(itemsRef.current.map(candidate=>candidate.id===item.id?removeGraphBoardPoint(candidate,index):candidate));setSelected([item.id]);setBoardGeometryError("");} : undefined}/> }
                 {item.kind === "checklist" && <ChecklistView item={item} onToggle={canEdit && !presentation && !item.locked ? (indexValue) => {
-                  const entries = item.checklistItems?.length ? item.checklistItems : ["Новый пункт"];
-                  const latest=itemsRef.current.find(candidate=>candidate.id===item.id);
-                  if(!latest||latest.locked||JSON.stringify(latest.checklistItems)!==JSON.stringify(item.checklistItems)||
-                    JSON.stringify(latest.checklistDone)!==JSON.stringify(item.checklistDone))return;
-                  const nextDone = entries.map((_, index) => index === indexValue ? !(item.checklistDone?.[index] === true) : item.checklistDone?.[index] === true);
+                  const latest=studyDurableItem(item),entries=latest?.checklistItems;
+                  if(!membershipCanSend()||!latest||!entries||!legacyStudyActionMatches(latest,item)||
+                    !Number.isInteger(indexValue)||indexValue<0||indexValue>=entries.length){
+                    setNotice("Чек-лист изменился. Отметьте актуальный пункт.");return;
+                  }
+                  const nextDone=entries.map((_,index)=>index===indexValue?!(latest.checklistDone?.[index]===true):latest.checklistDone?.[index]===true);
                   commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, checklistDone: nextDone } : candidate));
                 } : undefined} />}
                 {item.kind === "quiz" && <QuizView item={item} onSelect={canEdit&&!item.locked ? (indexValue) => selectQuizAnswer(item, indexValue) : undefined} />}

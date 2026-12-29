@@ -1,6 +1,7 @@
 import {subjectEditorStyle} from "./lektrusSubjectAccent";
 import {useEffect,useRef,useState,type PointerEvent} from "react";
 import {mergeEditedValue} from "./lektrusLiveEditorMerge";
+import {createOrganicDraftState, receiveOrganicDraft, editOrganicDraft, drainOrganicDraft} from "./lektrusOrganicLiveDraft";
 import {mergeLabBench,readLabBench} from "./lektrusChemistryBenchModel";
 import {createPortal} from "react-dom";
 import type {Item} from "./boardModel";
@@ -88,8 +89,7 @@ export default function LektrusScienceEditor({item,subject,onSave,onCancel,onClo
   const organicFormula=organic?analyzeOrganicStructure(draft):null;
   // Keep already placed structures interactive for every participant. Only
   // changes to existing objects are broadcast by App; new objects wait for Save.
-  const organicLocalPrevious=useRef<Item>(draft);
-  const organicRemotePrevious=useRef<Item>(item);
+  const organicState=useRef(createOrganicDraftState(draft,item));
   const formulaRemotePrevious=useRef<Item>(item);
   const experimentRemotePrevious=useRef<Item>(item);
   useEffect(()=>{
@@ -114,21 +114,36 @@ export default function LektrusScienceEditor({item,subject,onSave,onCancel,onClo
        readLabBench(previous),readLabBench(current),readLabBench(item))};
     });
   },[experiment,shared,item]);
+  const observeOrganicRemote=()=>{
+    const previous=organicState.current;
+    const next=shared?receiveOrganicDraft(previous,item):previous;
+    organicState.current=next;
+    return next;
+  };
+  const changeOrganicDraft=(update:(value:Item)=>Item)=>{
+    // A user event can run after props changed but before an effect flush.
+    // First merge that remote draft, then apply the explicit local action.
+    const next=editOrganicDraft(observeOrganicRemote(),update,shared);
+    organicState.current=next;
+    if(next.value!==draft)setDraft(next.value);
+  };
+  const flushOrganicDraftChanges=()=>{
+    const {state,edits}=drainOrganicDraft(organicState.current);
+    organicState.current=state;
+    for(const edit of edits)onOrganicLiveChange?.(edit.before,edit.next);
+    return state.value;
+  };
+  const finishOrganicDraft=()=>{
+    observeOrganicRemote();
+    return flushOrganicDraftChanges();
+  };
   useEffect(()=>{
-    if(!organic||!shared||item===organicRemotePrevious.current)return;
-    const previousRemote=organicRemotePrevious.current;
-    organicRemotePrevious.current=item;
-    setDraft(current=>{
-      const merged=mergeEditedValue(previousRemote,current,item);
-      organicLocalPrevious.current=merged; // incoming peer update is not a local stroke
-      return merged;
-    });
+    if(!organic||!shared)return;
+    const previous=organicState.current,next=observeOrganicRemote();
+    if(next.value!==previous.value)setDraft(next.value);
   },[organic,shared,item]);
   useEffect(()=>{
-    if(!organic||draft===organicLocalPrevious.current)return;
-    const before=organicLocalPrevious.current;
-    organicLocalPrevious.current=draft;
-    onOrganicLiveChange?.(before,draft);
+    if(organic)flushOrganicDraftChanges();
   },[organic,draft,onOrganicLiveChange]);
 
   const motion=group?.id==="physics-graphs";
@@ -144,7 +159,11 @@ export default function LektrusScienceEditor({item,subject,onSave,onCancel,onClo
 
 
   useEffect(()=>{
-    const escape=(event:KeyboardEvent)=>{if(formula)return; if(event.key==="Escape"&&event.target instanceof HTMLElement&&!event.target.closest("input,select")){event.stopPropagation();(onClose??onCancel)(draft)}};
+    const escape=(event:KeyboardEvent)=>{if(formula)return; if(event.key==="Escape"&&event.target instanceof HTMLElement&&!event.target.closest("input,select")){
+      event.stopPropagation();
+      const final=organic?finishOrganicDraft():draft;
+      if(onClose)onClose(final);else onCancel();
+    }};
     window.addEventListener("keydown",escape,true);
     return()=>window.removeEventListener("keydown",escape,true);
   },[draft,onClose,onCancel,formula]);
@@ -274,8 +293,8 @@ export default function LektrusScienceEditor({item,subject,onSave,onCancel,onClo
     :optics?"Перемещайте источники, лучи и оптические элементы."
     :"Расположите тело, подпишите силы и задайте направления векторов.";
 
-  if(organic)return <LektrusOrganicEditorPanel item={draft} onChange={setDraft} canTeach={canTeach}
-    onSave={()=>onSave(draft)} onCancel={()=>{if(onClose)onClose(draft);else onCancel()}}/>;
+  if(organic)return <LektrusOrganicEditorPanel item={draft} onChange={changeOrganicDraft} canTeach={canTeach}
+    onSave={()=>onSave(finishOrganicDraft())} onCancel={()=>{const final=finishOrganicDraft();if(onClose)onClose(final);else onCancel()}}/>;
   // Fullscreen lab and compact board view edit the SAME shared item. Every
   // interaction is published immediately, rather than waiting for Save.
   if(experiment&&draft.graphFigureId==="chem-experiment-free")
@@ -471,7 +490,7 @@ export default function LektrusScienceEditor({item,subject,onSave,onCancel,onClo
             </div>}
             <span>Перемещайте точки · двойное нажатие добавляет</span>
           </div>
-          {organic?<LektrusOrganicCanvas item={draft} onChange={setDraft}/>:
+          {organic?<LektrusOrganicCanvas item={draft} onChange={changeOrganicDraft}/>:
           formula||experiment?<LektrusChemistryIllustration item={draft}
              onStageChange={experiment?(stage)=>setDraft(old=>({...old,scienceExperimentStage:stage})):undefined}/>:
           <svg viewBox="0 0 520 370" role="img" aria-label="Редактируемая схема"

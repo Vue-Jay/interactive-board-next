@@ -25,6 +25,7 @@ import { isSelfhostBackendEnabled, selfhostReadDocument, selfhostSaveDocument, S
 import { documentFingerprint } from "./boardSync";
 import { mergeBoardDocumentEdits } from "./lektrusBoardThreeWayMerge";
 import {collectTableGridConflicts,archiveTableConflictDrafts,type TableConflictDraft} from "./lektrusLiveEditorMerge";
+import {collectStudyEditorConflicts,archiveStudyConflictDrafts,type StudyConflictDraft} from "./lektrusLiveEditorMerge";
 import { expandDocumentInk, parseDocument, type DocumentData } from "./boardModel";
 import {partitionStudentDraftInserts,preserveRejectedStudentInserts} from "./lektrusBoardObjectAuth";
 import {canEditBoardMetadata} from "./lektrusBoardRolePreview";
@@ -72,7 +73,7 @@ const FeedbackScreen = lazy(() => import("./FeedbackScreen"));
 
 const loadBoardApp = () => import("./BoardApp");
 const BoardApp = lazy(loadBoardApp);
-type PreparedBoard = {boardId:string;actorId:string;version:number;document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number;localCacheFailed?:boolean;preserveLocalDraft?:boolean;permissionRecoveryHold?:boolean;tableRecoveryDrafts?:TableConflictDraft[]};
+type PreparedBoard = {boardId:string;actorId:string;version:number;document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number;localCacheFailed?:boolean;preserveLocalDraft?:boolean;permissionRecoveryHold?:boolean;tableRecoveryDrafts?:TableConflictDraft[];studyRecoveryDrafts?:StudyConflictDraft[];studyStaleResponses?:number};
 
 type BoardLoadFailure = {message:string;reauth:boolean};
 function isTransientBoardRead(error:unknown):boolean{
@@ -574,6 +575,7 @@ export default function App() {
             let pending:ReturnType<typeof readBoardDraft>=null;
             let preserveLocalDraft=false;
             let tableRecoveryDrafts:TableConflictDraft[]|undefined;
+            let studyRecoveryDrafts:StudyConflictDraft[]|undefined,studyStaleResponses=0;
             // A disabled storage API must not block an authorized server
             // document or allow an unread recovery draft to be overwritten.
             try{savedRaw=await readScopedBoardCache(key);}catch{preserveLocalDraft=true;}
@@ -600,13 +602,20 @@ export default function App() {
             if(!permissionRecoveryHold&&pending&&!sameAsServer(pending.document)){
               if(board.role!=="viewer"&&pending.base&&pending.version!==null&&pending.version<=remote.version){
                 const tableConflicts=collectTableGridConflicts(pending.base.items,pending.document.items,server.items);
+                const study=collectStudyEditorConflicts(pending.base.items,pending.document.items,server.items);
                 if(!archiveTableConflictDrafts(key,tableConflicts)){
                   // Keep the entire old account working copy intact. Do not
                   // adopt a merged draft that omits an unarchived table edit.
                   preserveLocalDraft=true;
                   tableRecoveryDrafts=tableConflicts;
+                  studyRecoveryDrafts=study.conflicts;
+                  parsed=server;
+                }else if(!archiveStudyConflictDrafts(key,study.conflicts)){
+                  preserveLocalDraft=true;
+                  studyRecoveryDrafts=study.conflicts;
                   parsed=server;
                 }else parsed=mergeBoardDocumentEdits(pending.base,pending.document,server);
+                if(!preserveLocalDraft)studyStaleResponses=study.staleResponses;
                 if(!mayEditMetadata){
                   parsed={...parsed,title:server.title,subject:server.subject};
                   const partition=partitionStudentDraftInserts(expandDocumentInk(server),expandDocumentInk(parsed),actorId!);
@@ -633,7 +642,7 @@ export default function App() {
             const localCacheFailed=preserveLocalDraft||
               (serialized!==null&&serialized!==savedRaw&&!await writeScopedBoardCache(key,serialized));
             prepared={boardId:board.id,actorId:actorId!,version:remote.version,document:parsed,acknowledged:server,
-              startedAt,documentReadyAt:performance.now(),localCacheFailed,preserveLocalDraft,permissionRecoveryHold,tableRecoveryDrafts};
+              startedAt,documentReadyAt:performance.now(),localCacheFailed,preserveLocalDraft,permissionRecoveryHold,tableRecoveryDrafts,studyRecoveryDrafts,studyStaleResponses};
           }else{
             try{
               const pending=localStorage.getItem(key+".pending-sync")==="1";
@@ -649,6 +658,9 @@ export default function App() {
                     const tableConflicts=collectTableGridConflicts(base.items,local.items,server.items);
                     if(tableConflicts.length&&(!actorId||!archiveTableConflictDrafts(accountBoardStorageKey(legacyKey,actorId),tableConflicts)))
                       throw new Error("Не удалось сохранить конфликтный черновик таблицы. Исходная локальная копия защищена.");
+                    const study=collectStudyEditorConflicts(base.items,local.items,server.items);
+                    if(study.conflicts.length&&(!actorId||!archiveStudyConflictDrafts(accountBoardStorageKey(legacyKey,actorId),study.conflicts)))
+                      throw new Error("Не удалось сохранить конфликтный черновик задания. Исходная локальная копия защищена.");
                     parsed=mergeBoardDocumentEdits(base,local,server);
                     if(selfhost&&!mayEditMetadata){
                       parsed={...parsed,title:server.title,subject:server.subject};

@@ -63,7 +63,13 @@ export default function LektrusMechanicsEditor({item,onSave,onCancel,onClose,onL
    graphPoints:[],graphSegments:[],graphPolygons:[],graphCircles:[],
    graphGrid:false,width:item.scienceMechanics?item.width:850,height:item.scienceMechanics?item.height:525});
  const close=()=>onClose?onClose(saveItem()):onCancel();
- const commit=(next:MechanicsDocument)=>setHistory(h=>({past:[...h.past.slice(-59),h.present],present:next,future:[]}));
+ const commit=(next:MechanicsDocument,origin=doc)=>setHistory(h=>{
+   // A held gesture describes edits to its original document, not a
+   // replacement for the peer changes received before release.
+   const merged=mergeEditedValue(origin,next,h.present);
+   if(!mechanicsValid(merged)||JSON.stringify(merged)===JSON.stringify(h.present))return h;
+   return {past:[...h.past.slice(-59),h.present],present:merged,future:[]};
+ });
  const undo=()=>{setHistory(h=>h.past.length?{past:h.past.slice(0,-1),present:h.past.at(-1)!,future:[h.present,...h.future]}:h);setSelected(null);setPreview(null)};
  const redo=()=>{setHistory(h=>h.future.length?{past:[...h.past,h.present].slice(-60),present:h.future[0],future:h.future.slice(1)}:h);setSelected(null);setPreview(null)};
  const add=(kind:MechanicsTool,x:number,y:number,bodyId?:string)=>{
@@ -173,7 +179,7 @@ export default function LektrusMechanicsEditor({item,onSave,onCancel,onClose,onL
    drag.current=null;
    const svg=e.currentTarget.querySelector("svg");
    if(svg?.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);
-   if(preview&&Math.hypot(g.end.x-g.from.x,g.end.y-g.from.y)>.5)commit(preview);
+   if(preview&&Math.hypot(g.end.x-g.from.x,g.end.y-g.from.y)>.5)commit(preview,g.original);
    setPreview(null);
  };
  useEffect(()=>{
@@ -219,7 +225,7 @@ export default function LektrusMechanicsEditor({item,onSave,onCancel,onClose,onL
          {selected&&<button type="button" aria-pressed={inspector} onClick={()=>setInspector(x=>!x)}>Свойства</button>}
        </div>
        <div className="lektrus-mechanics-stage" onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={()=>setCursor(null)}>
-         <LektrusMechanicsView doc={preview??doc} tool={tool} selection={selected} cursor={cursor}
+         <LektrusMechanicsView doc={preview&&drag.current?mergeEditedValue(drag.current.original,preview,doc):doc} tool={tool} selection={selected} cursor={cursor}
             onPlace={place} onPartDown={onPartDown} onSelect={setSelected}/>
        </div>
        <div className="lektrus-mechanics-hint" role="status">{notice}</div>

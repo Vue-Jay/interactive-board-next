@@ -1,9 +1,9 @@
 import type {Item} from "./boardModel";
-import {editorDiff,type LiveEditorOp} from "./lektrusLiveEditorMerge";
+import {editorDiff,legacyStudyFields,type LiveEditorOp} from "./lektrusLiveEditorMerge";
 
 // Visual edits never grant durable write permission or replace object identity,
 // ownership, private assets, ink, or the lab's generation-checked delta stream.
-const fields=new Set<string>(["text","x","y","width","height","rotation","color","weight","fontSize","textAlign","fontWeight","fontStyle","textDecoration","textList","lineHeight","shapeType","instrumentScale","imageCrop","imageSourceAspect","pdfPage","connectorStart","connectorEnd","connectorStyle","arrowHeadStyle","arrowHeadSize","connectorRouting","connectorStartBinding","connectorEndBinding","tableRows","tableCols","tableCells","tableRowIds","tableColIds","tableHeader","tableAlign","tableStripe","tableCompact","graphPurpose","graphFigureId","chartStyle","chartEntries","scienceCircuit","scienceOptics","scienceMechanics","scienceAtomModel","sciencePeriodicHighlights","sciencePeriodicShowNames","sciencePeriodicLayout","scienceExperimentStage","scienceReactionDomain","scienceOrganicAnnotations","scienceOrganicShowSystematic","scienceOrganicShowTrivial","scienceReactionConditions","scienceReactionSteps","subjectBoardEntries","subjectBoardStandalone","scienceReagents","scienceEnvironment","schoolDiagram","graphRotationX","graphRotationY","graphParallelMarks","fractionMode","fractionNumerator","fractionDenominator","graphAxisMode","graphIntervalStartClosed","graphIntervalEndClosed","graphType","graphExpression","graphConnectPoints","graphA","graphB","graphC","graphXMin","graphXMax","graphYMin","graphYMax","graphGrid","graphPoints","graphShowLabels","graphSegments","graphAngles","graphCircles","graphPolygons","graphTriangleLines","graphTriangleVertex","graphShowArea","graphGivenSides","graphGivenAngles","graphTriangleInputMode","graphMidpoints","graphConstraints","graphMagneticSnap","graphFreePathStart","graphSnap","graphAxisLabels","graphAxisLabelScale","graphAxisLabelStep","graphGridStep","graphShowCurve","graphProjections","resolved","commentTargetId","presentationOrder","notes","checklistItems","checklistDone","quizOptions","quizCorrect","quizSelected","quizRevealed","quizExplanation","flashcardBack","flashcardFlipped","flashcardMastery","coverOpen","coverOpacity","mediaTitle","instrumentType"]);
+const fields=new Set<string>(["text","x","y","width","height","rotation","color","weight","fontSize","textAlign","fontWeight","fontStyle","textDecoration","textList","lineHeight","shapeType","instrumentScale","imageCrop","imageSourceAspect","pdfPage","connectorStart","connectorEnd","connectorStyle","arrowHeadStyle","arrowHeadSize","connectorRouting","connectorStartBinding","connectorEndBinding","tableRows","tableCols","tableCells","tableRowIds","tableColIds","tableHeader","tableAlign","tableStripe","tableCompact","graphPurpose","graphFigureId","chartStyle","chartEntries","scienceCircuit","scienceOptics","scienceMechanics","scienceAtomModel","sciencePeriodicHighlights","sciencePeriodicShowNames","sciencePeriodicLayout","scienceExperimentStage","scienceReactionDomain","scienceOrganicAnnotations","scienceOrganicShowSystematic","scienceOrganicShowTrivial","scienceReactionConditions","scienceReactionSteps","subjectBoardEntries","subjectBoardStandalone","scienceReagents","scienceEnvironment","schoolDiagram","graphRotationX","graphRotationY","graphParallelMarks","fractionMode","fractionNumerator","fractionDenominator","graphAxisMode","graphIntervalStartClosed","graphIntervalEndClosed","graphType","graphExpression","graphConnectPoints","graphA","graphB","graphC","graphXMin","graphXMax","graphYMin","graphYMax","graphGrid","graphPoints","graphShowLabels","graphSegments","graphAngles","graphCircles","graphPolygons","graphTriangleLines","graphTriangleVertex","graphShowArea","graphGivenSides","graphGivenAngles","graphTriangleInputMode","graphMidpoints","graphConstraints","graphMagneticSnap","graphFreePathStart","graphSnap","graphAxisLabels","graphAxisLabelScale","graphAxisLabelStep","graphGridStep","graphShowCurve","graphProjections","resolved","commentTargetId","presentationOrder","notes","checklistItems","checklistEntryIds","checklistDone","quizOptions","quizCorrect","quizSelected","quizRevealed","quizExplanation","flashcardBack","flashcardFlipped","flashcardMastery","coverOpen","coverOpacity","mediaTitle","instrumentType"]);
 export function isLiveBoardObjectField(field:unknown):field is string{
  return typeof field==="string"&&fields.has(field);
 }
@@ -15,10 +15,21 @@ function atomicGridOps(after:Item,ops:LiveEditorOp[]):LiveEditorOp[]{
  const grid:LiveEditorOp[]=gridFields.map(field=>data[field]===undefined?{path:[field],kind:"remove"}:{path:[field],kind:"set",value:data[field]});
  return [...ops.filter(op=>!gridFields.includes(String(op.path[0]))),...grid];
 }
+function atomicStudyOps(after:Item,ops:LiveEditorOp[]):LiveEditorOp[]{
+ if(after.kind!=="checklist"&&after.kind!=="quiz"&&after.kind!=="flashcard")return ops;
+ // Old unit fixtures may contain a single optional field rather than a
+ // complete usable object. Real previews always have the definition.
+ if(after.kind==="checklist"&&!after.checklistItems||after.kind==="quiz"&&!after.quizOptions)return ops;
+ const group=legacyStudyFields(after.kind);
+ if(!ops.some(op=>group.includes(String(op.path[0]))))return ops;
+ const data=after as unknown as Record<string,unknown>;
+ const absolute:LiveEditorOp[]=group.map(field=>data[field]===undefined?{path:[field],kind:"remove"}:{path:[field],kind:"set",value:data[field]});
+ return [...ops.filter(op=>!group.includes(String(op.path[0]))),...absolute];
+}
 export function boardObjectLiveOps(before:Item,after:Item):LiveEditorOp[]{
  if(before===after||before.id!==after.id||before.kind!==after.kind||
     before.kind==="pen"||before.kind==="marker")return [];
- return atomicGridOps(after,editorDiff(before,after).filter(op=>isLiveBoardObjectField(op.path[0])));
+ return atomicStudyOps(after,atomicGridOps(after,editorDiff(before,after).filter(op=>isLiveBoardObjectField(op.path[0]))));
 }
 // Drafts have not been persisted yet. Send absolute values at the root so a
 // repeated or cancelled draft cannot replay an append against another draft.
@@ -30,7 +41,7 @@ export function boardDraftLiveOps(before:Item,after:Item):LiveEditorOp[]{
   if(a[field]===b[field]||JSON.stringify(a[field])===JSON.stringify(b[field]))continue;
   ops.push(b[field]===undefined?{path:[field],kind:"remove"}:{path:[field],kind:"set",value:b[field]});
  }
- return atomicGridOps(after,ops);
+ return atomicStudyOps(after,atomicGridOps(after,ops));
 }
 
 // Geometry has an independently sequenced, origin-checked stream. Even an
@@ -63,5 +74,5 @@ export function boardModalDraftOps(stored:Item,previous:Item|undefined,next:Item
   if(!allowed.has(key)||!isLiveBoardObjectField(key)||ops.has(key))continue;
   ops.set(key,draft[key]===undefined?{path:[key],kind:"remove"}:{path:[key],kind:"set",value:draft[key]});
  }
- return atomicGridOps(next,[...ops.values()]);
+ return atomicStudyOps(next,atomicGridOps(next,[...ops.values()]));
 }
