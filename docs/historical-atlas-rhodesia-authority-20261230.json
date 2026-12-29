@@ -1,0 +1,217 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "fd481bbfe386c1f72c37fb5f895ff1e634c1c904",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "mode": "dated-unrecognized-regime-and-transitional-authority-candidate-only",
+  "counts": {
+    "sourceRows": 3,
+    "annualPoliticalStatusClarifications": 13,
+    "closedTerritorialCandidates": 0,
+    "closedDiscoveryFindings": 0
+  },
+  "period": {
+    "from": 1967,
+    "to": 1979,
+    "unchangedControlYears": [
+      1965,
+      1966,
+      1980,
+      1981,
+      1982,
+      1983
+    ]
+  },
+  "baselineBlocks": [
+    {
+      "from": 1961,
+      "to": 1970,
+      "file": "packs/9b8d7fa2fda978026354216a21d994796f6544e99fb018f7eeb2ba292c2e6ec9.json",
+      "sha256": "9b8d7fa2fda978026354216a21d994796f6544e99fb018f7eeb2ba292c2e6ec9"
+    },
+    {
+      "from": 1971,
+      "to": 1980,
+      "file": "packs/f79701b1a9fe7bd99b69b5956e22bdc8342478548f36c3aea50deabca3c54363.json",
+      "sha256": "f79701b1a9fe7bd99b69b5956e22bdc8342478548f36c3aea50deabca3c54363"
+    },
+    {
+      "from": 1981,
+      "to": 1990,
+      "file": "packs/33cb185a35b0d46af0be210b017c34e773a4751f123ee5024c06e6682f349777.json",
+      "sha256": "33cb185a35b0d46af0be210b017c34e773a4751f123ee5024c06e6682f349777"
+    }
+  ],
+  "records": [
+    {
+      "sourceIndex": 13289,
+      "sourceName": "Rhodesia",
+      "sourceWikidata": "Q217169",
+      "sourceFrom": 1967,
+      "sourceTo": 1975,
+      "entityId": "4a692ae51d2570cc07a16f993e047f16e1efaf950e19296dc387b08bf06d7329",
+      "geometryId": "e8530a9414563ae9d5ca62107e64e1f289013e962c07a634dc825f29a90f4f98",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "previousRevisionId": "da8a187eae05206d77661ec17dd4123515934269dfd66c58f80e2883a35dbe2b",
+      "ranges": [
+        {
+          "from": 1967,
+          "to": 1969,
+          "labelRu": "Южная Родезия (непризнанный режим односторонней независимости)"
+        },
+        {
+          "from": 1970,
+          "to": 1970,
+          "labelRu": "Родезия (провозглашение непризнанной республики в марте)"
+        },
+        {
+          "from": 1971,
+          "to": 1975,
+          "labelRu": "Родезия (непризнанная республика)"
+        }
+      ]
+    },
+    {
+      "sourceIndex": 13379,
+      "sourceName": "Rhodesia",
+      "sourceWikidata": "Q217169",
+      "sourceFrom": 1976,
+      "sourceTo": 1978,
+      "entityId": "4a692ae51d2570cc07a16f993e047f16e1efaf950e19296dc387b08bf06d7329",
+      "geometryId": "dbc0ea931d77591f581ff7b48814ff42d28851d9451163cfab4791bacd16bb56",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "previousRevisionId": "bdf5a81fd5afdf6af846031266e8868f747112a2838204a9265f82b3019dbb25",
+      "ranges": [
+        {
+          "from": 1976,
+          "to": 1978,
+          "labelRu": "Родезия (непризнанная республика)"
+        }
+      ]
+    },
+    {
+      "sourceIndex": 13405,
+      "sourceName": "Zimbabwe Rhodesia",
+      "sourceWikidata": "Q890120",
+      "sourceFrom": 1979,
+      "sourceTo": 1982,
+      "entityId": "078483daa4674438a3d6525525346becc4891b23f5b79319c060e583ace636c3",
+      "geometryId": "dbc0ea931d77591f581ff7b48814ff42d28851d9451163cfab4791bacd16bb56",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "previousRevisionId": "9d475b860e7d03630e45ca4aca2b687b4064ecd269adbe43fcdb8c2f1892191d",
+      "ranges": [
+        {
+          "from": 1979,
+          "to": 1979,
+          "labelRu": "Южная Родезия (Зимбабве-Родезия; с 12 декабря британское управление)"
+        }
+      ]
+    }
+  ],
+  "existing1980Successor": {
+    "sourceIndex": 13405,
+    "sourceName": "Zimbabwe Rhodesia",
+    "sourceWikidata": "Q890120",
+    "sourceFrom": 1979,
+    "sourceTo": 1982,
+    "entityId": "f90c4901aca20d533f3e375d0173bdd30a582e35a7ad3b909e1e1fe7235f10ec",
+    "geometryId": "dbc0ea931d77591f581ff7b48814ff42d28851d9451163cfab4791bacd16bb56",
+    "geometryStatus": "candidate",
+    "role": "polity",
+    "revisionId": "0bd0e788bd9995e49546c1dbc57abf3d4c2ebb7e8a8e6c7294faf6f2f77698d7",
+    "fromYear": 1980,
+    "toYear": 1982,
+    "nameRu": "Республика Зимбабве"
+  },
+  "sources": [
+    {
+      "url": "https://digitallibrary.un.org/record/90483?ln=en&v=pdf",
+      "type": "primary UNSC resolution 216 (12 November 1965)",
+      "evidence": "calls on all States not to recognize the minority regime in Southern Rhodesia"
+    },
+    {
+      "url": "https://digitallibrary.un.org/record/90484",
+      "type": "primary UNSC resolution 217 (20 November 1965)",
+      "evidence": "non-recognition reaffirmed following unilateral declaration of independence"
+    },
+    {
+      "url": "https://digitallibrary.un.org/record/90779",
+      "type": "primary UNSC resolution 277 (18 March 1970)",
+      "evidence": "responds to proclamation of republic and extends sanctions/non-recognition"
+    },
+    {
+      "url": "https://digitallibrary.un.org/record/2282?ln=ru",
+      "type": "primary UNSC resolution 448 (30 April 1979)",
+      "evidence": "declares April 1979 election results null and void"
+    },
+    {
+      "url": "https://digitallibrary.un.org/record/10451/files/S_13688-EN.pdf#page=1",
+      "type": "primary diplomatic letter S/13688, 12 December 1979",
+      "evidence": "British governor assumed functions on 12 December 1979"
+    },
+    {
+      "url": "https://digitallibrary.un.org/record/10494",
+      "type": "primary UNSC resolution 460 (21 December 1979)",
+      "evidence": "notes UK resumption of administering responsibility and terminates sanctions"
+    },
+    {
+      "url": "https://www.legislation.gov.uk/uksi/1980/394/article/2/made",
+      "type": "primary Zimbabwe Independence Order 1980 Article 2",
+      "evidence": "appoints 18 April 1980 as date of independent Republic of Zimbabwe"
+    }
+  ],
+  "modelCoverageEvidence": {
+    "units": "planar square degrees, not surveyed territory",
+    "componentCount": 1,
+    "firstCandidateArea": 33.687163134227376,
+    "laterCandidateArea": 33.715546212451954,
+    "overlap1967to1968": {
+      "sourceIndex": 13232,
+      "share": 0.999938495730887,
+      "residualArea": 0.0020719043470574195,
+      "status": "retained unresolved; not exact coverage"
+    },
+    "otherDrawablePositiveOverlap1969to1979": 0,
+    "successor1980SameGeometry": true,
+    "geosIndependentCheck": "GEOS intersection and difference for each year 1967–1979; British aggregate nearly but not exactly covers early candidate, no other positive overlapping polity from 1969 onward. 1965–1966 have no separate regime row."
+  },
+  "limits": "Political authority and legal non-recognition only. Retained raw names/IDs/dates and source polygons, no change to 1980–1982 source successor or 1965–1966 gap. One-year 1979 label distinguishes internal settlement from British authority from 12 December; no new identity, geometry transfer, recognition or territorial/audit closure.",
+  "existingBritishOverlapRecords": [
+    {
+      "sourceIndex": 13232,
+      "sourceName": "British East Africa",
+      "sourceWikidata": "Q876185",
+      "sourceFrom": 1961,
+      "sourceTo": 1968,
+      "entityId": "ba20286c40db97a9b86c497aebce6b4f03f48d7d1355ed6b54df31ae3ba0e87f",
+      "geometryId": "0e2bf6f084a69a35f5d35f6e762987ad77ad2345be161e2123ed2425b184fd76",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "revisionId": "aaab1951af5f9dc6238e1870d69178b0fabfbf94a3cf0831487d4b36f9ff4fe5",
+      "fromYear": 1967,
+      "toYear": 1967
+    },
+    {
+      "sourceIndex": 13232,
+      "sourceName": "British East Africa",
+      "sourceWikidata": "Q876185",
+      "sourceFrom": 1961,
+      "sourceTo": 1968,
+      "entityId": "ba20286c40db97a9b86c497aebce6b4f03f48d7d1355ed6b54df31ae3ba0e87f",
+      "geometryId": "be6ad9149b76b6f92b9a623fa3056cbcef8c4e96c9f9ba213a80115e54153e1f",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "revisionId": "41c51f4e131ef614a18a5df4fe1bf863b30c119d29e3341c5f68e366e5efd7b3",
+      "fromYear": 1968,
+      "toYear": 1968
+    }
+  ]
+}

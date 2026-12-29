@@ -8,12 +8,16 @@ import {fileURLToPath} from 'node:url';
 import {gzipSync} from 'node:zlib';
 import polygonClipping from 'polygon-clipping';
 import {capitalInsideCountry} from './atlas-2026-capitals.mjs';
+import {haitiChronologyWitness,haitiChronologyCuts,haitiChronologyReview} from './atlas-haiti-chronology.mjs';
 import {modernStatusRulesFor,modernStatusAt} from './atlas-modern-political-status.mjs';
+import {nogaiChronologyCuts,nogaiChronologyReview,deriveNogaiSplit} from './atlas-russia-nogai-split.mjs';
 import {siberianChronologyCuts,siberianChronologyReview} from './atlas-russia-siberian-chronology.mjs';
 import {crimeanChronologyCuts,crimeanChronologyReview} from './atlas-russia-crimean-chronology.mjs';
 import {kazanChronologyCuts,kazanChronologyReview} from './atlas-russia-kazan-chronology.mjs';
+import {kalmykChronologyCuts,kalmykChronologyReview} from './atlas-russia-kalmyk-chronology.mjs';
 import {easternGeorgiaCuts,easternGeorgiaReview} from './atlas-russia-eastern-georgia.mjs';
 import {kazakhChronologyCuts,kazakhChronologyReview} from './atlas-russia-kazakh-chronology.mjs';
+import {zanzibarChronologyWitness,zanzibarChronologyCuts,zanzibarChronologyReview} from './atlas-zanzibar-chronology.mjs';
 import {referenceAdmissionWarnings} from './audit-lektrus-atlas-annual.mjs';
 import {HISTORY_SCHEMA, HISTORY_FIRST_YEAR, HISTORY_LAST_YEAR, historicalYearOrdinal, historicalYearFromOrdinal, validateHistoricalManifest, validateHistoricalPack} from '../src/lektrusHistoricalTimeline.ts';
 
@@ -40,6 +44,40 @@ export function componentHash(polygon){
 const MALI_SOURCES = ['https://digitallibrary.un.org/record/620443','https://legal.un.org/ilc/publications/yearbooks/english/ilc_1962_v2.pdf'];
 const INDONESIA_SOURCE = 'https://peacekeeping.un.org/sites/default/files/past/unsfbackgr.html';
 const ZIMBABWE_SOURCE = 'https://legal.un.org/repertory/art73/english/rep_supp6_vol5_art73.pdf';
+// Exact pinned political-attribution review. Do not equate imported drawable
+// territories with international recognition, or erase the uncovered sliver
+// in the 1967–1968 British-source overlap. No geometry change is made here.
+export const rhodesiaAuthorityWitness=Object.freeze([
+ {index:13289,name:'Rhodesia',qid:'Q217169',from:1967,to:1975,geometryId:'e8530a9414563ae9d5ca62107e64e1f289013e962c07a634dc825f29a90f4f98'},
+ {index:13379,name:'Rhodesia',qid:'Q217169',from:1976,to:1978,geometryId:'dbc0ea931d77591f581ff7b48814ff42d28851d9451163cfab4791bacd16bb56'},
+ {index:13405,name:'Zimbabwe Rhodesia',qid:'Q890120',from:1979,to:1982,geometryId:'dbc0ea931d77591f581ff7b48814ff42d28851d9451163cfab4791bacd16bb56'}
+]);
+function isRhodesiaAuthorityWitness(base){return base.role==='polity'&&rhodesiaAuthorityWitness.some(w=>base.sourceIndex===w.index&&base.sourceName===w.name&&base.sourceWikidata===w.qid&&base.sourceFrom===w.from&&base.sourceTo===w.to&&base.geometryId===w.geometryId);}
+export function rhodesiaAuthorityAt(base,from,to){
+ if(!isRhodesiaAuthorityWitness(base)||from<base.sourceFrom||to>base.sourceTo||from>to)return null;
+ const noRecognition=['https://digitallibrary.un.org/record/90483?ln=en&v=pdf','https://digitallibrary.un.org/record/90484'];
+ const republic='https://digitallibrary.un.org/record/90779';
+ const result=(name,nameRu,reason,reasonRu,sources)=>({name,nameRu,nameStatus:'reviewed',review:{reason,reasonRu,sources}});
+ if(from>=1967&&to<=1969)return result('Southern Rhodesia (unrecognized unilateral-independence regime)','Южная Родезия (непризнанный режим односторонней независимости)',
+  'Security Council resolutions 216 and 217 (November 1965) called for non-recognition of the minority regime that unilaterally declared independence. This separate outline denotes actual administration rather than internationally recognized sovereignty. The almost coincident British-source outline in 1967–1968 is retained as a distinct unverified source record; this review does not reconcile the overlap or reconstruct the missing 1965–1966 regime outline.',
+  'Резолюции СБ ООН 216 и 217 (ноябрь 1965 г.) призвали не признавать режим меньшинства, односторонне провозгласивший независимость. Отдельный контур обозначает фактическую администрацию, а не международно признанный суверенитет. Почти совпадающий британский контур 1967–1968 гг. оставлен как отдельная непроверенная исходная запись; пересечение не устраняется и отдельный контур режима за 1965–1966 гг. не реконструируется.',noRecognition);
+ if(from===1970&&to===1970)return result('Rhodesia (proclamation of an unrecognized republic in March)','Родезия (провозглашение непризнанной республики в марте)',
+  'The regime proclaimed a republic in March 1970. Security Council resolution 277 of 18 March reiterated non-recognition and measures against the regime; the annual label dates the change of political form, not full-year republican rule or a new recognized state.',
+  'Режим провозгласил республику в марте 1970 г. Резолюция СБ ООН 277 от 18 марта подтвердила непризнание и меры против режима; годовая подпись датирует смену политической формы, а не утверждает существование республики весь год или появление признанного государства.',[...noRecognition,republic]);
+ if(from>=1971&&to<=1978)return result('Rhodesia (unrecognized republic)','Родезия (непризнанная республика)',
+  'After the 1970 proclamation, Southern Rhodesia remained under the unrecognized republican regime. The separate source territory depicts that political situation, not recognition or verified civil-war control; the original geometry is preserved.',
+  'После провозглашения республики в 1970 г. Южная Родезия оставалась под властью непризнанного республиканского режима. Отдельный исходный контур обозначает это политическое положение, а не признание или проверенные пределы власти в ходе войны; исходная геометрия сохранена.',[...noRecognition,republic]);
+ if(base.sourceIndex===13405&&from===1979&&to===1979)return result('Southern Rhodesia (Zimbabwe Rhodesia; British administration from 12 December)','Южная Родезия (Зимбабве-Родезия; с 12 декабря британское управление)',
+  'The 1979 internal settlement and Zimbabwe Rhodesia did not constitute internationally accepted independence; Security Council resolution 448 rejected the April elections. The letter S/13688 of 12 December records the British governor assuming legislative and executive authority that day; resolution 460 of 21 December noted the United Kingdom’s resumption of administering responsibility. Independence as Zimbabwe followed on 18 April 1980 under the Independence Order. This is a dated transition, not British effective rule throughout 1979 or a new surveyed boundary.',
+  'Внутреннее урегулирование 1979 г. и Зимбабве-Родезия не означали международно признанной независимости; резолюция СБ ООН 448 не признала апрельские выборы. Письмо S/13688 от 12 декабря фиксирует вступление британского губернатора в законодательные и исполнительные полномочия в этот день; резолюция 460 от 21 декабря отметила возобновление ответственности Великобритании за управление. Независимость Зимбабве наступила 18 апреля 1980 г. по акту о независимости. Это датированный переход, а не британское фактическое управление весь 1979 г. или новая съёмка границы.',[
+   'https://digitallibrary.un.org/record/2282?ln=ru','https://digitallibrary.un.org/record/10451/files/S_13688-EN.pdf#page=1','https://digitallibrary.un.org/record/10494','https://www.legislation.gov.uk/uksi/1980/394/article/2/made'
+  ]);
+ return null;
+}
+// Preserve the already-established 1979/1980 split in the production builder.
+// This helper applies only the 1979 attribution and cannot alter 1980–1982.
+export function rhodesia1979Editorial(base){const transition={...base,to:1979};const review=rhodesiaAuthorityAt(transition,1979,1979);return {...transition,...(review??{})};}
+
 const DELHI_SOURCES=['https://ignca.gov.in/Asi_data/44707.pdf','https://www.metmuseum.org/de/toah/ht/08/ssa'];
 const ZHOU_SOURCE='https://www.metmuseum.org/zh/toah/ht/04/eac.html';
 const CHINA_GROUP_SOURCE='https://github.com/Seshat-Global-History-Databank/cliopatria/tree/5f433377139a6eeaeacbdc894b70f8805b72c8b5';
@@ -987,6 +1025,8 @@ export function editorialSegments(base,derived=[]){
  const cut=year=>{if(year===0)year=1;if(base.from<year&&year<=base.to)cuts.add(year)};
  for(const year of easternGeorgiaCuts(base))cut(year);
  for(const year of kazakhChronologyCuts(base))cut(year);
+ for(const boundary of zanzibarChronologyCuts(base))cut(boundary);
+ for(const boundary of nogaiChronologyCuts(base))cut(boundary);
  for(const rule of [...componentExclusions,...derived])if(rule[0]===base.sourceIndex){cut(rule[2]);if(rule[7]!==undefined)cut(rule[7]+1)}
  if([9410,9438,9441,9450].includes(base.sourceIndex))cut(1707);
  if([4739,4734].includes(base.sourceIndex)){cut(1111);cut(1144)}
@@ -1004,6 +1044,7 @@ export function editorialSegments(base,derived=[]){
  for(const boundary of siberianChronologyCuts(base))cut(boundary);
  for(const boundary of crimeanChronologyCuts(base))cut(boundary);
  for(const boundary of kazanChronologyCuts(base))cut(boundary);
+ for(const boundary of kalmykChronologyCuts(base))cut(boundary);
  if(base.role==='polity'&&base.sourceName==='Sultanate of Malacca')cut(1529);
  if(base.role==='polity'&&base.sourceName==='Golden Horde'){cut(1466);cut(1502)}
  // These are sovereignty/administration chronologies, not reconstructed
@@ -1029,6 +1070,7 @@ export function editorialSegments(base,derived=[]){
  if(base.sourceIndex===13313){cut(1973);cut(1976)}
  if(base.sourceIndex===12910)cut(1944);
  if(base.components.includes('County of Savoy'))cut(1416);
+ for(const boundary of haitiChronologyCuts(base))cut(boundary);
  const british=base.sourceName==='Kingdom of Great Britain'&&base.sourceWikidata==='Q23666';
  const britishComponent=base.components.includes('Kingdom of Great Britain');
  if(british||britishComponent){cut(1801);cut(1927)}
@@ -1066,6 +1108,7 @@ export function editorialSegments(base,derived=[]){
  if(base.sourceIndex===4776)cut(1126);
  if(base.sourceIndex===4678)cut(1094);
  if(base.sourceName==='Republic of Benin'&&base.sourceWikidata==='Q962'){cut(1975);cut(1990)}
+ if(isRhodesiaAuthorityWitness(base)&&base.sourceIndex===13289){cut(1970);cut(1971);}
  if(base.sourceIndex===13249)cut(1984);
  if(base.sourceIndex===13267)cut(1966);
  if(base.sourceIndex===13245)cut(1963);
@@ -1127,6 +1170,11 @@ export function editorialSegments(base,derived=[]){
    ],'Акт уступки от 10 октября 1874 г. передал суверенитет над Фиджи британской Короне; территорией управлял колониальный губернатор. Сохранённый отдельный контур обозначает британскую колонию, не независимое королевство. В закреплённом исходном атласе три контура Фиджи иначе не представлены в 1874–1876 гг.; британская сводная запись 1877 г. включает их топологические эквиваленты. Подпись 1874 г. явно датирует переход: не утверждается существование колонии весь этот год или независимая съёмка берегов.');
   }
 
+  const nogaiReview=nogaiChronologyReview(base,from,to);
+  if(nogaiReview){
+   r={...r,name:nogaiReview.name,nameRu:nogaiReview.nameRu,nameStatus:'reviewed'};
+   note(nogaiReview.reason,nogaiReview.sources,nogaiReview.reasonRu);
+  }
   const eastGeorgia=easternGeorgiaReview(base,from,to);
   if(eastGeorgia){
    r={...r,name:eastGeorgia.name,nameRu:eastGeorgia.nameRu,entityId:eastGeorgia.entityId,nameStatus:'reviewed'};
@@ -1136,6 +1184,11 @@ export function editorialSegments(base,derived=[]){
   if(kazakhReview){
    r={...r,name:kazakhReview.name,nameRu:kazakhReview.nameRu,nameStatus:'reviewed'};
    note(kazakhReview.reason,kazakhReview.sources,kazakhReview.reasonRu);
+  }
+  const zanzibarReview=zanzibarChronologyReview(base,from,to);
+  if(zanzibarReview){
+   r={...r,name:zanzibarReview.name,nameRu:zanzibarReview.nameRu,entityId:identity(...zanzibarChronologyWitness.identity),nameStatus:'reviewed'};
+   note(zanzibarReview.reason,zanzibarReview.sources,zanzibarReview.reasonRu);
   }
   if(base.role==='polity'&&base.sourceName==='Qatar Protectorate'&&base.sourceWikidata==='Q944391'&&
      [13047,13143].includes(base.sourceIndex)&&base.geometryId===muscatWitnessHash){
@@ -1156,6 +1209,11 @@ export function editorialSegments(base,derived=[]){
   }
   const siberianReview=siberianChronologyReview(base,from,to);
   if(siberianReview){r={...r,name:siberianReview.name,nameRu:siberianReview.nameRu,nameStatus:'reviewed'};note(siberianReview.reason,siberianReview.sources,siberianReview.reasonRu)}
+  const kalmykReview=kalmykChronologyReview(base,from,to);
+  if(kalmykReview){
+   r={...r,name:kalmykReview.name,nameRu:kalmykReview.nameRu,nameStatus:'reviewed'};
+   note(kalmykReview.reason,kalmykReview.sources,kalmykReview.reasonRu);
+  }
   const kazanReview=kazanChronologyReview(base,from,to);
   if(kazanReview){r={...r,name:kazanReview.name,nameRu:kazanReview.nameRu,nameStatus:'reviewed'};note(kazanReview.reason,kazanReview.sources,kazanReview.reasonRu)}
   const crimeanReview=crimeanChronologyReview(base,from,to);
@@ -1527,6 +1585,9 @@ export function editorialSegments(base,derived=[]){
    note('Portuguese coastal rule ended in 1658; Kandy was not a Portuguese possession.',ceylonCoastalSources,'Португальское правление на побережье завершилось в 1658 году; Канди не принадлежало Португалии.');
   }
   for(const [,,start,end,name,ru,url,reason,reasonRu] of titleRules)if(from>=start&&to<=end)rename(name,ru,url,reason,reasonRu);
+  const rhodesiaAuthority=rhodesiaAuthorityAt(base,from,to);
+  if(rhodesiaAuthority){const {name,nameRu,review}=rhodesiaAuthority;r={...r,name,nameRu,nameStatus:'reviewed'};note(review.reason,review.sources,review.reasonRu);}
+
   if(from>=1416&&base.components.includes('County of Savoy')){
    r={...r,sourceComponents:base.components,components:r.components.map(n=>n==='County of Savoy'?'Duchy of Savoy':n)};
    note('Sigismund elevated the Count of Savoy to Duke on 9 February 1416. Align the historical component label with the contemporary title, without altering or validating the source overlay geometry.',['https://archiviodistatotorino.beniculturali.it/siglist/?uid=270567'],'9 февраля 1416 года Сигизмунд возвёл графа Савойского в герцогское достоинство. Исправлено название составляющей; геометрия и состав остального объединения не подтверждаются этим документом.');
@@ -1534,6 +1595,11 @@ export function editorialSegments(base,derived=[]){
   if(base.sourceName==='Republic of Benin'&&base.sourceWikidata==='Q962'&&from<1990){
    const dahomey=from<1975;
    rename(dahomey?'Republic of Dahomey':"People's Republic of Benin",dahomey?'Республика Дагомея':'Народная Республика Бенин','https://www.gouv.bj/pages/histoire/','Dahomey was renamed the People’s Republic of Benin in 1975; the latter name ended in 1990.','Дагомея переименована в Народную Республику Бенин в 1975 году; с 1990 года — Республика Бенин.');
+  }
+  const haitiReview=haitiChronologyReview(base,from,to);
+  if(haitiReview){
+   r={...r,name:haitiReview.name,nameRu:haitiReview.nameRu,nameStatus:'reviewed',...(haitiReview.republic?{entityId:identity(...haitiChronologyWitness.republicIdentity)}:{})};
+   note(haitiReview.reason,haitiReview.sources,haitiReview.reasonRu);
   }
   if(base.sourceIndex===13249&&from<1984)rename('Republic of Upper Volta','Республика Верхняя Вольта','https://history.state.gov/countries/burkina-faso','Upper Volta became Burkina Faso in 1984.','Верхняя Вольта переименована в Буркина-Фасо в 1984 году.');
   if(base.sourceIndex===13267&&from<1966)rename('Kingdom of Burundi','Королевство Бурунди','https://www.mae.gov.bi/histoire/','The monarchy was abolished on 28 November 1966.','Монархия упразднена 28 ноября 1966 года.');
@@ -1867,7 +1933,7 @@ export function editorialSegments(base,derived=[]){
      'В 1389 г. Дмитрий Донской завещал великое княжение Владимирское Василию. Остаточный исходный контур 1482–1486 гг. полностью покрыт московскими контурами тех же лет. Он сохраняется как тематическое свидетельство источника, а не самостоятельное княжество или заново восстановленная граница.',
      ['https://dgve.igh.ru/uploads/article/file/906/DG2024-285-304.pdf','https://rgada.info/index4.php?Sk=10&T1=&page=4'],true);
    }
-   if(base.sourceName==='Small Horde'&&[9704,9318,9268,9179,9105,8808,8450,8331,8257].includes(base.sourceIndex)){
+   if(!nogaiReview&&base.sourceName==='Small Horde'&&[9704,9318,9268,9179,9105,8808,8450,8331,8257].includes(base.sourceIndex)){
     regionalLabel('Малая Ногайская Орда (Казыев улус)',
      'The Little Nogai Horde emerged in the mid-sixteenth century; its nomadic range and changing dependencies do not establish fixed borders.',
      'Малая Ногайская Орда (Казыев улус) возникла в середине XVI века; ареал кочевий и меняющаяся зависимость не определяют точных границ.',
@@ -2585,6 +2651,31 @@ export function deriveCapeTerritoryReviews(features,existingExclusions){
  return {exclusions,restorations,pending};
 }
 
+// Preserve separate Novgorod administration; no reconstructed boundary.
+export function deriveNovgorodCoveredCellExclusion(features,existingExclusions=[]){
+ const source=features[4369],p=source.properties;
+ assert.ok(p.Name==="Kievan Rus'"&&p.Wikidata==='Q1108445'&&p.Type==='POLITY'&&!p.Components&&!p.MemberOf&&p.FromYear===1040&&p.ToYear===1235);
+ assert.equal(sha256(JSON.stringify(source.geometry)),'e3747d1fe46cb4b38e187d0e11260c24991ff5e8b53d6007d8082bf1b027999d');
+ const parts=rawParts(source),selected=[4,5,6]; assert.equal(parts.length,7);
+ const hashes=['18987e99dd224ce6f8c8a80b52fd88bcc5b3b446f5e826100794aa6c5a800206','63c3f8f31ec21bc751fc3224e2f7061180234ffabf815ac5fd385f492877c1bb','22dec9d647224b30d437523fd8fe7d469cd1e5385b1fe4aacc3f8ce77f0dcb96'];
+ selected.forEach((part,i)=>assert.equal(componentHash(parts[part]),hashes[i]));
+ const local='04ffd84abd30ad402043b97d700753f3b4d0128803105d9bd7def74226da9580';
+ const witnesses=[[4800,1137,1138,local],[4841,1139,1187,local],[5134,1188,1201,'d3d979c66256bb2835f953dfa86a1ca8d0d2c25317175f9c4851b1992e429601'],[5244,1202,1215,local],[5423,1216,1219,'ce67af8beac57ace00a0a98778e71e2b23c6f76360a12bf56c6477da73435c56'],[5462,1220,1235,'2a67c182858e92d97bc82ad84d2924f0bb99bc91db4cdb84146f22a62178e0c2']];
+ let next=1137;
+ for(const [index,from,to,hash] of witnesses){
+  assert.equal(from,next);next=to+1; const w=features[index],wp=w.properties;
+  assert.ok(wp.Name==='Novgorod Republic'&&wp.Wikidata==='Q151536'&&wp.Type==='POLITY'&&!wp.Components&&!wp.MemberOf&&wp.FromYear<=from&&wp.ToYear>=to); assert.equal(sha256(JSON.stringify(w.geometry)),hash);
+  for(const part of selected)assert.equal(partitionHistoricalGeometry([parts[part]],[rawParts(w)]).length,0,'local witness not fully covered');
+  for(let y=from;y<=to;y++){
+   assert.equal(reviewedGeometryParts({sourceIndex:index,from:y},existingExclusions),null,'covering source already cut');
+   const old=reviewedGeometryParts({sourceIndex:4369,from:y},existingExclusions)??parts.map((_,part)=>({index:4369,part}));
+   assert.ok(selected.every(part=>old.some(r=>r.index===4369&&r.part===part)),'already excluded cell');
+  }
+ }
+ assert.equal(next,1236);
+ return [4369,7,1137,selected,'Three detached generalized cells in the residual Rus polity are wholly covered by the separate same-year Novgorod source. Exclude only the redundant fill after the 1136 conventional milestone, not any other part or source boundary.','В каждом году после условного рубежа 1136 г. три отсоединённые ячейки общей заливки Руси полностью покрываются современной им отдельной исходной записью Новгорода. Исключается только дублирующая заливка Руси; новгородский контур остаётся кандидатом, не подтверждённой административной границей.','https://eprints.bournemouth.ac.uk/23438/1/01%20Novgorod%20IV.pdf',1235];
+}
+
 export function deriveMedievalAndUnionReviews(features,existingExclusions){
  const exclusions=[],transfers=[],pending=[],groupRebuilds=[];
  const d=(reason,reasonRu,sources)=>({reason,reasonRu,sources});
@@ -2601,6 +2692,7 @@ export function deriveMedievalAndUnionReviews(features,existingExclusions){
   assert.ok(parts.length&&new Set(parts.map(p=>`${p.index}/${p.part}`)).size===parts.length);
   groupRebuilds.push({target,from,to,parts,decision});
  };
+ exclusions.push(deriveNovgorodCoveredCellExclusion(features,existingExclusions));
  const song=d('The dated conquests of Northern Song replace the obsolete independent polity with the same-year source components. Boundaries are generalized; no day-level claim.','Датированные завоевания Северной Сун заменяют устаревшую самостоятельную политию исходными компонентами того же года. Границы генерализованы; без утверждения о контроле на конкретный день.',[SONG_REUNIFICATION,SONG_CHRONOLOGY]);
  assert.equal(componentHash(rawParts(features[3861])[0]),componentHash(rawParts(features[3909])[0]));
  for(const [source,target,from] of songAnnexations){const to=features[source].properties.ToYear,decision=source===3932?{...song,allowSourceOverlap:true,group:'Сун — объединение'}:song;move(source,target,from,to,all(source),decision);}
@@ -3346,6 +3438,8 @@ export function normalizeHistoricalSource(source) {
    batch.exclusions.push(...russian.exclusions);batch.transfers.push(...russian.transfers);
    const sakhalin=deriveSakhalinExchange1876(source.features,[...derivedExclusions,...batch.exclusions]);
    batch.exclusions.push(...sakhalin.exclusions);batch.transfers.push(...sakhalin.transfers);
+   const nogai=deriveNogaiSplit(source.features,{sha256,componentHash,intersection:polygonClipping.intersection,existingExclusions:[...derivedExclusions,...batch.exclusions]});
+   batch.exclusions.push(...nogai.exclusions);batch.restorations.push(...nogai.restorations);
    console.log('RUSSIA_SAKHALIN_EXCHANGE_1876 '+JSON.stringify(sakhalin.checks));
    // The identical pinned Tver cell is already painted over by the Moscow
    // source during 1482–1484. Before annexation the Tver cell takes precedence;
@@ -3478,7 +3572,7 @@ export function normalizeHistoricalSource(source) {
     if (sourceName === 'Mali Federation' && from >= 1961 && sourceWikidata === 'Q216632') {
       add({...base, entityId:identity('reviewed-polity','republic-of-mali'), name:'Republic of Mali', nameRu:'Республика Мали', nameStatus:'reviewed', review:{reason:'Federation dissolved in 1960; later records refer to the Republic of Mali. Geometry remains unverified.',sources:MALI_SOURCES}});
     } else if (sourceName === 'Zimbabwe Rhodesia' && sourceWikidata === 'Q890120' && from === 1979 && to === 1982) {
-      add({...base,to:1979});
+      add(rhodesia1979Editorial(base));
       add({...base,from:1980,entityId:identity('source-polity','Republic of Zimbabwe','Q954'),name:'Republic of Zimbabwe',nameRu:'Республика Зимбабве',nameStatus:'reviewed',review:{reason:'Independence as the Republic of Zimbabwe on 18 April 1980; annual label reflects the new state, not a day-level boundary reconstruction. Geometry remains unverified.',sources:[ZIMBABWE_SOURCE]}});
     } else if(territorialResolutions.datedPostIndependenceNames.some(d=>d.source===sourceIndex)){
       const d=territorialResolutions.datedPostIndependenceNames.find(d=>d.source===sourceIndex);

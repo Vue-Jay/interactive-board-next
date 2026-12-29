@@ -1,0 +1,319 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "9b684fd",
+  "mode": "pinned-regime-chronology-and-existing-republic-identity-only",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "counts": {
+    "sourceRows": 7,
+    "annualChronologyCorrections": 110,
+    "annualExistingRepublicIdentityCorrections": 84,
+    "unchangedAdjacentControlYears": 5,
+    "closedTerritorialCandidates": 0,
+    "closedDiscoveryFindings": 0
+  },
+  "sourceRecords": [
+    {
+      "sourceIndex": 10632,
+      "sourceName": "Empire of Haiti",
+      "sourceWikidata": "Q2006756",
+      "sourceFrom": 1805,
+      "sourceTo": 1808,
+      "geometryId": "6f44bda5222ee00d6e5bb62e26adb89cc5094c96047da0ea78bfd7917b50484a",
+      "id": "139199acae46bf71848ef1bc3a6d63771a6b2642b983a0947331f2d63b9cc7f3",
+      "entityId": "239a09d3e3b65d70965b556d90c79dcc47154d9074dedb7630058d202c6391fc",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    },
+    {
+      "sourceIndex": 10765,
+      "sourceName": "Empire of Haiti",
+      "sourceWikidata": "Q2006756",
+      "sourceFrom": 1809,
+      "sourceTo": 1821,
+      "geometryId": "208bbcde1d54ca7aecc6e4552df7622b77ced33a9492fe68985a2f4dd2e777dd",
+      "id": "b520598a56b0073ea28ba770baba98a4f1d619c621e4aa3f72dab0708a004382",
+      "entityId": "239a09d3e3b65d70965b556d90c79dcc47154d9074dedb7630058d202c6391fc",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    },
+    {
+      "sourceIndex": 11084,
+      "sourceName": "Empire of Haiti",
+      "sourceWikidata": "Q2006756",
+      "sourceFrom": 1822,
+      "sourceTo": 1845,
+      "geometryId": "b2900d41fe59573d11a34996372e167588123e784352e8d71194b872a94ffd7f",
+      "id": "fbbf3269a9ac38079e6e3646207684f274cf9c7859772b6617eee7dbfe085c7b",
+      "entityId": "239a09d3e3b65d70965b556d90c79dcc47154d9074dedb7630058d202c6391fc",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    },
+    {
+      "sourceIndex": 11423,
+      "sourceName": "Empire of Haiti",
+      "sourceWikidata": "Q2006756",
+      "sourceFrom": 1846,
+      "sourceTo": 1860,
+      "geometryId": "6f44bda5222ee00d6e5bb62e26adb89cc5094c96047da0ea78bfd7917b50484a",
+      "id": "a14c4622199a20d810ce1172ebea9e7ff71b2884df58047f54c5611dbb678471",
+      "entityId": "239a09d3e3b65d70965b556d90c79dcc47154d9074dedb7630058d202c6391fc",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    },
+    {
+      "sourceIndex": 11684,
+      "sourceName": "Empire of Haiti",
+      "sourceWikidata": "Q2006756",
+      "sourceFrom": 1861,
+      "sourceTo": 1864,
+      "geometryId": "208bbcde1d54ca7aecc6e4552df7622b77ced33a9492fe68985a2f4dd2e777dd",
+      "id": "17e74935d09474c1a1b1a222380465645b3228c0a9d5be7ef63357382c24c1f0",
+      "entityId": "239a09d3e3b65d70965b556d90c79dcc47154d9074dedb7630058d202c6391fc",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    },
+    {
+      "sourceIndex": 11771,
+      "sourceName": "Empire of Haiti",
+      "sourceWikidata": "Q2006756",
+      "sourceFrom": 1865,
+      "sourceTo": 1914,
+      "geometryId": "6f44bda5222ee00d6e5bb62e26adb89cc5094c96047da0ea78bfd7917b50484a",
+      "id": "a8569dedac60dc87458af72f61f3c44fcb919befede080086724f7b0f5c10679",
+      "entityId": "239a09d3e3b65d70965b556d90c79dcc47154d9074dedb7630058d202c6391fc",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    },
+    {
+      "sourceIndex": 12367,
+      "sourceName": "Empire of Haiti",
+      "sourceWikidata": "Q2006756",
+      "sourceFrom": 1915,
+      "sourceTo": 1915,
+      "geometryId": "6f44bda5222ee00d6e5bb62e26adb89cc5094c96047da0ea78bfd7917b50484a",
+      "id": "96d1fddc280457f8f71df2cdeba1da85d18324c9e864ba301e0c041e85f2f693",
+      "entityId": "239a09d3e3b65d70965b556d90c79dcc47154d9074dedb7630058d202c6391fc",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    }
+  ],
+  "baselineBlocks": [
+    {
+      "from": 1801,
+      "to": 1813,
+      "file": "packs/b8c40ad9917c7904284dfe43135a22693e9b3811428a161c941570590b9b85ec.json",
+      "sha256": "b8c40ad9917c7904284dfe43135a22693e9b3811428a161c941570590b9b85ec"
+    },
+    {
+      "from": 1814,
+      "to": 1825,
+      "file": "packs/20b41826bd82c69e60112fe48562a3cc954979a2865b822f2d1aa204db39cd79.json",
+      "sha256": "20b41826bd82c69e60112fe48562a3cc954979a2865b822f2d1aa204db39cd79"
+    },
+    {
+      "from": 1826,
+      "to": 1850,
+      "file": "packs/8df7c3d7f0fa2923f34b63005a0a2f10ef3d6b6fcc2ff5a9d83b36b6548c0d33.json",
+      "sha256": "8df7c3d7f0fa2923f34b63005a0a2f10ef3d6b6fcc2ff5a9d83b36b6548c0d33"
+    },
+    {
+      "from": 1851,
+      "to": 1863,
+      "file": "packs/882c3f479008b2195050355c78800bf8e87c7c86d472e4a67b27d164813f6377.json",
+      "sha256": "882c3f479008b2195050355c78800bf8e87c7c86d472e4a67b27d164813f6377"
+    },
+    {
+      "from": 1864,
+      "to": 1875,
+      "file": "packs/4ab5e592de2dfc2d256e20c4e9b71f9752198f029ecd127f3e099b95d85b12f3.json",
+      "sha256": "4ab5e592de2dfc2d256e20c4e9b71f9752198f029ecd127f3e099b95d85b12f3"
+    },
+    {
+      "from": 1876,
+      "to": 1900,
+      "file": "packs/6ac281f71de6c1366127eb849088d28836f3a446a9b5471bbf9b43cbba4cac74.json",
+      "sha256": "6ac281f71de6c1366127eb849088d28836f3a446a9b5471bbf9b43cbba4cac74"
+    },
+    {
+      "from": 1901,
+      "to": 1910,
+      "file": "packs/4905766f656abdad88891312d6b0c7c35843ae0d001a26170b4b548b13ab8200.json",
+      "sha256": "4905766f656abdad88891312d6b0c7c35843ae0d001a26170b4b548b13ab8200"
+    },
+    {
+      "from": 1911,
+      "to": 1915,
+      "file": "packs/e20c354c35c4aa93a168d581b190fbabffd2f2732c267efcaa03e6f763d8aac0.json",
+      "sha256": "e20c354c35c4aa93a168d581b190fbabffd2f2732c267efcaa03e6f763d8aac0"
+    },
+    {
+      "from": 1916,
+      "to": 1920,
+      "file": "packs/c634dccdca3816cb443cbd57536eae5548bcac3a475820e50d886192bd1118e9.json",
+      "sha256": "c634dccdca3816cb443cbd57536eae5548bcac3a475820e50d886192bd1118e9"
+    }
+  ],
+  "republicWitness": {
+    "sourceIndex": 12780,
+    "sourceName": "Republic of Haiti",
+    "sourceWikidata": "Q790",
+    "from": 1936,
+    "entityId": "16b13db867438cb20100494fed7f57ab1ea8189d421ad31cc979fd534a0df5e1",
+    "geometryId": "6f44bda5222ee00d6e5bb62e26adb89cc5094c96047da0ea78bfd7917b50484a",
+    "identity": [
+      "source-polity",
+      "Republic of Haiti",
+      "Q790"
+    ]
+  },
+  "sourceLinks": "Both target and contemporary references have been tested by annual state. No target component or memberOf links, no other active record references source label Empire of Haiti in corrected years, no duplicate of the Republic identity. The old source entity remains on ambiguous aggregate and imperial periods; no crosswalk unsupported by an existing witness.",
+  "intervals": [
+    {
+      "from": 1806,
+      "to": 1806,
+      "republicIdentity": false,
+      "nameRu": "Гаити (прекращение первой империи в октябре; переходный год)"
+    },
+    {
+      "from": 1807,
+      "to": 1810,
+      "republicIdentity": false,
+      "nameRu": "Гаити (северное государство и южная республика; неразделённый исходный контур)"
+    },
+    {
+      "from": 1811,
+      "to": 1819,
+      "republicIdentity": false,
+      "nameRu": "Гаити (северное королевство и южная республика; неразделённый исходный контур)"
+    },
+    {
+      "from": 1820,
+      "to": 1820,
+      "republicIdentity": true,
+      "nameRu": "Республика Гаити (воссоединение в 1820 г.)"
+    },
+    {
+      "from": 1821,
+      "to": 1821,
+      "republicIdentity": true,
+      "nameRu": "Республика Гаити"
+    },
+    {
+      "from": 1822,
+      "to": 1843,
+      "republicIdentity": true,
+      "nameRu": "Республика Гаити (включая управление восточной частью Эспаньолы)"
+    },
+    {
+      "from": 1844,
+      "to": 1845,
+      "republicIdentity": false,
+      "nameRu": "Эспаньола (Гаити и Доминиканская Республика; граница источника не уточнена)"
+    },
+    {
+      "from": 1846,
+      "to": 1848,
+      "republicIdentity": true,
+      "nameRu": "Республика Гаити"
+    },
+    {
+      "from": 1849,
+      "to": 1849,
+      "republicIdentity": false,
+      "nameRu": "Гаити (провозглашение второй империи в 1849 г.)"
+    },
+    {
+      "from": 1850,
+      "to": 1858,
+      "republicIdentity": false,
+      "nameRu": "Вторая империя Гаити (Фостен I)"
+    },
+    {
+      "from": 1859,
+      "to": 1859,
+      "republicIdentity": true,
+      "nameRu": "Республика Гаити (восстановлена в 1859 г.)"
+    },
+    {
+      "from": 1860,
+      "to": 1914,
+      "republicIdentity": true,
+      "nameRu": "Республика Гаити"
+    },
+    {
+      "from": 1915,
+      "to": 1915,
+      "republicIdentity": true,
+      "nameRu": "Республика Гаити (начало оккупации США в июле 1915 г.)"
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://heritage.bnf.fr/france-ameriques/jean-jacques-dessalines-et-lindependance-dhaiti",
+      "type": "French National Library archive essay",
+      "evidence": "Independence 1 January 1804; imperial constitution 20 May 1805; Dessalines fell in 1806. The companion BnF resource https://heritage.bnf.fr/france-ameriques/haiti specifies 17 October 1806."
+    },
+    {
+      "url": "https://www.loc.gov/item/76373969/",
+      "type": "Library of Congress catalogue and digitized 1818 edition of constitutional acts",
+      "evidence": "Republic constitution of 27 December 1806, revised 2 June 1816; the republican authority did not erase the northern government."
+    },
+    {
+      "url": "https://www.loc.gov/item/2009666415",
+      "type": "1811 contemporary constitutional law, Library of Congress",
+      "evidence": "Documents establishment of the northern Kingdom of Hayti, whose sovereign Henri Christophe held the royal title until 1820."
+    },
+    {
+      "url": "https://www.loc.gov/resource/gdcmassbookdig.dominicanrepubli00metz/?q=iran&sp=291&st=text",
+      "type": "Library of Congress Federal Research Division country studies chronology",
+      "evidence": "Christophe president 1807–1811 and king 1811–1820; reunification of Haiti in 1820; extension of Boyer’s administration to Santo Domingo in 1822."
+    },
+    {
+      "url": "https://tile.loc.gov/storage-services/master/frd/frdcstdy/do/dominicanrepubli00metz/dominicanrepubli00metz.pdf#page=41",
+      "type": "Library of Congress Dominican chronology",
+      "evidence": "Spanish Haiti independence proclaimed in 1821; eastern Hispaniola under Boyer 1822 onward, Dominican independence February 1844."
+    },
+    {
+      "url": "https://tile.loc.gov/storage-services/master/frd/copr/Haiti.pdf#page=4",
+      "type": "Library of Congress Federal Research Division Haiti country profile",
+      "evidence": "Dominican independence in 1844; the Haitian republic was interrupted by Faustin I’s empire 1849–1859; republic restoration, diplomatic recognition and 1915 intervention."
+    },
+    {
+      "url": "https://history.state.gov/historicaldocuments/frus1906p1/d501",
+      "type": "Primary 1906 diplomacy summarising contemporary Haitian–Dominican border claims and events",
+      "evidence": "Dominican independence 27 February 1844, Haitian authorities left most former Spanish territory; exact sovereignty and occupation boundaries disputed. Do not infer the border by using a later map."
+    },
+    {
+      "url": "https://tile.loc.gov/storage-services/service/ll/llscd/201034029671/201034029671.pdf#page=8",
+      "type": "Primary Haitian law of 19 July 1847, preserved at the Library of Congress",
+      "evidence": "Law promulgated by President in the name of the Republic, not an empire."
+    },
+    {
+      "url": "https://www.haiti-reference.info/pages/plan/histoire-et-societe/documents-historiques/constitutions/1849-text/",
+      "type": "Transcript of imperial constitution of 1849",
+      "evidence": "The constitutional text establishes Faustin Soulouque’s empire; use with independent LOC profile for 1849–1859 dates."
+    },
+    {
+      "url": "https://tile.loc.gov/storage-services/service/gdc/gdclccn/02/01/28/99/02012899/02012899.pdf#page=94",
+      "type": "Contemporary translation of amended 1859 constitution held by Library of Congress",
+      "evidence": "July 1859 constitutional proceedings document restoration of republic."
+    },
+    {
+      "url": "https://history.state.gov/countries/haiti",
+      "type": "Office of Historian, official diplomatic country guide",
+      "evidence": "US recognition 1862; occupation beginning 1915 ended in 1934."
+    },
+    {
+      "url": "https://history.state.gov/milestones/1914-1920/haiti",
+      "type": "Office of Historian, documentary historical summary",
+      "evidence": "US intervention and subsequent occupation began in July 1915; the republic retained its juridical statehood under constrained governance, rather than a US annexation."
+    }
+  ],
+  "limits": "No change to the original three geometry dictionaries, role, source data, coverage gaps, territorial findings, overlapped areas, or other records. For 1807–1819 the common western outline cannot prove the internal north/south frontier. For 1844–1845 the whole-island source polygon wrongly spans the independent Dominican eastern part: the label explicitly identifies the undivided/unresolved source, neither republic is assigned that entire territory. The source id survives these ambiguous phases as provenance only. No replacement boundary or new polity is created for the 1844–1845 gap; the distinct Dominican outline 11424 starts 1846 and remains unchanged. The non-target 1805 first empire and 1936 source republican identity are unchanged. No claim about 1792–1804 labels, 1916–1935 occupation geometry, exact borders or completed territorial corrections."
+}

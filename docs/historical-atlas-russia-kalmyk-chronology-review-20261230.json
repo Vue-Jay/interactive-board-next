@@ -1,0 +1,269 @@
+{
+  "schemaVersion": 1,
+  "baseline": "fd481bb fourth generated atlas; pending fifth (Don) does not modify any own Kalmyk pins",
+  "baselineManifestSha256": "84b6b61d6380fc7babb9aa8d3e3eb59a94f2ba9c9ec1d345fb3ca8c644f0a0a0",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "patchSha256": "ace00ec66ca7bf00adaa9a6317fb59605cdff72f3d1238dca6a0b5d0afa574f5",
+  "status": "locally verified authority labels, no territorial revision or closure",
+  "counts": {
+    "annualReviewedCards": 117,
+    "sourceRows": 3,
+    "unchangedEarlierContentYears": 23,
+    "directlyUnchangedEarlierSourceRows": 1,
+    "geometryChanges": 0,
+    "territorialFindingClosed": 0,
+    "historicalFindingClosed": 0,
+    "manifestRevisionDelta": 4,
+    "manifestReviewedNameDelta": 6,
+    "manifestRejectedRevisionDelta": 0,
+    "manifestUniqueGeometryDelta": 0
+  },
+  "targetRecords": [
+    {
+      "sourceIndex": 8792,
+      "sourceName": "Kalmyk Khanate",
+      "sourceWikidata": "Q4210248",
+      "sourceWikipedia": "Kalmyk Khanate",
+      "sourceFrom": 1636,
+      "sourceTo": 1737,
+      "geometryId": "918c0a92fb1cfc3e67a3a5a10873d13837daba39380e5e59677e0cd65fae818d",
+      "name": "Kalmyk Khanate",
+      "role": "polity",
+      "geometryStatus": "candidate",
+      "nameStatus": "candidate",
+      "entityId": "7b0bfd9b2933309dba59e7066833e4623e52af2178756fe82024e714e27d5b75",
+      "id": "0635d9eef62c7477949d0ce6293ccecc14fee301b2d5802d8b716240642c8ca5",
+      "bounds": [
+        41.27544021606445,
+        43.342071533203125,
+        47.41102600097656,
+        48.323814392089844
+      ],
+      "areaSquareDegrees": 18.93923956224171,
+      "geometryIsValid": true
+    },
+    {
+      "sourceIndex": 9725,
+      "sourceName": "Kalmyk Khanate",
+      "sourceWikidata": "Q4210248",
+      "sourceWikipedia": "Kalmyk Khanate",
+      "sourceFrom": 1738,
+      "sourceTo": 1768,
+      "geometryId": "27441a59d1112edc1bf95bb85758d4022dcca4be5f2acbaf98ea5db15d387ded",
+      "name": "Kalmyk Khanate",
+      "role": "polity",
+      "geometryStatus": "candidate",
+      "nameStatus": "candidate",
+      "entityId": "7b0bfd9b2933309dba59e7066833e4623e52af2178756fe82024e714e27d5b75",
+      "id": "8e730c8c08fdcf94d3166c0d7f2a3351b4d5b86fc68cc1e8ce5853d91da9a5ad",
+      "bounds": [
+        41.25039291381836,
+        43.342071533203125,
+        47.41102600097656,
+        48.323814392089844
+      ],
+      "areaSquareDegrees": 20.37062212577439,
+      "geometryIsValid": true
+    },
+    {
+      "sourceIndex": 10053,
+      "sourceName": "Kalmyk Khanate",
+      "sourceWikidata": "Q4210248",
+      "sourceWikipedia": "Kalmyk Khanate",
+      "sourceFrom": 1769,
+      "sourceTo": 1771,
+      "geometryId": "3c330ba029d240c956dc2a442e62dc4f9dac79a9b9bd38a0a92f34cf2c685c5e",
+      "name": "Kalmyk Khanate",
+      "role": "polity",
+      "geometryStatus": "candidate",
+      "nameStatus": "candidate",
+      "entityId": "7b0bfd9b2933309dba59e7066833e4623e52af2178756fe82024e714e27d5b75",
+      "id": "75803634d524f16c1d92c886fafa5bfe018770f57474425367c72dbe352a344a",
+      "bounds": [
+        41.25039291381836,
+        43.342071533203125,
+        47.42575454711914,
+        48.323814392089844
+      ],
+      "areaSquareDegrees": 20.322038834878185,
+      "geometryIsValid": true
+    }
+  ],
+  "untouchedEarlierRecord": {
+    "sourceIndex": 8780,
+    "sourceName": "Kalmyk Khanate",
+    "sourceWikidata": "Q4210248",
+    "sourceWikipedia": "Kalmyk Khanate",
+    "sourceFrom": 1632,
+    "sourceTo": 1635,
+    "geometryId": "2039b6119ae8f29151c30bad14036425be3958138280c1c49b28c9c73a410821",
+    "name": "Kalmyk Khanate",
+    "role": "polity",
+    "geometryStatus": "candidate",
+    "nameStatus": "candidate",
+    "entityId": "7b0bfd9b2933309dba59e7066833e4623e52af2178756fe82024e714e27d5b75",
+    "id": "8781b64821bda142113bbede5c06b2c07675ec5fb5bc8d33c15d94faac09aedd",
+    "bounds": [
+      43.21976089477539,
+      45.496795654296875,
+      47.42575454711914,
+      48.38986587524414
+    ],
+    "areaSquareDegrees": 6.874565413389064,
+    "geometryIsValid": true
+  },
+  "untouchedRussianNeighborRecords": [
+    {
+      "sourceIndex": 10072,
+      "sourceName": "Russian Empire",
+      "sourceWikidata": "Q34266",
+      "sourceWikipedia": "Russian Empire",
+      "sourceFrom": 1769,
+      "sourceTo": 1771,
+      "geometryId": "1418a6e465ed70591bef5a0db7286a3639f1ad31c467ebf412d26ef45db228e4",
+      "name": "Russian Empire",
+      "role": "polity",
+      "geometryStatus": "candidate",
+      "nameStatus": "candidate",
+      "entityId": "c139c6bac35efbcc0b60f2ef8d3e6402593c56023912a9cd593fde2368acba0d",
+      "id": "a8aefc3d054e9d3c1bee1709c71e46a10a4704706ea88ea244b9cef60ccc0fd9",
+      "bounds": [
+        21.847291946411133,
+        43.73301696777344,
+        179.7605743408203,
+        77.75786590576172
+      ],
+      "areaSquareDegrees": 2737.536839776116,
+      "geometryIsValid": true
+    },
+    {
+      "sourceIndex": 10086,
+      "sourceName": "Russian Empire",
+      "sourceWikidata": "Q34266",
+      "sourceWikipedia": "Russian Empire",
+      "sourceFrom": 1772,
+      "sourceTo": 1774,
+      "geometryId": "5d918c887914f52415f22485688236de23089ad0e92f1d23152c97f7be47df71",
+      "name": "Russian Empire",
+      "role": "polity",
+      "geometryStatus": "candidate",
+      "nameStatus": "candidate",
+      "entityId": "c139c6bac35efbcc0b60f2ef8d3e6402593c56023912a9cd593fde2368acba0d",
+      "id": "331fe72aeb96c2a99dca9cfc253906a9d0f29947f6de25eeea067445f7b60232",
+      "bounds": [
+        21.847291946411133,
+        43.342071533203125,
+        179.7605743408203,
+        77.75786590576172
+      ],
+      "areaSquareDegrees": 2778.5856328212285,
+      "geometryIsValid": true
+    }
+  ],
+  "stages": [
+    {
+      "from": 1655,
+      "to": 1723,
+      "years": 69,
+      "meaning": "Documented written oath agreements with Russia and continuity of own ulus institutions. Does not claim an exact initial foundation or date of territorial incorporation. Earlier 1632–54 left untouched, because prior agreements and exact formation debated."
+    },
+    {
+      "from": 1724,
+      "to": 1724,
+      "years": 1,
+      "meaning": "Ayuka died on 19 February 1724, succession conflicts and intervention of Astrakhan governor. Not dissolution."
+    },
+    {
+      "from": 1725,
+      "to": 1770,
+      "years": 46,
+      "meaning": "Imperial approval of regent Tseren-Donduk on 22 February 1725; subsequent state approval of rulers and increased oversight. Does not mean sovereign annexation then; ulus institutions continued."
+    },
+    {
+      "from": 1771,
+      "to": 1771,
+      "years": 1,
+      "meaning": "January exodus; 19 October rescript and 12 December order abolish khan/regent titles, remaining uluses subordinate to Astrakhan governor. Do not equate imported 1769–71 footprint with precise year-end boundary. Retain role polity and candidate geometry so no arbitrary blank or transfer is introduced; clear title says old extent unresolved and khanate abolished."
+    }
+  ],
+  "historicalEvidence": [
+    {
+      "url": "https://www.vostlit.info/Texts/Dokumenty/Mongol/Lunnij_svet/text5.phtml?id=12301",
+      "kind": "Published historical Kalmyk chronicle and source commentary, primary quotation of 1655 shert from PSZ I vol1 No145, actual text/footnote 11 inspected",
+      "fact": "4 February 1655 oath of representatives of principal taishas to tsar Aleksei; specific obligations of loyalty, assistance and conduct. Not an exact map or beginning of all relations."
+    },
+    {
+      "url": "https://gis.spbiiran.ru/cyrillic/cyrillic-alphabet-1217/acts/3324",
+      "kind": "Archival facsimiles and full primary transcription by Saint Petersburg Institute of History RAS (f.178 op.1 d.3559 st.1–7ob), direct page inspected",
+      "fact": "1660 renewal by Daichin and his associates of previous oath, obligations to assist tsar and no hostile activity. Specific internal ulus leaders persisted."
+    },
+    {
+      "url": "https://guides.rusarchives.ru/funds/kalmyckie-dela",
+      "kind": "Russian archives original records guide, indexed excerpt",
+      "fact": "1655, 1661, 1673 and other oaths; agreements about allegiance and service. Original full archive not photographed within this audit."
+    },
+    {
+      "url": "https://pravmission.pravorg.ru/files/2013/02/%D0%91%D0%B0%D0%BA%D1%83%D0%BD%D0%B8%D0%BD.pdf#page=25",
+      "kind": "Contemporary eyewitness/official Vasilii Bakunin, Description of Kalmyk peoples, 1761, pp.48–49; primary text inspected",
+      "fact": "1724 internal disputes; charters issued through Col. Foreign Affairs 22 February 1725 recognising Tseren-Donduk as regent and assigning salary."
+    },
+    {
+      "url": "https://www.vostlit.info/Texts/Dokumenty/Mongol/Mesjaceslov/o_kalmykach_1788.htm",
+      "kind": "Contemporary historical publication 1788, primary narrative, actual text inspected",
+      "fact": "19 February 1724 death of Ayuka; provisional regency in same year; 1735 appointment of chief Donduk-Ombo, 1737 title of khan."
+    },
+    {
+      "url": "https://bg.cherkasgu.press/pdf.html?n=1512486849.pdf#page=7",
+      "kind": "Peer-reviewed historical study with archival reference AVPRI op.2 d.37, actual article inspected",
+      "fact": "Imperial oversight of khan/regent appointments, 19 October 1771 rescript and direct Astrakhan gubernial administration after exodus."
+    },
+    {
+      "url": "https://www.vostlit.info/Texts/Dokumenty/M.Asien/XVIII/1760-1780/Nurali_chan/text1.htm",
+      "kind": "Academic publication of contemporary letters of Nuraly Khan and Russian officials from AVPRI f.119 op.119/2 1771–72 d.34, actual text checked",
+      "fact": "January–July 1771 departure/negotiations, evidence of major migration, not proof of precise area."
+    },
+    {
+      "url": "https://www.academia.edu/32726993/%D0%9A%D0%BE%D1%87%D0%B5%D0%B2%D1%8B%D0%B5_%D0%BD%D0%B0%D1%80%D0%BE%D0%B4%D1%8B_%D0%A6%D0%B5%D0%BD%D1%82%D1%80%D0%B0%D0%BB%D1%8C%D0%BD%D0%BE%D0%B9_%D0%95%D0%B2%D1%80%D0%B0%D0%B7%D0%B8%D0%B8_%D0%A5VIII_XIX_%D0%B2%D0%B2_%D1%81%D1%80%D0%B0%D0%B2%D0%BD%D0%B8%D1%82%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE_%D0%B8%D1%81%D1%82%D0%BE%D1%80%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9_%D0%B0%D0%BD%D0%B0%D0%BB%D0%B8%D0%B7_%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B8_%D0%A0%D0%BE%D1%81%D1%81%D0%B8%D0%B9%D1%81%D0%BA%D0%BE%D0%B9_%D0%B8%D0%BC%D0%BF%D0%B5%D1%80%D0%B8%D0%B8_%D1%81%D0%B1%D0%BE%D1%80%D0%BD%D0%B8%D0%BA_%D0%BD%D0%B0%D1%83%D1%87%D0%BD%D1%8B%D1%85_%D1%81%D1%82%D0%B0%D1%82%D0%B5%D0%B9_%D0%BE%D1%82%D0%B2_%D1%80%D0%B5%D0%B4_%D0%93_%D0%A1_%D0%A1%D1%83%D0%BB%D1%82%D0%B0%D0%BD%D0%B3%D0%B0%D0%BB%D0%B8%D0%B5%D0%B2%D0%B0_%D0%90%D0%BB%D0%BC%D0%B0%D1%82%D1%8B_%D2%9A%D0%B0%D0%B7%D0%B0%D2%9B_%D1%83%D0%BD%D0%B8%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%82%D0%B5%D1%82%D1%96_2015_293_%D1%81",
+      "kind": "Published academic collection, al-Farabi Kazakh National University, 2015 pp.191–193; archival primary quotations and exact references, actual text checked",
+      "fact": "Rescript 19 October 1771, AVPRI f.119 op.119/2 d.34 ll.561–570ob; order 12 December 1771 ll.634–635,638ob (orders on governance of remaining Kalmyks, removal of central ruler, authority of governor and customary local justice). This is secondary publication citing original documents, not full manuscript scans."
+    },
+    {
+      "url": "https://journals.rudn.ru/law/article/download/21542/17133#page=13",
+      "kind": "E.A. Komandzhaev, RUDN Journal of Law 2019, 23(2), pp.228–229, actual publication inspected",
+      "fact": "Abolition of khan/regent offices and subordination to Astrakhan governor in 1771, ulus arrangements; a new restricted regency existed 1800–1803, not separate sovereignty. The present patch makes no claim that all Kalmyk governance permanently ceased in 1771."
+    }
+  ],
+  "geographicGate": {
+    "kalmykSourceIndex": 10053,
+    "sourceYear": 1771,
+    "validKalmykGEOS": true,
+    "kalmykAreaSquareDegrees": 20.322038834878185,
+    "sameYearRussianSourceIndex": 10072,
+    "sameYearCoverageFraction": 0.0,
+    "nextYearRussianSourceIndex": 10086,
+    "nextYearCoverageFraction": 0.999285783798358,
+    "nextYearUncoveredSquareDegrees": 0.014514329386276443,
+    "sourceCoordinatesChanged": false,
+    "decision": "Reject any precise territory transfer based on 99.9286% next-year coverage, because nonzero residual and historical reform not exact border. No political or thematic area changes; both original candidate geometries and all chronology remain. Dated title distinguishes why 1771 old footprint is not an independent surviving state. Exact geographic transition remains open."
+  },
+  "validation": {
+    "local": [
+      "ACTUAL editorialSegments + production validateHistoricalPack and both map adapters, 143 surrounding years 1631–1773, 117 expected cards/3 source pins and unchanged other records: PASS",
+      "23 earlier years retain content (1636–1654 split revision ID only due later chronology; 1632–35 byte-exact): PASS",
+      "Mispinned role/index/name/QID/period/hash cannot change labels: PASS",
+      "Both Russian neighbor rows, all other source geometry and optional/political geometry untouched: PASS",
+      "GEOS exact 1771/1772 overlap screening; nonzero 1772 residual prohibits exact transfer: PASS",
+      "Patch dry apply in fd481bb root + pending fifth source: PASS"
+    ],
+    "fullGenerated": "pending parent next package",
+    "browser": "not run",
+    "command": "node scripts/test-lektrus-russia-kalmyk-chronology.mjs PREVIOUS_GENERATED NEXT_GENERATED",
+    "strictComparison": "No broad allowlist. If combined with Don in same package, exact target 8903 [1642,1647] needs companion verification in both tests."
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "9b684fd527bfd840677a181a6b2afe22a2a5c588",
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "sourceIndex": 4369,
+  "sourceName": "Kievan Rus'",
+  "sourceWikidata": "Q1108445",
+  "rawGeometrySha256": "e3747d1fe46cb4b38e187d0e11260c24991ff5e8b53d6007d8082bf1b027999d",
+  "rawRole": "POLITY",
+  "rawPeriod": [
+    1040,
+    1235
+  ],
+  "from": 1137,
+  "to": 1235,
+  "partCount": 7,
+  "excludedParts": [
+    4,
+    5,
+    6
+  ],
+  "componentHashes": [
+    "18987e99dd224ce6f8c8a80b52fd88bcc5b3b446f5e826100794aa6c5a800206",
+    "63c3f8f31ec21bc751fc3224e2f7061180234ffabf815ac5fd385f492877c1bb",
+    "22dec9d647224b30d437523fd8fe7d469cd1e5385b1fe4aacc3f8ce77f0dcb96"
+  ],
+  "witnesses": [
+    [
+      4800,
+      1137,
+      1138,
+      "04ffd84abd30ad402043b97d700753f3b4d0128803105d9bd7def74226da9580"
+    ],
+    [
+      4841,
+      1139,
+      1187,
+      "04ffd84abd30ad402043b97d700753f3b4d0128803105d9bd7def74226da9580"
+    ],
+    [
+      5134,
+      1188,
+      1201,
+      "d3d979c66256bb2835f953dfa86a1ca8d0d2c25317175f9c4851b1992e429601"
+    ],
+    [
+      5244,
+      1202,
+      1215,
+      "04ffd84abd30ad402043b97d700753f3b4d0128803105d9bd7def74226da9580"
+    ],
+    [
+      5423,
+      1216,
+      1219,
+      "ce67af8beac57ace00a0a98778e71e2b23c6f76360a12bf56c6477da73435c56"
+    ],
+    [
+      5462,
+      1220,
+      1235,
+      "2a67c182858e92d97bc82ad84d2924f0bb99bc91db4cdb84146f22a62178e0c2"
+    ]
+  ],
+  "baselineBlocks": [
+    {
+      "from": 1101,
+      "to": 1200,
+      "file": "packs/10ddf708fb2e032c1e14e38a12d0f7916fd8a72c5e2fea3c793b5d466af785cb.json",
+      "sha256": "10ddf708fb2e032c1e14e38a12d0f7916fd8a72c5e2fea3c793b5d466af785cb"
+    },
+    {
+      "from": 1201,
+      "to": 1300,
+      "file": "packs/3c09759daadae3d47f7b7c8830fa144b7fe539a38b69e7ebf3cf934f0aa651e9.json",
+      "sha256": "3c09759daadae3d47f7b7c8830fa144b7fe539a38b69e7ebf3cf934f0aa651e9"
+    }
+  ],
+  "annualYears": 99,
+  "duplicateCellYearIncidences": 297,
+  "removedAreaSquareDegrees": 0.01949615373450797,
+  "newGeometryHashes": [
+    "e8a3a800107a7eb3d806073c86ca4c62c36b7cfb940a46ebde26152a860446e5",
+    "1a837469df4f383386f21b09e7ff2f9eed04bbeb3d222dca2529900603a1e411"
+  ],
+  "sources": [
+    "https://eprints.bournemouth.ac.uk/23438/1/01%20Novgorod%20IV.pdf",
+    "https://archaeolog.ru/media/2015/Goroda_i_vesi_redu.pdf#page=37"
+  ],
+  "validation": "GEOS independently covers all 3 components in every source year, same-year total union before/after exact; source has empty memberOf/components, not a relationship. Existing other source exclusions retained. No newly established border.",
+  "territorialClosures": 0,
+  "discoveryClosures": 0
+}

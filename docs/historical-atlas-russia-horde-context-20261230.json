@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "9b684fd527bfd840677a181a6b2afe22a2a5c588",
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "findings": [
+    "041d1111bb1b4c22f631",
+    "340f27115633eb9add45",
+    "4393e898a2cf9d2181fc",
+    "51492f31560b4f31fea8",
+    "8e2c8df41ccff2f4615e",
+    "ab6026411ed0c29ef47d",
+    "cd3113abfd017b60609c",
+    "e3bca9d97c2491f9447a",
+    "f5c683bbaf549d6f14da",
+    "f8819abcfe708122f378",
+    "017cccdd6489aa2507b7"
+  ],
+  "from": 1385,
+  "to": 1401,
+  "baselineBlocks": [
+    {
+      "from": 1301,
+      "to": 1400,
+      "file": "packs/1c469e70bca02c11871617c7ac62dadbb6bf3409626f5451b0259ca4c58804af.json",
+      "sha256": "1c469e70bca02c11871617c7ac62dadbb6bf3409626f5451b0259ca4c58804af"
+    },
+    {
+      "from": 1401,
+      "to": 1500,
+      "file": "packs/fb7ef0e5d827e622d4166f88085028d724b1569c9a39b58f7da99586c43aa9d6.json",
+      "sha256": "fb7ef0e5d827e622d4166f88085028d724b1569c9a39b58f7da99586c43aa9d6"
+    }
+  ],
+  "blue": {
+    "sourceIndex": 6608,
+    "geometryId": "7ff8262ced9df297c21156416c0e91f549050775ef724cd56eb8c9614f74a4c6",
+    "revisions": [
+      "abc5a33a8818fae00dc3ab55e43f2f0614a064b2a9edefd7a67aacf9c58218f6",
+      "da264a49f194569591ff6a99d7db7594247de814cb03f04b1b5e006ccee45a79"
+    ],
+    "areaSquareDegrees": 231.06282006011315
+  },
+  "golden": [
+    {
+      "sourceIndex": 6711,
+      "from": 1385,
+      "to": 1394,
+      "geometryId": "7ec5fcebb91d2728099fba3a3828d300dc093bad351c2a3a6e63f97987cc7a84",
+      "blueResidualSquareDegrees": 2.313969560405971
+    },
+    {
+      "sourceIndex": 6741,
+      "from": 1395,
+      "to": 1401,
+      "geometryId": "61ce2c09c1c3b530fe5848ee91faaa4c1defbd3655569f8db214b4ea101b1009",
+      "blueResidualSquareDegrees": 10.64216297273971
+    }
+  ],
+  "contextYears": 17,
+  "geometryDecision": "no demotion/transfer; Blue residual is nonzero and includes Crimea and mainland; both candidates stay political source outlines",
+  "territorialClosures": 0,
+  "discoveryClosures": 0
+}

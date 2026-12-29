@@ -1,0 +1,638 @@
+{
+  "schemaVersion": 1,
+  "baseline": "fifth generated atlas; sixth package proposed",
+  "baselineManifestSha256": "a0356e498a5c4488880c7e957d930ece48495bf1bab174602a3345ac9dee3d9d",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "patchSha256": "f5d089b14f4835a45be64ead98f9040fc94b87287317761ef4b7949e910cd21f",
+  "combinedQaPatchSha256": "84c9c894a96f3dc5fd15371177a748c5dd0d73d6261a087787381d27a8fa54ea",
+  "status": "locally verified exact partition of existing source components and reviewed historical identity labels; no independent territorial closure",
+  "counts": {
+    "annualAffectedYears": 72,
+    "splitAnnualYears": 24,
+    "splitCandidateCards": 48,
+    "aggregateAnnualYears": 48,
+    "collapseAnnotationYears": 2,
+    "sourceRowsChanged": 3,
+    "restoredCandidateSourceRows": 2,
+    "newTerritoryArea": 0,
+    "coordinatesChanged": 0,
+    "manifestRevisionDelta": 4,
+    "manifestReviewedNameDelta": 4,
+    "manifestRejectedRevisionDelta": 0,
+    "newVisibleGeometryIds": 3,
+    "historicalFindingClosed": 0,
+    "territorialFindingClosed": 0
+  },
+  "predecessorWitness": {
+    "sourceIndex": 8191,
+    "sourceName": "Nogai Horde",
+    "sourceWikidata": "Q631210",
+    "sourceFrom": 1556,
+    "sourceTo": 1563,
+    "sourceGeometryId": "22eb159a65f5ae72dfc0737848948e52bfcfd4934815551230b181d6bf1f60cb",
+    "baselineRevision": "ebeff488e0742a2eba7ce2b3a1ff3f14cfcaf8239e8aef5b3bd61c951b4feeb9",
+    "baselineEntityId": "18eba361bd48d5707e72ce5097133e2b8033ed12d05cf9bf0afa8c2d41f476fd",
+    "baselineNameRu": null,
+    "baselineRole": "polity",
+    "baselineGeometryStatus": "candidate",
+    "baselineNameStatus": "candidate",
+    "validGEOS": true,
+    "bounds": [
+      46.08228302001953,
+      46.677207946777344,
+      56.62948989868164,
+      54.681121826171875
+    ],
+    "areaSquareDegrees": 55.55667981237639,
+    "parts": [
+      {
+        "part": 0,
+        "componentHash": "957d9b3a2130161953c758576bd63ee8f7efb735299d2d0eccf5d5c47eaa589a",
+        "wrappedGeometryId": "2b8389ba3f63ba8f358b5bf7ccbc637d77c341552bec15f993237210e0377bdf",
+        "validGEOS": true,
+        "bounds": [
+          46.08228302001953,
+          46.677207946777344,
+          56.62948989868164,
+          54.681121826171875
+        ],
+        "areaSquareDegrees": 55.55667981237639,
+        "pointScreens": [
+          {
+            "label": "Сарайчик (современный ориентир)",
+            "longitude": 51.73,
+            "latitude": 47.51,
+            "inside": true
+          },
+          {
+            "label": "Яицк/Уральск (современный ориентир)",
+            "longitude": 51.37,
+            "latitude": 51.2,
+            "inside": true
+          },
+          {
+            "label": "Тамань (современный ориентир)",
+            "longitude": 37.3,
+            "latitude": 45.22,
+            "inside": false
+          },
+          {
+            "label": "Кубань, район современного Кропоткина",
+            "longitude": 40.58,
+            "latitude": 45.44,
+            "inside": false
+          }
+        ]
+      }
+    ]
+  },
+  "targetRecords": [
+    {
+      "sourceIndex": 8257,
+      "sourceName": "Small Horde",
+      "sourceWikidata": "Q631210",
+      "sourceFrom": 1564,
+      "sourceTo": 1571,
+      "sourceGeometryId": "0b02ba20307f6971f069967c8a92efb260d72c57f6a60ca2467fcabdf976446c",
+      "baselineRevision": "6ba81ea9ab6a851b0ee4810ca80c81b60c4486dfc6f7b81b83cffc2910bbaeac",
+      "baselineEntityId": "20e9a6a20056f42c9ed4cebf52c1c8e45a4917b4123c6fc5df28f6c328895724",
+      "baselineNameRu": "Малая Ногайская Орда (Казыев улус)",
+      "baselineRole": "polity",
+      "baselineGeometryStatus": "candidate",
+      "baselineNameStatus": "reviewed",
+      "validGEOS": true,
+      "bounds": [
+        36.74873733520508,
+        44.64661407470703,
+        56.62948989868164,
+        54.681121826171875
+      ],
+      "areaSquareDegrees": 65.21363705254043,
+      "parts": [
+        {
+          "part": 0,
+          "componentHash": "6af12b2901b5d486fb98cb92a00b57e04bb5d4b17a4d5e84920891e31359a9ef",
+          "wrappedGeometryId": "fa9e9865a582fbc983b75daebdb6595e4c9b0244faf2a72dd5f76c25fc1fa179",
+          "validGEOS": true,
+          "bounds": [
+            36.74873733520508,
+            44.64661407470703,
+            42.492103576660156,
+            47.46647262573242
+          ],
+          "areaSquareDegrees": 9.656957240164047,
+          "pointScreens": [
+            {
+              "label": "Сарайчик (современный ориентир)",
+              "longitude": 51.73,
+              "latitude": 47.51,
+              "inside": false
+            },
+            {
+              "label": "Яицк/Уральск (современный ориентир)",
+              "longitude": 51.37,
+              "latitude": 51.2,
+              "inside": false
+            },
+            {
+              "label": "Тамань (современный ориентир)",
+              "longitude": 37.3,
+              "latitude": 45.22,
+              "inside": true
+            },
+            {
+              "label": "Кубань, район современного Кропоткина",
+              "longitude": 40.58,
+              "latitude": 45.44,
+              "inside": true
+            }
+          ]
+        },
+        {
+          "part": 1,
+          "componentHash": "957d9b3a2130161953c758576bd63ee8f7efb735299d2d0eccf5d5c47eaa589a",
+          "wrappedGeometryId": "cf80809427fe7a48a9f54295c9e1ec9bc31bbb051b43e71864ea43afacb36e94",
+          "validGEOS": true,
+          "bounds": [
+            46.08228302001953,
+            46.677207946777344,
+            56.62948989868164,
+            54.681121826171875
+          ],
+          "areaSquareDegrees": 55.55667981237639,
+          "pointScreens": [
+            {
+              "label": "Сарайчик (современный ориентир)",
+              "longitude": 51.73,
+              "latitude": 47.51,
+              "inside": true
+            },
+            {
+              "label": "Яицк/Уральск (современный ориентир)",
+              "longitude": 51.37,
+              "latitude": 51.2,
+              "inside": true
+            },
+            {
+              "label": "Тамань (современный ориентир)",
+              "longitude": 37.3,
+              "latitude": 45.22,
+              "inside": false
+            },
+            {
+              "label": "Кубань, район современного Кропоткина",
+              "longitude": 40.58,
+              "latitude": 45.44,
+              "inside": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sourceIndex": 8331,
+      "sourceName": "Small Horde",
+      "sourceWikidata": "Q631210",
+      "sourceFrom": 1572,
+      "sourceTo": 1587,
+      "sourceGeometryId": "f207a4ccac0fccab30aeaf153c4a5d48708cca9a6feb50746d3b50bd6b5dc000",
+      "baselineRevision": "fc9b0e87d35fbedb9e6cdc37456de397cb66b04339a95f429d791a63b4bf5b69",
+      "baselineEntityId": "20e9a6a20056f42c9ed4cebf52c1c8e45a4917b4123c6fc5df28f6c328895724",
+      "baselineNameRu": "Малая Ногайская Орда (Казыев улус)",
+      "baselineRole": "polity",
+      "baselineGeometryStatus": "candidate",
+      "baselineNameStatus": "reviewed",
+      "validGEOS": true,
+      "bounds": [
+        36.74873733520508,
+        44.64661407470703,
+        53.38397979736328,
+        54.681121826171875
+      ],
+      "areaSquareDegrees": 43.208158861802076,
+      "parts": [
+        {
+          "part": 0,
+          "componentHash": "6af12b2901b5d486fb98cb92a00b57e04bb5d4b17a4d5e84920891e31359a9ef",
+          "wrappedGeometryId": "fa9e9865a582fbc983b75daebdb6595e4c9b0244faf2a72dd5f76c25fc1fa179",
+          "validGEOS": true,
+          "bounds": [
+            36.74873733520508,
+            44.64661407470703,
+            42.492103576660156,
+            47.46647262573242
+          ],
+          "areaSquareDegrees": 9.656957240164047,
+          "pointScreens": [
+            {
+              "label": "Сарайчик (современный ориентир)",
+              "longitude": 51.73,
+              "latitude": 47.51,
+              "inside": false
+            },
+            {
+              "label": "Яицк/Уральск (современный ориентир)",
+              "longitude": 51.37,
+              "latitude": 51.2,
+              "inside": false
+            },
+            {
+              "label": "Тамань (современный ориентир)",
+              "longitude": 37.3,
+              "latitude": 45.22,
+              "inside": true
+            },
+            {
+              "label": "Кубань, район современного Кропоткина",
+              "longitude": 40.58,
+              "latitude": 45.44,
+              "inside": true
+            }
+          ]
+        },
+        {
+          "part": 1,
+          "componentHash": "c181b9fe70a4a39267946aee62953ee61fd975d8022dfcab98560f9610d86852",
+          "wrappedGeometryId": "3a0636dac756208eef71ac0c96b696f3439de808c182af45f331dd250bff7d72",
+          "validGEOS": true,
+          "bounds": [
+            46.08228302001953,
+            46.94007873535156,
+            53.38397979736328,
+            54.681121826171875
+          ],
+          "areaSquareDegrees": 33.55120162163803,
+          "pointScreens": [
+            {
+              "label": "Сарайчик (современный ориентир)",
+              "longitude": 51.73,
+              "latitude": 47.51,
+              "inside": true
+            },
+            {
+              "label": "Яицк/Уральск (современный ориентир)",
+              "longitude": 51.37,
+              "latitude": 51.2,
+              "inside": true
+            },
+            {
+              "label": "Тамань (современный ориентир)",
+              "longitude": 37.3,
+              "latitude": 45.22,
+              "inside": false
+            },
+            {
+              "label": "Кубань, район современного Кропоткина",
+              "longitude": 40.58,
+              "latitude": 45.44,
+              "inside": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sourceIndex": 8450,
+      "sourceName": "Small Horde",
+      "sourceWikidata": "Q631210",
+      "sourceFrom": 1588,
+      "sourceTo": 1635,
+      "sourceGeometryId": "a2dcdafbd66f8d8f3f9f401ceda42c466665e7adff576e416b859a950cb6e627",
+      "baselineRevision": "17a0928d6d70fff0e37f1032b4fcb31253c29e3bdd2d0890337d44c61a72e094",
+      "baselineEntityId": "20e9a6a20056f42c9ed4cebf52c1c8e45a4917b4123c6fc5df28f6c328895724",
+      "baselineNameRu": "Малая Ногайская Орда (Казыев улус)",
+      "baselineRole": "polity",
+      "baselineGeometryStatus": "candidate",
+      "baselineNameStatus": "reviewed",
+      "validGEOS": true,
+      "bounds": [
+        36.74873733520508,
+        44.64661407470703,
+        52.25729751586914,
+        48.72037124633789
+      ],
+      "areaSquareDegrees": 12.682909165378078,
+      "parts": [
+        {
+          "part": 0,
+          "componentHash": "6af12b2901b5d486fb98cb92a00b57e04bb5d4b17a4d5e84920891e31359a9ef",
+          "wrappedGeometryId": "fa9e9865a582fbc983b75daebdb6595e4c9b0244faf2a72dd5f76c25fc1fa179",
+          "validGEOS": true,
+          "bounds": [
+            36.74873733520508,
+            44.64661407470703,
+            42.492103576660156,
+            47.46647262573242
+          ],
+          "areaSquareDegrees": 9.656957240164047,
+          "pointScreens": [
+            {
+              "label": "Сарайчик (современный ориентир)",
+              "longitude": 51.73,
+              "latitude": 47.51,
+              "inside": false
+            },
+            {
+              "label": "Яицк/Уральск (современный ориентир)",
+              "longitude": 51.37,
+              "latitude": 51.2,
+              "inside": false
+            },
+            {
+              "label": "Тамань (современный ориентир)",
+              "longitude": 37.3,
+              "latitude": 45.22,
+              "inside": true
+            },
+            {
+              "label": "Кубань, район современного Кропоткина",
+              "longitude": 40.58,
+              "latitude": 45.44,
+              "inside": true
+            }
+          ]
+        },
+        {
+          "part": 1,
+          "componentHash": "1ca6887beb80c6c1e6c998dba899b03d90fc42066f6230b308ed125b44d4b79c",
+          "wrappedGeometryId": "347077114fa85140fc7fb37cde88b8363d83a9fbc6375ec14489fa4d73600921",
+          "validGEOS": true,
+          "bounds": [
+            49.92194747924805,
+            46.94007873535156,
+            52.25729751586914,
+            48.72037124633789
+          ],
+          "areaSquareDegrees": 3.025951925214031,
+          "pointScreens": [
+            {
+              "label": "Сарайчик (современный ориентир)",
+              "longitude": 51.73,
+              "latitude": 47.51,
+              "inside": true
+            },
+            {
+              "label": "Яицк/Уральск (современный ориентир)",
+              "longitude": 51.37,
+              "latitude": 51.2,
+              "inside": false
+            },
+            {
+              "label": "Тамань (современный ориентир)",
+              "longitude": 37.3,
+              "latitude": 45.22,
+              "inside": false
+            },
+            {
+              "label": "Кубань, район современного Кропоткина",
+              "longitude": 40.58,
+              "latitude": 45.44,
+              "inside": false
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "untouchedLaterWitnesses": [
+    {
+      "sourceIndex": 8808,
+      "sourceName": "Small Horde",
+      "sourceWikidata": "Q631210",
+      "sourceFrom": 1636,
+      "sourceTo": 1669,
+      "sourceGeometryId": "fdce30ad5b07889ce2ad5eabfeff5e3eb8920df47458ec6b42a3753b106ad65c",
+      "baselineRevision": "717afe81f82817868d57b0803a652cc7f37c050405565c2db58092a9d8df4402",
+      "baselineEntityId": "20e9a6a20056f42c9ed4cebf52c1c8e45a4917b4123c6fc5df28f6c328895724",
+      "baselineNameRu": "Малая Ногайская Орда (Казыев улус)",
+      "baselineRole": "polity",
+      "baselineGeometryStatus": "candidate",
+      "baselineNameStatus": "reviewed",
+      "validGEOS": true,
+      "bounds": [
+        36.74873733520508,
+        44.64661407470703,
+        42.42306137084961,
+        47.46647262573242
+      ],
+      "areaSquareDegrees": 9.646306704293238,
+      "parts": [
+        {
+          "part": 0,
+          "componentHash": "67c3e80356883567071a22081c11be569dcb1a4eeb5aae64a57dd3147f9c3157",
+          "wrappedGeometryId": "e119e4e47c2dc35267020b9814a59bae931bab3613742c9d88ee1511a6cdb2d2",
+          "validGEOS": true,
+          "bounds": [
+            36.74873733520508,
+            44.64661407470703,
+            42.42306137084961,
+            47.46647262573242
+          ],
+          "areaSquareDegrees": 9.646306704293238,
+          "pointScreens": [
+            {
+              "label": "Сарайчик (современный ориентир)",
+              "longitude": 51.73,
+              "latitude": 47.51,
+              "inside": false
+            },
+            {
+              "label": "Яицк/Уральск (современный ориентир)",
+              "longitude": 51.37,
+              "latitude": 51.2,
+              "inside": false
+            },
+            {
+              "label": "Тамань (современный ориентир)",
+              "longitude": 37.3,
+              "latitude": 45.22,
+              "inside": true
+            },
+            {
+              "label": "Кубань, район современного Кропоткина",
+              "longitude": 40.58,
+              "latitude": 45.44,
+              "inside": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sourceIndex": 9704,
+      "sourceName": "Small Horde",
+      "sourceWikidata": "Q631210",
+      "sourceFrom": 1734,
+      "sourceTo": 1737,
+      "sourceGeometryId": "fdce30ad5b07889ce2ad5eabfeff5e3eb8920df47458ec6b42a3753b106ad65c",
+      "baselineRevision": "814f20e65ed23729e54d2081b13e44d30751b0a4765681dd246fb8c65977cac6",
+      "baselineEntityId": "20e9a6a20056f42c9ed4cebf52c1c8e45a4917b4123c6fc5df28f6c328895724",
+      "baselineNameRu": "Малая Ногайская Орда (Казыев улус)",
+      "baselineRole": "polity",
+      "baselineGeometryStatus": "candidate",
+      "baselineNameStatus": "reviewed",
+      "validGEOS": true,
+      "bounds": [
+        36.74873733520508,
+        44.64661407470703,
+        42.42306137084961,
+        47.46647262573242
+      ],
+      "areaSquareDegrees": 9.646306704293238,
+      "parts": [
+        {
+          "part": 0,
+          "componentHash": "67c3e80356883567071a22081c11be569dcb1a4eeb5aae64a57dd3147f9c3157",
+          "wrappedGeometryId": "e119e4e47c2dc35267020b9814a59bae931bab3613742c9d88ee1511a6cdb2d2",
+          "validGEOS": true,
+          "bounds": [
+            36.74873733520508,
+            44.64661407470703,
+            42.42306137084961,
+            47.46647262573242
+          ],
+          "areaSquareDegrees": 9.646306704293238,
+          "pointScreens": [
+            {
+              "label": "Сарайчик (современный ориентир)",
+              "longitude": 51.73,
+              "latitude": 47.51,
+              "inside": false
+            },
+            {
+              "label": "Яицк/Уральск (современный ориентир)",
+              "longitude": 51.37,
+              "latitude": 51.2,
+              "inside": false
+            },
+            {
+              "label": "Тамань (современный ориентир)",
+              "longitude": 37.3,
+              "latitude": 45.22,
+              "inside": true
+            },
+            {
+              "label": "Кубань, район современного Кропоткина",
+              "longitude": 40.58,
+              "latitude": 45.44,
+              "inside": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "geometryProof": {
+    "rawSourceLinesParsedByExactFeatureIndex": true,
+    "8257EastMatches8191CanonicalHash": true,
+    "8257EastMatches8191GEOSDifferenceZero": true,
+    "unchangedWesternComponentHash": "6af12b2901b5d486fb98cb92a00b57e04bb5d4b17a4d5e84920891e31359a9ef",
+    "westernComponentIdenticalAllThreeRows": true,
+    "changedEasternComponentsNotEquated": [
+      "c181b9fe70a4a39267946aee62953ee61fd975d8022dfcab98560f9610d86852",
+      "1ca6887beb80c6c1e6c998dba899b03d90fc42066f6230b308ed125b44d4b79c"
+    ],
+    "partChecks": [
+      {
+        "sourceIndex": 8257,
+        "unionResidualSquareDegrees": 0.0,
+        "partOverlapSquareDegrees": 0.0,
+        "originalAreaSquareDegrees": 65.21363705254043,
+        "sumPartAreaSquareDegrees": 65.21363705254043,
+        "areaDeltaSquareDegrees": 0.0,
+        "literalCoordinateSelection": true
+      },
+      {
+        "sourceIndex": 8331,
+        "unionResidualSquareDegrees": 0.0,
+        "partOverlapSquareDegrees": 0.0,
+        "originalAreaSquareDegrees": 43.208158861802076,
+        "sumPartAreaSquareDegrees": 43.208158861802076,
+        "areaDeltaSquareDegrees": 0.0,
+        "literalCoordinateSelection": true
+      }
+    ],
+    "actualNewGeometryIdsAbsentFromAllPriorAnnualPacks": [
+      "fa9e9865a582fbc983b75daebdb6595e4c9b0244faf2a72dd5f76c25fc1fa179",
+      "cf80809427fe7a48a9f54295c9e1ec9bc31bbb051b43e71864ea43afacb36e94",
+      "3a0636dac756208eef71ac0c96b696f3439de808c182af45f331dd250bff7d72"
+    ],
+    "pointScreenLimit": "Modern site proxies distinguish west/east regions; NO exact past jurisdiction or city control inferred. Part labels remain candidate, and old geometry remains raw evidence only where membership unclear."
+  },
+  "historicalEvidence": [
+    {
+      "url": "https://royalhouseofsiberia.org/wp-content/uploads/2018/07/%D1%82%D1%8E%D1%80%D0%BA%D0%B8-%D1%81%D1%80%D0%B5%D0%B4%D0%BD%D0%B5%D0%B2%D0%B5%D0%BA%D0%BE%D0%B2%D1%8C%D1%8F.pdf#page=48",
+      "kind": "V.V. Trepavlov, scholarly source analysis Lesser Nogai Horde, pp.39–70 (actual PDF checked); detailed study on contemporary RGAАDА sources",
+      "fact": "Main trans-Volga Horde distinct from western Kazy ulus in north-west Caucasus; split date debated, internal struggle 1550s. Stable governing structure of Lesser Horde around June 1569 inferred from primary record terms; use formative Kazy ulus before 1569, without claiming exact founder date. Original archival notes distinguish eastern/western groups, not surveyed border. 1616 archive record distinguishes Baran-Gazi from Ishterek; 1636 Kasyim letter retrospectively confirms leadership."
+    },
+    {
+      "url": "https://www.vostlit.info/Texts/Dokumenty/M.Asien/XV/1480-1500/Russ_posol_mat/81-100/90.phtml",
+      "kind": "Primary archival document published by Oriental Literature: Moscow boyars instruction 31 December 1565–February 1566 to Biy Din-Ahmad",
+      "fact": "Continued distinct diplomatic relationship with leader of Nogai Horde, same period eastern predecessor source used."
+    },
+    {
+      "url": "https://vostlit.info/Texts/Dokumenty/Russ/XVI/1560-1580/Malcev_reci_1569/pril1.htm",
+      "kind": "Primary report of Russian envoy Maltsev 1569 with scholarly source annotations (actual indexed text checked)",
+      "fact": "Contemporary references distinguish Biy Din-Ahmad at Yaik, Nuradin Urus near Volga and Gazi of western group; exact territorial control not inferred."
+    },
+    {
+      "url": "https://www.vostlit.info/Texts/Dokumenty/Russ/XVI/1560-1580/Posol_kniga_nog_orda_1576/pred.htm",
+      "kind": "V.V. Trepavlov, academic historical introduction to 1576 Ambassadorial Book (actual page with many primary archive quotations and exact references inspected; primary book RGAАDА f.137 op.1 d.137 ll.338–393zh)",
+      "fact": "In 1570s distinct Nogai Horde retained large trans-Volga region, Gazi western Lesser Horde distinct after 1550s. 1571 Russian diplomatic instruction and 1578 charter to Urus distinguish actors, including Gazi; precise bounds not supplied."
+    },
+    {
+      "url": "https://www.vostlit.info/Texts/Dokumenty/M.Asien/XV/1480-1500/Russ_posol_mat/81-100/100.phtml",
+      "kind": "Primary diplomatic return report, 27 July 1577, published in diplomatic materials corpus",
+      "fact": "Russian envoys returned from Nogai Horde; report of Biy Din-Ahmad, Urus and Saraychik. Documents distinct eastern Horde during the second source interval. Exact shape remains source candidate, not independently surveyed territory."
+    },
+    {
+      "url": "https://eo.iea.ras.ru/wp-content/uploads/2000/04/eoarchive_2000_4_095_trepavlov.pdf#page=5",
+      "kind": "Trepavlov, RAS Institute of Ethnology and Anthropology journal 2000, actual primary quotations from 1592 diplomatic instruction and 1600 Mikulin report; source excerpt inspected",
+      "fact": "Explicitly distinguishes Great trans-Volga Horde and Kazy ulus. This supports correcting exclusive Small Horde title in 1588–1635, but not independent validation of smaller eastern part."
+    },
+    {
+      "url": "https://newpast.sfedu.ru/upload/iblock/34e/%D0%9D%D0%BE%D0%B2%D0%BE%D0%B5_%D0%BF%D1%80%D0%BE%D1%88%D0%BB%D0%BE%D0%B5_1_2022-246-258.pdf#page=3",
+      "kind": "Akhmadullin and Trepavlov, New Past journal 2022, pp.248–250, actual article and archival quotations inspected",
+      "fact": "Gradual Big Horde decline, Kanai leadership from 1622, RGAАDА f.127 op.1 1634 d.1 l.40/d.6 l.4, 1635 d.2 ll.113–116/d.4 ll.10–11 and d.6 l.68 document migration and disintegration; no basis to assign a sovereign eastern fill to either actor."
+    },
+    {
+      "url": "https://guides.rusarchives.ru/funds/snosheniya-rossii-s-nogayskimi-tatarami",
+      "kind": "Russian archives guide to original Nogai diplomatic records, indexed excerpt",
+      "fact": "Documents 1564–66, 1577–79, 1580s and 1613–1662; relations, migration, oaths and conflicts. Useful archival context; no geographic boundary proven."
+    }
+  ],
+  "decision": {
+    "split1564to1587": {
+      "west": "raw part0 only, existing Small Horde identity, formative Kazy ulus 1564–1568, Lesser Horde 1569–1587",
+      "east": "restore raw part1 only via existing reviewed-source-components and editorialRestoration with predecessor 8191 identity, nameStatus reviewed and geometryStatus candidate",
+      "areaConservation": "Both exact components from same source, disjoint, union exactly equals original MultiPolygon; no new coordinates, no newly allocated territory, no change to neighboring maps"
+    },
+    "aggregate1588to1635": "Retain raw source8450 MultiPolygon unchanged as reviewed aggregate candidate, no independent eastern fill and no claim that either actor controls both parts. Dated collapse annotation 1634–35. 1636+ source rights/area question remains open. No source geometry transfer beyond exact existing part labels and previous candidate coverage."
+  },
+  "combinedQa": {
+    "patch": "sixth-kalmyk-nogai-qa.patch",
+    "flag": "--combined-kalmyk-nogai-sixth",
+    "kalmykTestCompanion": "exact 8450 at 1631–35 only; compare production exact revision/labels/source identity/geometry/map, no other mask",
+    "nogaiTestCompanion": "exact 8792 at 1636 only; assert production revision slice 1636–1654 with same content, unchanged raw geometry/map and all other fields. Independent own tests prove all their rows. Default strict."
+  },
+  "validation": {
+    "local": [
+      "Raw Cliopatria component hashes, GEOS valid, exact source8191→8257 eastern match, western parts 8257/8331/8450 exact: PASS",
+      "Strict gate deriveNogaiSplit with actual raw witness records, exact source index/QID/name/period/full hash/both component hashes, prior exclusion conflict refusal: PASS",
+      "Exact component partition; union residual=0, overlap=0, total source area identical; preserve all other political and optional geometries: PASS",
+      "Production editorialSegments and reviewedGeometryParts, actual annual fourth and fifth generated baselines, validateHistoricalPack and both map adapters, 24 split years/48 cards; 48 later aggregate years incl 2 collapse; all unrelated annual rows unchanged: PASS",
+      "Exact source indices, raw metadata, geometryRepair and geometryParts, expected production restoration IDs: PASS",
+      "Main patch dry apply root: PASS; combined QA patch exact delivered scripts dry apply and syntax: PASS"
+    ],
+    "fullGenerated": "pending parent sixth",
+    "browser": "not run",
+    "command": "node scripts/test-lektrus-russia-nogai-split.mjs .night-generated-fifth NEXT --combined-kalmyk-nogai-sixth",
+    "strictComparison": "Both focused tests only narrow overlapping source/date companion as above; all unrelated rows and geometry must be unchanged."
+  }
+}

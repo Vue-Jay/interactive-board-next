@@ -1,0 +1,4031 @@
+{
+  "schemaVersion": 1,
+  "mode": "read-only 1930 actual-administration candidate; no legal transfer or production geometry",
+  "baseManifestSha256": "a35a58631d7bc3ca845e4d4338f01a98f69b34184f4b70dc92e1d4aec75afec8",
+  "cliopatriaSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "source": {
+    "referenceYear": 1930,
+    "metadata": "https://rohgis.ro/judete_plasi_1930/",
+    "methodology": "https://geo-spatial.org/vechi/download/romania-limitele-administrative-ale-jude-elor-interbelice-1930",
+    "sourceUrl": "https://gitlab.com/m8ro/rohgis/-/raw/master/date_geografice/date_rohgis_v01.gpkg?inline=false&ref_type=heads",
+    "sha256": "c05bd3307e6866428c154a334c2b760b625abf6ae98d7047f04d7e34509d5543",
+    "originalCRS": "EPSG:3844",
+    "convertedCRS": "OGC:CRS84",
+    "attribution": "RoHGIS, Andrei Nacu and Cezar Buterez; Bessarabian county boundaries contributed by Călin Pantea to the original geo-spatial.org dataset; Județele și plășile din Regatul României (1930), CC BY 4.0; transformed, selected and intersected",
+    "license": "CC BY 4.0",
+    "counties": 71,
+    "districts": 494,
+    "referenceCaveat": "1930 reference only, small adjustments 1929–1938 may not be reflected; historical georeferenced map not a surveyed or internationally agreed legal boundary"
+  },
+  "projectionCrossCheck": {
+    "sourceUrl": "https://geo-spatial.org/vechi/file_download/29417",
+    "sha256": "1fa139f91657333318432f761f5283b94596f7483f68dc8acc6cf4d822381c33",
+    "encoding": "CP1250",
+    "originalCRS": "EPSG:4326",
+    "same cartographic source": "author original WGS84 release is transformation comparator, not independent historical corroboration; no redistribution",
+    "controlCounties": [
+      {
+        "county": "tighina",
+        "iou": 0.9999781575649521,
+        "hausdorffDegrees": 4.016030383521657e-06
+      },
+      {
+        "county": "cetatea alba",
+        "iou": 0.9999863216411101,
+        "hausdorffDegrees": 4.189367492216625e-06
+      },
+      {
+        "county": "ismail",
+        "iou": 0.9999779793656277,
+        "hausdorffDegrees": 4.167025315696717e-06
+      },
+      {
+        "county": "hotin",
+        "iou": 0.9999781638964278,
+        "hausdorffDegrees": 3.3500447706360854e-06
+      },
+      {
+        "county": "lapusna",
+        "iou": 0.9999794093170091,
+        "hausdorffDegrees": 3.7673849362893284e-06
+      },
+      {
+        "county": "cahul",
+        "iou": 0.9999781095957038,
+        "hausdorffDegrees": 3.603284276645228e-06
+      },
+      {
+        "county": "orhei",
+        "iou": 0.9999794921291776,
+        "hausdorffDegrees": 3.8353239192675536e-06
+      },
+      {
+        "county": "balti",
+        "iou": 0.9999827521963291,
+        "hausdorffDegrees": 3.414586360142283e-06
+      },
+      {
+        "county": "soroca",
+        "iou": 0.9999754378267001,
+        "hausdorffDegrees": 3.757046715782684e-06
+      },
+      {
+        "county": "cernauti",
+        "iou": 0.9999796504622069,
+        "hausdorffDegrees": 2.8182263912142194e-06
+      },
+      {
+        "county": "radauti",
+        "iou": 0.9999800597259535,
+        "hausdorffDegrees": 2.4095020220180777e-06
+      },
+      {
+        "county": "storojinet",
+        "iou": 0.9999826590306983,
+        "hausdorffDegrees": 2.468866137783118e-06
+      }
+    ],
+    "minIoU": 0.9999754378267001,
+    "maxHausdorffDegrees": 4.189367492216625e-06
+  },
+  "software": {
+    "shapely": "2.1.2",
+    "geos": "3.13.1",
+    "gdal": "GDAL 3.10.3, released 2025/04/01"
+  },
+  "annualStatesInspected": 31,
+  "repeatedDisagreementCoordinateYearObservations1919To1939": 101,
+  "countCaveat": "101 repeated point/year observations, not 101 independent geometry findings or actual corrections; only Bender is historical name corroborated, other four are probes at rounded coordinates.",
+  "annualPointObservations": [
+    {
+      "year": 1917,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1918,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Austria-Hungary",
+            "sourceIndex": 12471,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "73f7e8412fa2e7e4392b73eb5e74055c32071c4dfb966a8df668e21b0f38dd41"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Austria-Hungary",
+            "sourceIndex": 12471,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "73f7e8412fa2e7e4392b73eb5e74055c32071c4dfb966a8df668e21b0f38dd41"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Austria-Hungary",
+            "sourceIndex": 12471,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "73f7e8412fa2e7e4392b73eb5e74055c32071c4dfb966a8df668e21b0f38dd41"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Austria-Hungary",
+            "sourceIndex": 12471,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "73f7e8412fa2e7e4392b73eb5e74055c32071c4dfb966a8df668e21b0f38dd41"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1919,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Ukrainian People's Republic",
+            "sourceIndex": 12485,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "77fffddd7e1ad121e9452118764fc0c72e512396e671a0cf83e3c98c8a37d109"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Ukrainian People's Republic",
+            "sourceIndex": 12485,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "77fffddd7e1ad121e9452118764fc0c72e512396e671a0cf83e3c98c8a37d109"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Ukrainian People's Republic",
+            "sourceIndex": 12485,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "77fffddd7e1ad121e9452118764fc0c72e512396e671a0cf83e3c98c8a37d109"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Ukrainian People's Republic",
+            "sourceIndex": 12485,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "77fffddd7e1ad121e9452118764fc0c72e512396e671a0cf83e3c98c8a37d109"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Ukrainian People's Republic",
+            "sourceIndex": 12485,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "77fffddd7e1ad121e9452118764fc0c72e512396e671a0cf83e3c98c8a37d109"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Ukrainian People's Republic",
+            "sourceIndex": 12485,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "77fffddd7e1ad121e9452118764fc0c72e512396e671a0cf83e3c98c8a37d109"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12479,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "cf89c7f065c0d4f82265dd7446413ebcd796796b74b8800f3aba168efbdf935e"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12479,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "cf89c7f065c0d4f82265dd7446413ebcd796796b74b8800f3aba168efbdf935e"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12479,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "cf89c7f065c0d4f82265dd7446413ebcd796796b74b8800f3aba168efbdf935e"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12479,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "cf89c7f065c0d4f82265dd7446413ebcd796796b74b8800f3aba168efbdf935e"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Ukrainian People's Republic",
+            "sourceIndex": 12485,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "77fffddd7e1ad121e9452118764fc0c72e512396e671a0cf83e3c98c8a37d109"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Ukrainian People's Republic",
+            "sourceIndex": 12485,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "77fffddd7e1ad121e9452118764fc0c72e512396e671a0cf83e3c98c8a37d109"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1920,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1921,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1922,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1923,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1924,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1925,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1926,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1927,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1928,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1929,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1930,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1931,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1932,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1933,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1934,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1935,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12528,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1936,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12783,
+            "sourceFrom": 1936,
+            "sourceTo": 1937,
+            "geometryId": "9929e89ee9af91bfe1d8e35f3272c546c1e87aeba6d09cde98a276231f3806b5"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12783,
+            "sourceFrom": 1936,
+            "sourceTo": 1937,
+            "geometryId": "9929e89ee9af91bfe1d8e35f3272c546c1e87aeba6d09cde98a276231f3806b5"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12783,
+            "sourceFrom": 1936,
+            "sourceTo": 1937,
+            "geometryId": "9929e89ee9af91bfe1d8e35f3272c546c1e87aeba6d09cde98a276231f3806b5"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12783,
+            "sourceFrom": 1936,
+            "sourceTo": 1937,
+            "geometryId": "9929e89ee9af91bfe1d8e35f3272c546c1e87aeba6d09cde98a276231f3806b5"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12783,
+            "sourceFrom": 1936,
+            "sourceTo": 1937,
+            "geometryId": "9929e89ee9af91bfe1d8e35f3272c546c1e87aeba6d09cde98a276231f3806b5"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1937,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12783,
+            "sourceFrom": 1936,
+            "sourceTo": 1937,
+            "geometryId": "9929e89ee9af91bfe1d8e35f3272c546c1e87aeba6d09cde98a276231f3806b5"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12783,
+            "sourceFrom": 1936,
+            "sourceTo": 1937,
+            "geometryId": "9929e89ee9af91bfe1d8e35f3272c546c1e87aeba6d09cde98a276231f3806b5"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12783,
+            "sourceFrom": 1936,
+            "sourceTo": 1937,
+            "geometryId": "9929e89ee9af91bfe1d8e35f3272c546c1e87aeba6d09cde98a276231f3806b5"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12783,
+            "sourceFrom": 1936,
+            "sourceTo": 1937,
+            "geometryId": "9929e89ee9af91bfe1d8e35f3272c546c1e87aeba6d09cde98a276231f3806b5"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12783,
+            "sourceFrom": 1936,
+            "sourceTo": 1937,
+            "geometryId": "9929e89ee9af91bfe1d8e35f3272c546c1e87aeba6d09cde98a276231f3806b5"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1938,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12788,
+            "sourceFrom": 1938,
+            "sourceTo": 1938,
+            "geometryId": "cbdb9b600d09a68468b471de728c07eb4cabc87a62dfe85efd1a9cc9f9587cff"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12788,
+            "sourceFrom": 1938,
+            "sourceTo": 1938,
+            "geometryId": "cbdb9b600d09a68468b471de728c07eb4cabc87a62dfe85efd1a9cc9f9587cff"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12788,
+            "sourceFrom": 1938,
+            "sourceTo": 1938,
+            "geometryId": "cbdb9b600d09a68468b471de728c07eb4cabc87a62dfe85efd1a9cc9f9587cff"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12788,
+            "sourceFrom": 1938,
+            "sourceTo": 1938,
+            "geometryId": "cbdb9b600d09a68468b471de728c07eb4cabc87a62dfe85efd1a9cc9f9587cff"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12788,
+            "sourceFrom": 1938,
+            "sourceTo": 1938,
+            "geometryId": "cbdb9b600d09a68468b471de728c07eb4cabc87a62dfe85efd1a9cc9f9587cff"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1939,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12812,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "12466dd9b9c2ad9d09d4819c2d460078571fb0248f23740229d284ba71f03422"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12812,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "12466dd9b9c2ad9d09d4819c2d460078571fb0248f23740229d284ba71f03422"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12812,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "12466dd9b9c2ad9d09d4819c2d460078571fb0248f23740229d284ba71f03422"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12812,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "12466dd9b9c2ad9d09d4819c2d460078571fb0248f23740229d284ba71f03422"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12812,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "12466dd9b9c2ad9d09d4819c2d460078571fb0248f23740229d284ba71f03422"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1940,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1941,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1942,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12882,
+            "sourceFrom": 1942,
+            "sourceTo": 1942,
+            "geometryId": "25b2dcbc44cb42885d97dbcb26d4770bc1e58b440f19d33163d0180b87b8faef"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1943,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12902,
+            "sourceFrom": 1943,
+            "sourceTo": 1943,
+            "geometryId": "fa20c7a261761490b6bf5d28038e0f779c46d301910987baa413e8aef1d66e5e"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12878,
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "8471db556a759816cf703890e25be188edde89edc906d48b72c2a6c4308a1805"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1944,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Kingdom of Romania",
+            "sourceIndex": 12922,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "36fec1869c96441547e5f4146a98db1b24d2cff22536867373c4129182cb1190"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1945,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1946,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1947,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Bender": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13029,
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "Kitskany-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13029,
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "Copanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13029,
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "GuraBicului-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13029,
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "Palanca-probe": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13029,
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "Tiraspol-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13029,
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "Chisinau-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13029,
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "Soroca-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13029,
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "Hotin-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13029,
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "Ismail-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13029,
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "Ribnitsa-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13029,
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "Dubasari-control": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13029,
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ]
+      }
+    }
+  ],
+  "dated1930DistrictAndCountyPointObservations": {
+    "Bender": {
+      "point": [
+        29.48,
+        46.84
+      ],
+      "county": [
+        "Tighina"
+      ],
+      "district": [
+        {
+          "Nume": "Bender",
+          "Județ": "Tighina",
+          "Rang": "III",
+          "interiorMarginDegrees": 0.012924933751825159
+        }
+      ]
+    },
+    "Kitskany-probe": {
+      "point": [
+        29.62,
+        46.78
+      ],
+      "county": [
+        "Tighina"
+      ],
+      "district": [
+        {
+          "Nume": "Căușani",
+          "Județ": "Tighina",
+          "Rang": "II",
+          "interiorMarginDegrees": 0.03011490174834316
+        }
+      ]
+    },
+    "Copanca-probe": {
+      "point": [
+        29.61,
+        46.72
+      ],
+      "county": [
+        "Tighina"
+      ],
+      "district": [
+        {
+          "Nume": "Căușani",
+          "Județ": "Tighina",
+          "Rang": "II",
+          "interiorMarginDegrees": 0.02050463421191711
+        }
+      ]
+    },
+    "GuraBicului-probe": {
+      "point": [
+        29.46,
+        46.92
+      ],
+      "county": [
+        "Tighina"
+      ],
+      "district": [
+        {
+          "Nume": "Bulboaca",
+          "Județ": "Tighina",
+          "Rang": "II",
+          "interiorMarginDegrees": 0.011176030813364097
+        }
+      ]
+    },
+    "Palanca-probe": {
+      "point": [
+        30.09,
+        46.41
+      ],
+      "county": [
+        "Cetatea Albă"
+      ],
+      "district": [
+        {
+          "Nume": "Cazaci",
+          "Județ": "Cetatea Albă",
+          "Rang": "II",
+          "interiorMarginDegrees": 0.01596984195233881
+        }
+      ]
+    },
+    "Tiraspol-control": {
+      "point": [
+        29.64,
+        46.84
+      ],
+      "county": [],
+      "district": []
+    },
+    "Chisinau-control": {
+      "point": [
+        28.84,
+        47.02
+      ],
+      "county": [
+        "Lăpușna"
+      ],
+      "district": [
+        {
+          "Nume": "Chișinău",
+          "Județ": "Lăpușna",
+          "Rang": "III",
+          "interiorMarginDegrees": 0.047557140909671565
+        }
+      ]
+    },
+    "Soroca-control": {
+      "point": [
+        28.3,
+        48.16
+      ],
+      "county": [
+        "Soroca"
+      ],
+      "district": [
+        {
+          "Nume": "Soroca",
+          "Județ": "Soroca",
+          "Rang": "III",
+          "interiorMarginDegrees": 0.006074155767424488
+        }
+      ]
+    },
+    "Hotin-control": {
+      "point": [
+        26.5,
+        48.51
+      ],
+      "county": [
+        "Hotin"
+      ],
+      "district": [
+        {
+          "Nume": "Hotin",
+          "Județ": "Hotin",
+          "Rang": "III",
+          "interiorMarginDegrees": 0.011060778789767469
+        }
+      ]
+    },
+    "Ismail-control": {
+      "point": [
+        28.84,
+        45.35
+      ],
+      "county": [
+        "Ismail"
+      ],
+      "district": [
+        {
+          "Nume": "Ismail",
+          "Județ": "Ismail",
+          "Rang": "III",
+          "interiorMarginDegrees": 0.023822356986800432
+        }
+      ]
+    },
+    "Ribnitsa-control": {
+      "point": [
+        29.01,
+        47.77
+      ],
+      "county": [],
+      "district": []
+    },
+    "Dubasari-control": {
+      "point": [
+        29.17,
+        47.27
+      ],
+      "county": [],
+      "district": []
+    }
+  },
+  "romanianContextCardYears": [
+    1919,
+    1920,
+    1921,
+    1922,
+    1923,
+    1924,
+    1925,
+    1926,
+    1927,
+    1928,
+    1929,
+    1930,
+    1931,
+    1932,
+    1933,
+    1934,
+    1935,
+    1936,
+    1937,
+    1938,
+    1939,
+    1940,
+    1941,
+    1942,
+    1943,
+    1944,
+    1947
+  ],
+  "missingRomanianSourceCardYears": [
+    1918,
+    1945,
+    1946
+  ],
+  "dryRun1930": {
+    "romaniaRecord": {
+      "sourceName": "Kingdom of Romania",
+      "sourceIndex": 12528,
+      "sourceFrom": 1920,
+      "sourceTo": 1935,
+      "geometryId": "b6adc16f19048c88b083929178f88cace10b930f9deedb16aefae7abb98412da"
+    },
+    "sovietRecord": {
+      "sourceName": "Union of Soviet Socialist Republics",
+      "sourceIndex": 12673,
+      "sourceFrom": 1929,
+      "sourceTo": 1931,
+      "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+    },
+    "bessarabiaSourceAreaSquareDegrees": 5.42265727427223,
+    "bessarabiaCoverageSquareDegrees": {
+      "Romania": 5.149484827838957,
+      "USSR": 0.18918771544728924,
+      "uncovered": 0.08398473098593849
+    },
+    "countyIntersections": [
+      {
+        "county": "Tighina",
+        "sourceAreaSquareDegrees": 0.6670845400948238,
+        "sourceRomaniaIntersection": 0.6114568259009913,
+        "sourceSovietIntersection": 0.055627714193832736
+      },
+      {
+        "county": "Cetatea Albă",
+        "sourceAreaSquareDegrees": 0.9687699806866997,
+        "sourceRomaniaIntersection": 0.8835921116437894,
+        "sourceSovietIntersection": 0.025469617130194754
+      },
+      {
+        "county": "Ismail",
+        "sourceAreaSquareDegrees": 0.5711336368134032,
+        "sourceRomaniaIntersection": 0.5468571577401813,
+        "sourceSovietIntersection": 0.0
+      },
+      {
+        "county": "Hotin",
+        "sourceAreaSquareDegrees": 0.49255114245588894,
+        "sourceRomaniaIntersection": 0.49115930672738517,
+        "sourceSovietIntersection": 0.0013918357285025997
+      },
+      {
+        "county": "Lăpușna",
+        "sourceAreaSquareDegrees": 0.5481737651840219,
+        "sourceRomaniaIntersection": 0.5481737651840211,
+        "sourceSovietIntersection": 0.0
+      },
+      {
+        "county": "Cahul",
+        "sourceAreaSquareDegrees": 0.5273719771246989,
+        "sourceRomaniaIntersection": 0.5273719771246983,
+        "sourceSovietIntersection": 0.0
+      },
+      {
+        "county": "Orhei",
+        "sourceAreaSquareDegrees": 0.4516791711484663,
+        "sourceRomaniaIntersection": 0.398612960513888,
+        "sourceSovietIntersection": 0.053066210634577705
+      },
+      {
+        "county": "Bălți",
+        "sourceAreaSquareDegrees": 0.6963196191889224,
+        "sourceRomaniaIntersection": 0.696319619188923,
+        "sourceSovietIntersection": 0.0
+      },
+      {
+        "county": "Soroca",
+        "sourceAreaSquareDegrees": 0.4995734415752833,
+        "sourceRomaniaIntersection": 0.44594110381510316,
+        "sourceSovietIntersection": 0.05363233776018118
+      }
+    ],
+    "selectedCutAreaSquareDegrees": 0.04234957053767581,
+    "selectedCutWkbSha256": "0eaa95f566fbca86717c4019233cbf1be862c214a26b55a97c3dae71cd0335f7",
+    "selectedBoundarySharedWithRomaniaDegrees": 0.40533722055160115,
+    "otherTighinaComponentAreaSquareDegrees": 0.013278143656156927,
+    "otherSovietOverlapNotTransferredSquareDegrees": 0.14683814490961344,
+    "districtIntersections": [
+      {
+        "district": "Căușani",
+        "county": "Tighina",
+        "intersectionSquareDegrees": 0.02137174811405434
+      },
+      {
+        "district": "Bender",
+        "county": "Tighina",
+        "intersectionSquareDegrees": 0.008406153251919915
+      },
+      {
+        "district": "Bulboaca",
+        "county": "Tighina",
+        "intersectionSquareDegrees": 0.01257147987868309
+      }
+    ],
+    "districtUnionCoverageRatio": 0.9999955302257822,
+    "districtUncoveredSquareDegrees": 1.8929301894447439e-07,
+    "newRomaniaWkbSha256": "2a9c2a2a06ab75120eab9b3c3b7116be726ea6f32d931450ddd3945bbee0f911",
+    "newSovietWkbSha256": "13c0552d9f2641c460303531a04d214372deafec753f1916a62173f313dac1df",
+    "newRomaniaSovietOverlapSquareDegrees": 0.0,
+    "combinedTerritorySymmetricDifferenceSquareDegrees": 0.0,
+    "probeChanges": [
+      {
+        "name": "Bender",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Kingdom of Romania"
+      },
+      {
+        "name": "Kitskany-probe",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Kingdom of Romania"
+      },
+      {
+        "name": "Copanca-probe",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Kingdom of Romania"
+      },
+      {
+        "name": "GuraBicului-probe",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Kingdom of Romania"
+      },
+      {
+        "name": "Palanca-probe",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Union of Soviet Socialist Republics"
+      },
+      {
+        "name": "Tiraspol-control",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Union of Soviet Socialist Republics"
+      },
+      {
+        "name": "Chisinau-control",
+        "before": "Kingdom of Romania",
+        "after": "Kingdom of Romania"
+      },
+      {
+        "name": "Soroca-control",
+        "before": "Kingdom of Romania",
+        "after": "Kingdom of Romania"
+      },
+      {
+        "name": "Hotin-control",
+        "before": "Kingdom of Romania",
+        "after": "Kingdom of Romania"
+      },
+      {
+        "name": "Ismail-control",
+        "before": "Kingdom of Romania",
+        "after": "Kingdom of Romania"
+      },
+      {
+        "name": "Ribnitsa-control",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Union of Soviet Socialist Republics"
+      },
+      {
+        "name": "Dubasari-control",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Union of Soviet Socialist Republics"
+      }
+    ],
+    "legalStatusCaveat": "A mathematical sensitivity study of a representation of actual administration only: no whole Bessarabia or Bukovina transfer, no river demarcation, no geometry change."
+  },
+  "historicalSources": {
+    "SfatulTarii1918": "https://docs.historyrussia.org/ru/nodes/108956-ofitsialnaya-deklaratsiya-locale-nil-sfatul-tseriy-locale-nil-ob-obedinenii-bessarabii-s-rumyniey-9-aprelya-1918-g",
+    "BenderHistory": "https://bendery.gospmr.org/istosngor.html",
+    "RussianAndUkrainianProtest1920": "https://history.state.gov/historicaldocuments/frus1920v03/d508",
+    "Vienna1924": "https://docs.historyrussia.org/ru/nodes/285570-zayavlenie-sovetskoy-delegatsii-na-zasedanii-sovetsko-rumynskoy-konferentsii-v-vene-2-aprelya-1924-g",
+    "SovietNotes1940": "https://docs.historyrussia.org/ru/nodes/72289",
+    "FRUS1940": "https://history.state.gov/historicaldocuments/frus1940v01/d501",
+    "FRUS1944": "https://history.state.gov/historicaldocuments/frus1944v04/d152",
+    "Armistice1944": "https://avalon.law.yale.edu/wwii/rumania.asp",
+    "Paris1947": "https://treaties.un.org/doc/publication/UNTS/Volume%2042/v42.pdf#page=46"
+  },
+  "geometryEvidenceSha256": "31df3d263faa644ad2a1b78f9495d04f828d5a58c3d9c07885406f62b30fd552",
+  "actualGeometryCardsChanged": 0,
+  "territorialFindingsClosed": 0
+}
