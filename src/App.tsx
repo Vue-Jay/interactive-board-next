@@ -12,7 +12,8 @@ import { clearAiBoardTransfer } from "./aiLocalStore";
 import { clearAccountAccessCache, enableTeacherRole, getAccountAccess, getCachedAccountAccess, type AccountRole } from "./accountRoleStore";
 import { clearPendingBoardPath, clearPendingShare, initialRoute, nativeBoardPath, nativeBoardUrl, parseRoute, pendingBoardPath, pendingSharePath, rememberBoardPath, rememberShareToken, type AppRoute } from "./routes";
 import { redeemShareLink } from "./shareLinks";
-import { Capacitor, registerPlugin } from "@capacitor/core";
+import { Capacitor } from "@capacitor/core";
+import { LektrusSystemUi } from "./nativeSystemUi";
 import { App as CapacitorApp } from "@capacitor/app";
 import { ScreenOrientation } from "@capacitor/screen-orientation";
 import { completeEmailConfirmation, getCachedCurrentUser, getCurrentUser, logoutUser, type AuthUser } from "./authStore";
@@ -36,7 +37,6 @@ import {BoardLoadingScreen,BrowserBoardLandscape,wantsBrowserBoardLandscape,requ
 const ApplicationInkBoard=lazy(()=>import("./ApplicationInkBoard"));
 
 const INTERFACE_STUDIO_BOARD_ID="00000000-0000-4000-8000-00000000a11a";
-const LektrusSystemUi = registerPlugin<{setBoardMode(options:{enabled:boolean}):Promise<void> }>("LektrusSystemUi");
 
 const StudentsScreen = lazy(() => import("./StudentsScreen"));
 

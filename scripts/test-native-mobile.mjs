@@ -138,6 +138,13 @@ assert.ok(boardApp.includes('e.pointerType==="touch" && tool==="hand"'));
 assert.ok(boardApp.includes('mode:"pan",start,view'));
 assert.ok(read("src/lectrisBoard.css").includes("left:max(16px, env(safe-area-inset-left"));
 assert.ok(app.includes("LektrusSystemUi.setBoardMode({enabled: board})"));
+// The board shell and Android updates share the same native proxy. Registering
+// a second proxy emits a warning on every launch and Capacitor reuses the first.
+assert.match(read("src/nativeSystemUi.ts"), /registerPlugin<NativeSystemUi>\("LektrusSystemUi"\)/);
+for (const source of [app,read("src/AndroidUpdateGate.tsx")]) {
+  assert.match(source,/from "\.\/nativeSystemUi"/);
+  assert.doesNotMatch(source,/registerPlugin[^;]*\("LektrusSystemUi"\)/);
+}
 assert.ok(read("android/app/src/main/java/ru/lektrus/board/LektrusSystemUiPlugin.java").includes('name = "LektrusSystemUi"'));
 assert.ok(activity.includes("lektrus:native-back"));
 assert.ok(app.includes('window.addEventListener("lektrus:native-back"'));

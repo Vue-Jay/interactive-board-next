@@ -65,8 +65,11 @@ test("incremental brush movement retains both halves of a stroke",()=>{
 });
 test("eraser has dedicated capture listeners and keeps tool registry",()=>{
  const app=readFileSync(new URL("../src/BoardApp.tsx",import.meta.url),"utf8");
- const registered=[...app.matchAll(/\{ id: "(select|hand|lasso|pen|marker|eraser|connector|frame|comment|table|formula|graph|checklist|quiz|flashcard|cover|sticky|text|shape|media|linkmedia)", icon:/g)].map(m=>m[1]);
- assert.equal(new Set(registered).size,21);
+ // Legacy comments are readable in existing boards, not a creation tool.
+ const registry=app.match(/const tools:[^=]*=\s*\[([\s\S]*?)\n\];/);
+ assert.ok(registry,"Tool registry is present");
+ const registered=[...registry[1].matchAll(/\bid:\s*"([^"]+)"/g)].map(m=>m[1]);
+ assert.deepEqual(registered.sort(),"select hand lasso pen marker eraser connector frame table formula graph checklist quiz flashcard cover sticky text shape media linkmedia".split(" ").sort());
  assert.ok(app.includes('onPointerDownCapture='));
  assert.ok(app.includes('onPointerMoveCapture='));
  assert.ok(app.includes('onPointerUpCapture='));
@@ -96,10 +99,10 @@ test("eraser hover and active strokes publish world-space cursors without rerend
  const start='onPointerMoveCapture={(e) => {';
  const capture=app.slice(app.indexOf(start)+start.length,app.indexOf('          }}\n          onPointerUpCapture=',app.indexOf(start)));
  assert.ok(capture.length>0);
- const sent=[],painted=[],recorded=[];
+ const sent=[],motionSent=[],painted=[],recorded=[];
  const ref=current=>({current});
  const state={
-  touchPoints:ref(new Map([[1,{}]])),touchMove:()=>false,inertSurfaceDragPointer:ref(null),
+  sampleAuthorityInk:()=>false,board:ref({getBoundingClientRect:()=>({left:100,top:50})}),motion:{send:(point,mode)=>{assert.equal(mode,3);motionSent.push(point);sent.push(point)} },touchPoints:ref(new Map([[1,{}]])),touchMove:()=>false,inertSurfaceDragPointer:ref(null),
   gesture:ref(null),tool:"eraser",rightPress:ref(null),eraserSession:ref(null),
   pinchState:ref(null),consumedTouchIds:ref(new Set()),adminHidden:false,
   view:{x:20,y:30,zoom:2},local:(x,y)=>({x:x-100,y:y-50}),
@@ -109,7 +112,7 @@ test("eraser hover and active strokes publish world-space cursors without rerend
   recordEraserPoint:p=>recorded.push(p),
  };
  const run=new Function(...Object.keys(state),"e",capture);
- const move=(overrides={})=>run(...Object.values(state),{pointerId:1,pointerType:"mouse",clientX:160,clientY:120,preventDefault(){},stopPropagation(){},...overrides});
+ const move=(overrides={})=>run(...Object.values(state),{nativeEvent:{},pointerId:1,pointerType:"mouse",clientX:160,clientY:120,preventDefault(){},stopPropagation(){},...overrides});
  move();
  assert.deepEqual(sent,[{x:20,y:20}],"Hover reaches the other participant even above a widget");
  assert.deepEqual(painted,[[60,70,"mouse"]]);
@@ -127,10 +130,16 @@ test("eraser hover and active strokes publish world-space cursors without rerend
  state.gesture.current=null;move({pointerType:"touch"});
  assert.equal(sent.length,2,"Touch without an active erase should not broadcast a hover");
  state.pinchState.current={};move();assert.equal(sent.length,2,"Pinch does not leak cursor samples");
- for(const [from,to] of [['onPointerDownCapture={(e) => {','onPointerMoveCapture='],['onPointerUpCapture={(e) => {','onPointerCancelCapture=']]){
-  const part=app.slice(app.indexOf(from),app.indexOf(to,app.indexOf(from)));
-  assert.match(part,/if\(!adminHidden\)cursorChannel\.current\?\.sendCursor\(p\.x,p\.y\)/,"Start and finish publish the cursor even without pointermove");
- }
+ // Endpoints go through the durable paint path: associated cursor on a cut;
+ // blank motion can use the fallback without overtaking an active save.
+ const down=app.slice(app.indexOf("onPointerDownCapture={(e) => {"),app.indexOf(start));
+ const up=app.slice(app.indexOf("onPointerUpCapture={(e) => {"),app.indexOf("onPointerCancelCapture={(e) => {"));
+ assert.match(down,/eraserSession\.current=\{[^;]*?path:\[p\][\s\S]*?paintDurableEraser\(\)/);
+ assert.match(up,/finishEraser\(p\)/);
+ const paint=app.slice(app.indexOf("const paintDurableEraser="),app.indexOf("const settleEraserRemote="));
+ assert.match(paint,/if\(changed===before\)[\s\S]*?!remoteSaveInFlight\.current[\s\S]*?!adminHidden\)[\s\S]*?sendCursor\(g\.last\.x,g\.last\.y\)/);
+ assert.match(paint,/captureInkCommitCursor\("erase:"\+g\.id,g\.last\)/);
+ assert.deepEqual(motionSent,[{x:30,y:20}],"Only the active erase uses motion mode 3");
  assert.ok(!app.includes("setEraserCursor("));
  assert.ok(!app.includes("eraserCursor &&"));
  assert.ok(app.includes('el.style.visibility="visible"'));
@@ -138,7 +147,7 @@ test("eraser hover and active strokes publish world-space cursors without rerend
 
 test("eraser checkpoints during gesture and makes one local undo step",()=>{
  const app=readFileSync(new URL("../src/BoardApp.tsx",import.meta.url),"utf8");
- assert.ok(app.includes("if (saveBlocked || gesture.current || eraserSession.current) return;"));
+ assert.ok(app.includes("if (authorityEditor || saveBlocked || gesture.current || eraserSession.current) return;"));
  const finish=app.slice(app.indexOf("const finishEraser="),app.indexOf("const currentDocument ="));
  assert.equal([...finish.matchAll(/commit\(itemsRef\.current,\{immediatePaint:true,previousItems:g\.before\}\)/g)].length,1);
  assert.match(finish,/commit\(itemsRef\.current,\{immediatePaint:true,previousItems:g\.before\}\)[\s\S]*?flushSave\(\)/);

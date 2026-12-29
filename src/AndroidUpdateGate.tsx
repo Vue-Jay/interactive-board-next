@@ -1,12 +1,12 @@
 import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from "react";
 import {App as CapacitorApp} from "@capacitor/app";
-import {Capacitor,registerPlugin,type PluginListenerHandle} from "@capacitor/core";
+import {Capacitor} from "@capacitor/core";
+import {LektrusSystemUi as nativeUi} from "./nativeSystemUi";
 import {isSelfhostBackendEnabled,selfhostAndroidUpdate} from "./selfhostApi";
 import {LEKTRUS_LOCAL_TEST_MODE} from "./lektrusLocalTestMode";
 import {androidUpdateKind,parseAndroidUpdate,resolveAndroidUpdate,shouldOfferAndroidUpdate,type AndroidUpdate} from "./androidUpdatePolicy";
 import "./lektrusAndroidUpdate.css";
 
-const nativeUi=registerPlugin<{openAndroidUpdate(options:{version:string;sizeBytes:number}):Promise<{state:"permission"|"installer"}>;openAndroidReleasePage():Promise<void>;addListener(event:"androidUpdateProgress",listener:(data:{received:number;total:number})=>void):Promise<PluginListenerHandle>}>("LektrusSystemUi");
 const DEFER_KEY="lektrus.android-update-deferred.v1";
 const KNOWN_KEY="lektrus.android-update-known.v1";
 const RESUME_INTERVAL=15*60*1000;

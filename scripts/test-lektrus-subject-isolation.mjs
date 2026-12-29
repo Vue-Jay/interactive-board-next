@@ -115,7 +115,9 @@ assert.ok(inline.includes('onChange={onChange?text=>patch("given",text):undefine
 assert.ok(inline.includes('onChange={onChange?text=>patch("work",text):undefined}'));
 assert.ok(component.includes("needsAutomaticWorkedSolution(tone,entry.format)"));
 assert.ok(component.includes("onWorkedSolutionChange(entry.id,solution)"));
-assert.ok(app.includes("patchSubjectBoardEntry(item.id,entryId,{workedSolution:solution})"));
+// The learner's answer is scoped to the current worksheet entry and carries
+// its base for safe concurrent edits; the teacher-only flag stays false.
+assert.match(app,/patchSubjectBoardEntry\(item\.id,\s*entryId,\s*\{workedSolution:solution\},\s*false,\s*item\.subjectBoardEntries\?\.find\(entry=>entry\.id===entryId\)\)/);
 assert.ok(app.includes('Object.keys(changes).some(key=>!["answer","workedSolution","activityResponse","russianWork"].includes(key))'),
  "Students may submit answers, not alter teacher task content");
 const model=read("src/boardModel.ts");

@@ -8641,7 +8641,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const openTableEditor = (item: Item) => {
-    if (item.kind !== "table" || item.locked || authorityEditor&&!canEditTable || tableSaveInFlight.current) return;
+    if (item.kind !== "table" || item.locked || !canEditTable || tableSaveInFlight.current) return;
     pendingAuthorityTable.current=null;
     modalEditorBase.current=item;
     const rows = Math.max(1, item.tableRows ?? 3);
@@ -8706,7 +8706,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const copyTableTsv = async () => { if(!tableDraft)return; const value=Array.from({length:tableDraft.rows},(_,r)=>Array.from({length:tableDraft.cols},(_,c)=>tableDraft.cells[r*tableDraft.cols+c]??"").map(v=>v.replace(/\t/g," ").replace(/\r?\n/g," ")).join("\t")).join("\n"); try{await navigator.clipboard.writeText(value);setNotice("Таблица скопирована как TSV")}catch{setNotice("Не удалось скопировать таблицу")} };
   const pasteTableTsv = async () => { if(!tableDraft)return; try{const raw=await navigator.clipboard.readText(),lines=raw.replace(/\r/g,"").split("\n").filter((line,i,a)=>line.length>0||i<a.length-1),matrix=lines.map(line=>line.split("\t"));if(!matrix.length||!matrix.some(row=>row.some(cell=>cell.trim()))){setNotice("В буфере нет табличных данных");return}const rows=Math.min(20,matrix.length),cols=Math.min(12,Math.max(1,...matrix.map(row=>row.length))),cells=Array.from({length:rows*cols},(_,i)=>(matrix[Math.floor(i/cols)]?.[i%cols]??"").slice(0,2000));setTableDraft({...tableDraft,rows,cols,cells});setNotice(`Вставлена таблица ${rows}×${cols}`)}catch{setNotice("Браузер не дал прочитать буфер обмена")} };
   const saveTableEditor = () => {
-    if(!canEditTable){setNotice("Изменять учебную таблицу может преподаватель");return;}
+    if(!canEditTable){
+      // A revoked role must not trap a participant in an editor whose
+      // X/Escape actions use this same close/save entry point.
+      pendingAuthorityTable.current=null;
+      modalEditorBase.current=null;
+      setTableEditorId(null);setTableDraft(null);
+      setNotice("Изменять учебную таблицу может преподаватель");return;
+    }
     if(tableSaveInFlight.current)return;
     if (!tableEditorId || !tableDraft) { setTableEditorId(null); setTableDraft(null); return; }
     if(authorityEditor){
@@ -13216,7 +13223,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   {singleSelected.commentTargetId && <button type="button" onClick={detachSelectedComment} title="Отвязать комментарий от объекта"><Icon name="unlink" size={15}/></button>}
                 </span>
               )}
-              {singleSelected?.kind === "table" && !selectionLocked && !structurallyLockedForStudent(singleSelected) && (!authorityEditor||canEditTable) && (
+              {singleSelected?.kind === "table" && !selectionLocked && !structurallyLockedForStudent(singleSelected) && canEditTable && (
                 <button type="button" className="table-edit-action" onClick={() => openTableEditor(singleSelected)} title="Редактировать таблицу">
                   <Icon name="table" size={15}/><span>{singleSelected.tableRows ?? 3}×{singleSelected.tableCols ?? 3}</span>
                 </button>
@@ -13440,7 +13447,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                     <label>Размер конца <input aria-label="Размер наконечника" type="range" min={4} max={24} value={singleSelected.arrowHeadSize??8} onChange={e=>commit(itemsRef.current.map(item=>item.id===singleSelected.id?{...item,arrowHeadSize:Number(e.target.value)}:item))}/><span>{singleSelected.arrowHeadSize??8}px</span></label></>}
                     <div className="lektrus-connector-context-extra"><button onClick={()=>{detachSelectedConnector();setContextMenu(null)}}>Отвязать</button></div>
                   </section>}
-                  {singleSelected?.kind === "table" && !selectionLocked && (!authorityEditor||canEditTable) && <button onClick={() => { openTableEditor(singleSelected); setContextMenu(null); }}>Редактировать таблицу</button>}
+                  {singleSelected?.kind === "table" && !selectionLocked && canEditTable && <button onClick={() => { openTableEditor(singleSelected); setContextMenu(null); }}>Редактировать таблицу</button>}
                   {singleSelected?.kind === "formula" && !selectionLocked && <button onClick={() => { openFormulaEditor(singleSelected); setContextMenu(null); }}>Редактировать формулу</button>}
                   {singleSelected?.kind === "checklist" && !selectionLocked && <button onClick={() => { openChecklistEditor(singleSelected); setContextMenu(null); }}>Редактировать чек-лист</button>}
                   {singleSelected?.kind === "quiz" && !selectionLocked && !structurallyLockedForStudent(singleSelected) && (<>

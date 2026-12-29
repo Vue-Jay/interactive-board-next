@@ -26,7 +26,11 @@ let chrome,ws,profileDir;const results=[];const pending=new Map();const browserE
 const send=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}));});
 const evaluate=async expression=>{const r=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result?.value;};
 const touch=async(x,y)=>{await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:1}]});await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});};
-const touchSelector=async(selector)=>{const pos=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return null;const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,visible:r.width>0&&r.height>0}})()`);assert.ok(pos?.visible,'Touch target missing: '+selector);await touch(pos.x,pos.y);};
+const touchSelector=async(selector)=>{
+ const pos=await evaluate(`(()=>{const e=[...document.querySelectorAll(${JSON.stringify(selector)})].find(node=>node.getClientRects().length&&node.getBoundingClientRect().width>0);if(!e)return null;e.scrollIntoView({block:'nearest',inline:'nearest'});const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;return {x,y,hittable:e.contains(document.elementFromPoint(x,y))}})()`);
+ assert.ok(pos?.hittable,'Touch target hidden, covered, or missing: '+selector);await touch(pos.x,pos.y);
+};
+const boardsNav=':is(.lectris-mobile-bottom,.lectris-workspace-sidebar) button[aria-label="Доски"]';
 const wait=async(expression,description,timeout=20000)=>{const start=Date.now();while(Date.now()-start<timeout){if(await evaluate(expression))return;await sleep(120);}throw Error(description);};
 const capture=async name=>{try{const data=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});const raw=Buffer.from(data.data,'base64');assert.ok(raw.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),'Invalid screenshot PNG');await mkdir(output,{recursive:true});const filename=name.replace(/[^a-z0-9_-]/gi,'_')+'.png';await writeFile(path.join(output,filename),raw);return {status:'captured',file:filename};}catch(e){return {status:'missing',error:String(e)};}};
 const check=async(name,fn)=>{const start=Date.now();try{const detail=await fn();const screenshot=await capture(name);const status=screenshot.status==='captured'?'passed':'blocked';results.push({name,status,durationMs:Date.now()-start,detail,screenshot});console.log(status.toUpperCase(),name);}catch(e){const screenshot=await capture(name+'-failure');results.push({name,status:'failed',durationMs:Date.now()-start,error:String(e),screenshot});console.error('FAIL',name,String(e));}};
@@ -61,7 +65,7 @@ try{
     // Reset the route to make this test independent of previous navigation.
     await send('Page.navigate',{url});
     await wait('!!document.querySelector(".lektrus-calendar-grid")','Workspace did not reload');
-    await touchSelector('.lectris-mobile-bottom button[aria-label="Доски"]');
+    await touchSelector(boardsNav);
     await wait('!!document.querySelector(".lectris-library-new")','Board list unavailable');
     await touchSelector('.lectris-library-new');
     await wait('!!document.querySelector(".lektrus-create-dialog input")','Board creation dialog missing');
@@ -90,8 +94,8 @@ try{
     await wait(savedInk,'Real touch pen stroke was not persisted in local board document',15000);
     const firstInk=await evaluate(savedInk);
     const boardButton=async selector=>{
-      const position=await evaluate(`(()=>{const f=document.querySelector('.lektrus-browser-board-frame'),e=f?.contentDocument?.querySelector(${JSON.stringify(selector)});if(!e)return null;const r=e.getBoundingClientRect(),fr=f.getBoundingClientRect(),p={x:r.left+r.width/2,y:r.top+r.height/2};return f.parentElement.dataset.rotated==='true'?{x:fr.right-p.y,y:fr.top+p.x}:{x:fr.left+p.x,y:fr.top+p.y}})()`);
-      assert.ok(position,'Board button missing: '+selector);
+      const position=await evaluate(`(()=>{const f=document.querySelector('.lektrus-browser-board-frame'),d=f.contentDocument,e=[...d.querySelectorAll(${JSON.stringify(selector)})].find(n=>n.getClientRects().length&&n.getBoundingClientRect().width>0);if(!e)return null;e.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});const r=e.getBoundingClientRect(),fr=f.getBoundingClientRect(),p={x:r.left+r.width/2,y:r.top+r.height/2},hit=d.elementFromPoint(p.x,p.y);if(!e.contains(hit))return {error:true,button:e.outerHTML.slice(0,250),hit:hit?.outerHTML.slice(0,250),rect:r.toJSON()};return f.parentElement.dataset.rotated==='true'?{x:fr.right-p.y,y:fr.top+p.x}:{x:fr.left+p.x,y:fr.top+p.y}})()`);
+      assert.ok(position&&!position.error,'Board button not hittable: '+selector+' '+JSON.stringify(position));
       await touch(position.x,position.y);
     };
     await boardButton('button[aria-label="Отменить"]');
@@ -100,6 +104,24 @@ try{
     await wait(`!!(${savedInk})`,'Redo did not restore the stroke',10000);
     const restoredInk=await evaluate(savedInk);
     assert.equal(restoredInk.points,firstInk.points,'Redo changed the stroke point count');
+    if(p.name==='small-phone'){
+      // A second finger can arrive while a one-finger erasure is already
+      // checkpointed. Pinch must restore the exact original ink, not one more
+      // copy of it.
+      const allInk=`(()=>{const w=document.querySelector('.lektrus-browser-board-frame').contentWindow;const data=JSON.parse(w.localStorage.getItem(${JSON.stringify(firstInk.key)}));return data.items.filter(x=>x.kind==='pen'||x.kind==='marker')})()`;
+      const baseline=JSON.stringify(await evaluate(allInk));
+      const mid=drawing.points[4], toScreen=(dx,dy,id)=>{const x=mid.x+dx,y=mid.y+dy;return {...(frame.rotated?{x:frame.right-y,y:frame.top+x}:{x:frame.left+x,y:frame.top+y}),id};};
+      await boardButton('[data-interface-control="eraser"]');
+      await wait('document.querySelector(".lektrus-browser-board-frame").contentDocument.querySelector("section.board").classList.contains("board-tool-eraser")','Active tool did not switch to eraser');
+      const erasing=toScreen(0,8,1);
+      await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[toScreen(0,-12,1)]});
+      for(const dy of [-7,-2,3,8]){await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[toScreen(0,dy,1)]});await sleep(35);}
+      await wait(`JSON.stringify(${allInk})!==${JSON.stringify(baseline)}`,'First finger did not alter persisted ink before pinch',5000);
+      await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[erasing,toScreen(24,8,2)]});
+      await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[erasing,toScreen(32,8,2)]});
+      await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await wait(`JSON.stringify(${allInk})===${JSON.stringify(baseline)}`,'Pinch during erase changed original ink after cancellation',5000);
+    }
     // Switch out of drawing mode before pinching to avoid accidental ink.
     const selectPoint=await evaluate(`(()=>{const f=document.querySelector('.lektrus-browser-board-frame'),d=f.contentDocument,e=[...d.querySelectorAll('[data-interface-control="select"]')].find(x=>x.getBoundingClientRect().width>0);if(!e)return null;const r=e.getBoundingClientRect(),fr=f.getBoundingClientRect(),p={x:r.left+r.width/2,y:r.top+r.height/2};return f.parentElement.dataset.rotated==='true'?{x:fr.right-p.y,y:fr.top+p.x}:{x:fr.left+p.x,y:fr.top+p.y}})()`);
     assert.ok(selectPoint,'Select tool unavailable before pinch');
@@ -120,21 +142,26 @@ try{
     await wait(`!!(${savedInk})`,'Pen stroke missing after board reload',15000);
     const reloadedInk=await evaluate(savedInk);
     assert.equal(reloadedInk.points,firstInk.points,'Reload altered persisted ink geometry');
-    return {boardTitle:title,createdBy:'physical touch',stroke:'physical CDP gesture',pinch:'physical two-finger zoom',reloadPersistence:true};
+    return {boardTitle:title,createdBy:'physical touch',stroke:'physical CDP gesture',pinch:'physical two-finger zoom',eraserCancelledOnPinch:p.name==='small-phone'?'exact ink restored':'not exercised',reloadPersistence:true};
    });
    await check(tag+'-keyboard-outside-tap',async()=>{
     await send('Page.navigate',{url});
     await wait('!!document.querySelector(".lektrus-calendar-grid")','Workspace missing for keyboard check');
-    await touchSelector('.lectris-mobile-bottom button[aria-label="Ещё разделы"]');
-    await wait('!!document.querySelector(".lektrus-more-page-search input")','More-page search missing');
-    await touchSelector('.lektrus-more-page-search input');
-    assert.equal(await evaluate('document.activeElement===document.querySelector(".lektrus-more-page-search input")'),true,'Search input not focused');
+    const more='.lectris-mobile-bottom button[aria-label="Ещё разделы"]';
+    const compact=await evaluate(`!!document.querySelector(${JSON.stringify(more)})?.getClientRects().length`);
+    const field=compact?'.lektrus-more-page-search input':'input[aria-label="Поиск досок"]';
+    const heading=compact?'.lektrus-more-page-title h1':'.lectris-library-section-title h2';
+    const input=`document.querySelector(${JSON.stringify(field)})`;
+    await touchSelector(compact?more:boardsNav);
+    await wait(`!!${input}`,'Search field missing');
+    await touchSelector(field);
+    assert.equal(await evaluate(`document.activeElement===${input}`),true,'Search input not focused');
     await send('Input.insertText',{text:'Настройки'});
-    assert.equal(await evaluate('document.querySelector(".lektrus-more-page-search input").value'),'Настройки');
-    await touchSelector('.lektrus-more-page-title h1');
-    await wait('document.activeElement!==document.querySelector(".lektrus-more-page-search input")','Outside touch did not dismiss input focus');
-    assert.equal(await evaluate('document.querySelector(".lektrus-more-page-search input").value'),'Настройки','Outside tap discarded search input');
-    return {outsideTouchBlurred:true,searchValuePreserved:true};
+    assert.equal(await evaluate(`${input}.value`),'Настройки');
+    await touchSelector(heading);
+    await wait(`document.activeElement!==${input}`,'Outside touch did not dismiss input focus');
+    assert.equal(await evaluate(`${input}.value`),'Настройки','Outside tap discarded search input');
+    return {outsideTouchBlurred:true,searchValuePreserved:true,layout:compact?'mobile':'sidebar'};
    });
    await check(tag+'-touch-storm',async()=>{
     await send('Page.navigate',{url});
