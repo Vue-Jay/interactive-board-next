@@ -1566,7 +1566,11 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                         and independent_ink_keys(delta, ink_gesture, ordered_erase=True)):
                     # Compact point suffixes avoid rejecting a complete recent
                     # chain just because its expanded strokes exceed 1 MiB.
-                    chain = request.app.state.document_deltas.chain(board_id, expected_version, current_version, True)
+                    # Only pen/marker writes (never erasure or other edits) may
+                    # inspect a longer bounded local chain after reconnect.
+                    chain = request.app.state.document_deltas.chain(
+                        board_id, expected_version, current_version, True,
+                        independent_draw=not ink_gesture.startswith("erase:"))
                     if diagnostics is not None:
                         diagnostics["conflict_reason"] = "history_gap" if chain is None else "overlap_or_order"
                     if chain is not None:

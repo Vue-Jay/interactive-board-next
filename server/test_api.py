@@ -703,6 +703,38 @@ async def test_disjoint_ink_commits_keep_permissions_order_and_erasure(client):
 
 
 @pytest.mark.asyncio
+async def test_offline_independent_marker_over_ten_committed_revisions(client):
+    _, owner=await sign_in(client,"teacher@example.test")
+    _, pupil=await sign_in(client,"student@example.test")
+    root="/api/v1/boards/"+(await client.post("/api/v1/boards",headers=owner,json={"title":"Offline independent marker"})).json()["id"]
+    assert (await client.post(root+"/invitations",headers=owner,json={"email":"student@example.test","role":"editor","participant_role":"student"})).status_code==200
+    url=root+"/document?version_only=true"
+    def stroke(key,actor,kind="pen"):
+        return {"id":key,"kind":kind,"createdBy":str(actor),"x":0,"y":0,"width":10,"height":10,"points":[{"x":0,"y":0},{"x":1,"y":1}]}
+    async def patch(headers,version,item,opt=True):
+        return await client.patch(url+"&ink_gesture="+item["id"]+("&disjoint_ink_rebase=true" if opt else ""),
+             headers=headers,json={"expected_version":version,"delta":{"items":{"upsert":[item]}}})
+    assert (await client.put(url,headers=owner,json={"expected_version":0,"document":{"version":1,"items":[]}})).status_code==200
+    assert (await client.patch(url,headers=owner,json={"expected_version":1,"delta":{"set":{"preview":"current"}}})).status_code==200
+    teacher_items=[stroke("teacher-"+str(i),TEACHER) for i in range(10)]
+    for i,item in enumerate(teacher_items):
+        assert (await patch(owner,2+i,item)).json()=={"version":3+i}
+    marker=stroke("guest-marker",STUDENT,"marker")
+    assert (await patch(pupil,2,marker,False)).status_code==409
+    # The ordinary wire recovery protocol must retain its eight-part limit.
+    assert "patches" not in (await client.get(root+"/document?since_version=2",headers=pupil)).json()
+    accepted=await patch(pupil,2,marker)
+    assert accepted.status_code==200,accepted.text
+    assert accepted.json()=={"version":13,"rebased":True}
+    # A stale conflicting or forged write cannot bypass provenance and rights.
+    assert (await patch(pupil,2,teacher_items[0])).status_code==409
+    forged=stroke("forged-marker",TEACHER,"marker")
+    assert (await patch(pupil,2,forged)).status_code==403
+    row=(await client.get(root+"/document",headers=owner)).json()
+    assert row["version"]==13 and row["document"]["items"]==teacher_items+[marker]
+
+
+@pytest.mark.asyncio
 async def test_committed_ink_cache_visible_before_pool_release(client, monkeypatch):
     _, owner = await sign_in(client, "teacher@example.test")
     _, pupil = await sign_in(client, "student@example.test")

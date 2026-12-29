@@ -171,6 +171,22 @@ class DocumentDeltaTests(unittest.TestCase):
         self.assertLessEqual(len(history.entries), MAX_HISTORY_ENTRIES)
         self.assertIsNone(history.chain("board", 1, 4))
 
+    def test_draw_rebase_chain_has_separate_bounded_proof_window(self):
+        history = DeltaHistory()
+        for rev in range(343,353):
+            history.remember("board",rev,{"items":{"upsert":[{"id":str(rev),"kind":"pen"}]}})
+        self.assertIsNone(history.chain("board",342,352,True))
+        chain = history.chain("board",342,352,True,independent_draw=True)
+        self.assertEqual(len(chain),10)
+        self.assertEqual(rebase_disjoint_ink({"items":{"upsert":[{"id":"guest","kind":"marker"}]}},"guest",chain),
+                         {"items":{"upsert":[{"id":"guest","kind":"marker"}]}})
+        self.assertIsNone(history.chain("board",336,353,True,independent_draw=True))
+        history.entries.pop(("board",347))
+        self.assertIsNone(history.chain("board",342,352,True,independent_draw=True))
+        for rev in range(343,353):
+            history.remember("large",rev,{"items":{"upsert":[{"id":str(rev),"kind":"pen","data":"x"*110000}]}})
+        self.assertIsNone(history.chain("large",342,352,True,independent_draw=True))
+
 
 class InkHistoryLoadTests(unittest.IsolatedAsyncioTestCase):
     async def test_dense_eraser_history_matches_styles_in_linear_work(self):

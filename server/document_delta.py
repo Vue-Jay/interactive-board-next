@@ -10,6 +10,10 @@ MAX_DELTA_BYTES = 1024 * 1024
 MAX_HISTORY_BYTES = 8 * 1024 * 1024
 MAX_HISTORY_ENTRIES = 256
 MAX_CHAIN = 8
+# Fetching patches to the browser stays at eight revisions. A recent offline
+# pen/marker may safely prove its independence over twice that span locally,
+# with the same 1 MiB aggregate byte limit and no additional cache retention.
+MAX_INDEPENDENT_DRAW_CHAIN = 2 * MAX_CHAIN
 # Whole committed snapshot envelope; geometry proof has its own smaller budget.
 MAX_CUT_BASE_BYTES = 2 * 1024 * 1024
 MAX_CUT_BASE_ITEMS = 4000
@@ -438,10 +442,10 @@ class DeltaHistory:
     def cut_base(self, board_id, version):
         return replay_cut_base(self.cut_base_plan(board_id, version))
 
-    def chain(self, board_id, base: int, version: int, point_deltas: bool = False):
+    def chain(self, board_id, base: int, version: int, point_deltas: bool = False, *, independent_draw: bool = False):
         if base == version:
             return []
-        if not 0 < version - base <= MAX_CHAIN:
+        if not 0 < version - base <= (MAX_INDEPENDENT_DRAW_CHAIN if independent_draw else MAX_CHAIN):
             return None
         result, size = [], 0
         for revision in range(base + 1, version + 1):
