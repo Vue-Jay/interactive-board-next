@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "c6f7da747a3a94ebaab0e950bfda2b4657e9dbed",
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "sourceName": "Grand Principality of Moscow",
+  "sourceWikidata": "Q170770",
+  "entityId": "13a2923d4114891436c8ac727cdd89ce1646f0ee09ffc34f228d54a433a1aaa6",
+  "rows": [
+    {
+      "findingId": "24b362b40ba9109142e8",
+      "sourceIndex": 5994,
+      "sourceFrom": 1294,
+      "sourceTo": 1304,
+      "previousRevisionId": "ace9a9dcfdc0e1523ba7f3983fc96ca1513fa2f352d93634b4a6614395a1aca9",
+      "geometryId": "9ff84eac570d552e29afb052faebf3d9b8a5ff81325d2c1e1586f4fa8f65940c",
+      "segments": [
+        [
+          1294,
+          1304
+        ]
+      ]
+    },
+    {
+      "findingId": "fe71806258b1cda15791",
+      "sourceIndex": 6064,
+      "sourceFrom": 1305,
+      "sourceTo": 1313,
+      "previousRevisionId": "3c69a061703c18c5ee688b5460d06c775459b4ba5b869a38e43320e6ee8e41ef",
+      "geometryId": "c78f842a627fbf3605a2a62bf0353d0b665310f4e325079b8cb6105241e7605d",
+      "segments": [
+        [
+          1305,
+          1313
+        ]
+      ]
+    },
+    {
+      "findingId": "237b5799ff3d162d860e",
+      "sourceIndex": 6171,
+      "sourceFrom": 1314,
+      "sourceTo": 1332,
+      "previousRevisionId": "1da818beb62cc09a1b7a47c83e7a953c02945ac600660b0121417299c16c5aad",
+      "geometryId": "995221817d0ec78e14c3b171a4a5157e08cead624fb91bc1bc6065d8870b10d2",
+      "segments": [
+        [
+          1314,
+          1327
+        ],
+        [
+          1328,
+          1332
+        ]
+      ]
+    }
+  ],
+  "baselineBlocks": [
+    {
+      "from": 1201,
+      "to": 1300,
+      "file": "packs/21d7613bdb685b92fc67a3cd9dd60f36e43262fbdfa784d7cb00a1bf8e26cff4.json",
+      "sha256": "21d7613bdb685b92fc67a3cd9dd60f36e43262fbdfa784d7cb00a1bf8e26cff4"
+    },
+    {
+      "from": 1301,
+      "to": 1400,
+      "file": "packs/a83b57f0d8e29abd40ba3edcdf8564d358231ad14b25cca17c76860949037d71.json",
+      "sha256": "a83b57f0d8e29abd40ba3edcdf8564d358231ad14b25cca17c76860949037d71"
+    }
+  ],
+  "annualLabelClarifications": 34,
+  "unchangedControlYears": 9,
+  "sources": [
+    {
+      "url": "https://iriran.ru/sites/default/files/2022-06/Rus_k2021_.pdf",
+      "note": "Горский, ИРИ РАН, 2021"
+    },
+    {
+      "url": "https://bigenc.ru/l/istoriia-moskovskogo-kniazhestva-e21111",
+      "note": "БРЭ, 1317–22, Владимирский стол"
+    },
+    {
+      "url": "https://www.pravenc.ru/text/2564236.html",
+      "note": "Православная энциклопедия, 1328 раздел великого княжения"
+    }
+  ],
+  "territorialClosures": 0,
+  "discoveryClosures": 0
+}

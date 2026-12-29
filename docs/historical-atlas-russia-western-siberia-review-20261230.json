@@ -1,0 +1,339 @@
+{
+  "schemaVersion": 1,
+  "baseCommit": "88b052ae3504232e3a966de3819aa613ec06efb5",
+  "integrationPrerequisite": "Prior Eastern Georgia review exports actual editorialSegments; new patch hunk based on original builder text.",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "patchSha256": "3c9d8e2d3815dac08794d27103a873d28bd040e2355bb9636b40dbf3ffc5f047",
+  "status": "candidate-historical-chronology-and-local-control-review; 1588–1598 geographic scope unresolved; full generated and browser acceptance pending",
+  "counts": {
+    "annualCardsReviewedLocally": 176,
+    "SiberianAnnualCards": 159,
+    "RussianAnnualCards": 17,
+    "sourceRecords": 14,
+    "unchanged1599AnnualContent": 1,
+    "annualPost1587SourceAbsenceDocumented": 11,
+    "sourceCoordinatesChanged": 0,
+    "historicalFindingClosed": 0,
+    "territorialFindingClosed": 0
+  },
+  "records": [
+    {
+      "sourceIndex": 7084,
+      "sourceName": "Khanate of Sibir",
+      "sourceWikidata": "Q190513",
+      "sourceWikipedia": "Khanate of Sibir",
+      "sourceSeshatId": "",
+      "sourceFrom": 1429,
+      "sourceTo": 1439,
+      "geometryId": "89b74e65d357a40e45457dc3e11cf9a937c126c5304fd58deb759613f859663b",
+      "entityId": "11bacb78a439a362933de4b8d86497355aa70bb4a21ee0d1238bee7cc5732d2c",
+      "from": 1429,
+      "to": 1439,
+      "baselineRevision": "a82f3708564311bdc32b90e403a683865e195537aa36e04db0c75e8d92508b68",
+      "discoveryFinding": "67411ae5c33e1e53a09b",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 11
+    },
+    {
+      "sourceIndex": 7182,
+      "sourceName": "Khanate of Sibir",
+      "sourceWikidata": "Q190513",
+      "sourceWikipedia": "Khanate of Sibir",
+      "sourceSeshatId": "",
+      "sourceFrom": 1440,
+      "sourceTo": 1449,
+      "geometryId": "53d6e8a5546b2aef373461657bb1a121d7a8d1c19f715cb7cc1539799b83aad6",
+      "entityId": "11bacb78a439a362933de4b8d86497355aa70bb4a21ee0d1238bee7cc5732d2c",
+      "from": 1440,
+      "to": 1449,
+      "baselineRevision": "4c4d1ab434051401d29c1fa3133cf3c2640c86509c20f9c507708fca85f57c31",
+      "discoveryFinding": "61210fde63509cc0baf6",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 10
+    },
+    {
+      "sourceIndex": 7222,
+      "sourceName": "Khanate of Sibir",
+      "sourceWikidata": "Q190513",
+      "sourceWikipedia": "Khanate of Sibir",
+      "sourceSeshatId": "",
+      "sourceFrom": 1450,
+      "sourceTo": 1474,
+      "geometryId": "0a67801c14505f153f59badc4ff7f41dbf82dce1cb96068f95dec72c4664f59d",
+      "entityId": "11bacb78a439a362933de4b8d86497355aa70bb4a21ee0d1238bee7cc5732d2c",
+      "from": 1450,
+      "to": 1474,
+      "baselineRevision": "b77fa0bf3a4869457d8d1329d74153475eb25a5da0141c83dc1c47b2064a51ac",
+      "discoveryFinding": "be373f026f247ef36410",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 25
+    },
+    {
+      "sourceIndex": 7489,
+      "sourceName": "Khanate of Sibir",
+      "sourceWikidata": "Q190513",
+      "sourceWikipedia": "Khanate of Sibir",
+      "sourceSeshatId": "",
+      "sourceFrom": 1475,
+      "sourceTo": 1481,
+      "geometryId": "e52f3b2a560539533a774758e3aa5bbb2d570f6e5d8a774bbda35e6dc76d383c",
+      "entityId": "11bacb78a439a362933de4b8d86497355aa70bb4a21ee0d1238bee7cc5732d2c",
+      "from": 1475,
+      "to": 1481,
+      "baselineRevision": "2130c871e38e081f234e7db991ec46af95e98cbbc633ea6a0c55ffdede1255bc",
+      "discoveryFinding": "349d6afb34e75727bcf3",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 7
+    },
+    {
+      "sourceIndex": 7552,
+      "sourceName": "Khanate of Sibir",
+      "sourceWikidata": "Q190513",
+      "sourceWikipedia": "Khanate of Sibir",
+      "sourceSeshatId": "",
+      "sourceFrom": 1482,
+      "sourceTo": 1486,
+      "geometryId": "1eae170b02fbbc9c2d6348a52710023b597dca6b17de840338c6c367731f6af2",
+      "entityId": "11bacb78a439a362933de4b8d86497355aa70bb4a21ee0d1238bee7cc5732d2c",
+      "from": 1482,
+      "to": 1486,
+      "baselineRevision": "22ae499b50df58736260f2f33787c5257afe0818c5c3fb4f964d0116635675b6",
+      "discoveryFinding": "89c1b895db4afdf2cd61",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 5
+    },
+    {
+      "sourceIndex": 7556,
+      "sourceName": "Khanate of Sibir",
+      "sourceWikidata": "Q190513",
+      "sourceWikipedia": "Khanate of Sibir",
+      "sourceSeshatId": "",
+      "sourceFrom": 1487,
+      "sourceTo": 1491,
+      "geometryId": "c31a1bd4f65214ff01a57c058ee7a7f1b3bf8daf9136fb89819fa266a4e23800",
+      "entityId": "11bacb78a439a362933de4b8d86497355aa70bb4a21ee0d1238bee7cc5732d2c",
+      "from": 1487,
+      "to": 1491,
+      "baselineRevision": "7ec7510b326cc12c5242fe1edea9647b0b8eb17ffdc5e50caca21f6b482b32aa",
+      "discoveryFinding": "28c4621c210f53326c47",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 5
+    },
+    {
+      "sourceIndex": 7605,
+      "sourceName": "Khanate of Sibir",
+      "sourceWikidata": "Q190513",
+      "sourceWikipedia": "Khanate of Sibir",
+      "sourceSeshatId": "ru_sibir_khanate",
+      "sourceFrom": 1492,
+      "sourceTo": 1496,
+      "geometryId": "c31a1bd4f65214ff01a57c058ee7a7f1b3bf8daf9136fb89819fa266a4e23800",
+      "entityId": "11bacb78a439a362933de4b8d86497355aa70bb4a21ee0d1238bee7cc5732d2c",
+      "from": 1492,
+      "to": 1496,
+      "baselineRevision": "b95913467dd4200c0cba78333d6164b49c1670ce36ff5e4e58a2acb0bed370ff",
+      "discoveryFinding": "13f869ca197569b523f7",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 5
+    },
+    {
+      "sourceIndex": 7667,
+      "sourceName": "Khanate of Sibir",
+      "sourceWikidata": "Q190513",
+      "sourceWikipedia": "Khanate of Sibir",
+      "sourceSeshatId": "ru_sibir_khanate",
+      "sourceFrom": 1497,
+      "sourceTo": 1520,
+      "geometryId": "6107fb48ee887b6a98c254038e49b07b42d0582ed03e7146b0cb370abdd79dfc",
+      "entityId": "11bacb78a439a362933de4b8d86497355aa70bb4a21ee0d1238bee7cc5732d2c",
+      "from": 1497,
+      "to": 1520,
+      "baselineRevision": "56b4028faea57dff5bd5226bbdefb4b1aaeb8b8c30be34f59cb6ba5bd5adb3bd",
+      "discoveryFinding": "d1d9646fc373bd2ed861",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 24
+    },
+    {
+      "sourceIndex": 7934,
+      "sourceName": "Khanate of Sibir",
+      "sourceWikidata": "Q190513",
+      "sourceWikipedia": "Khanate of Sibir",
+      "sourceSeshatId": "ru_sibir_khanate",
+      "sourceFrom": 1521,
+      "sourceTo": 1555,
+      "geometryId": "d1658348ff5c183cb9242aa9deb1120a7033646307e3be91fd1465043e99b22e",
+      "entityId": "11bacb78a439a362933de4b8d86497355aa70bb4a21ee0d1238bee7cc5732d2c",
+      "from": 1521,
+      "to": 1555,
+      "baselineRevision": "d8d7fb5d8fdae37a7c477904a40bd04c60f356b392d99f66beb23fe764d5297a",
+      "discoveryFinding": "8079952cad44b572e394",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 35
+    },
+    {
+      "sourceIndex": 8236,
+      "sourceName": "Khanate of Sibir",
+      "sourceWikidata": "Q190513",
+      "sourceWikipedia": "Khanate of Sibir",
+      "sourceSeshatId": "ru_sibir_khanate",
+      "sourceFrom": 1556,
+      "sourceTo": 1581,
+      "geometryId": "996d33f37e924c534af502f33c1e371a73e0cd272c1cc77e2ee6eaf2ce8e770b",
+      "entityId": "11bacb78a439a362933de4b8d86497355aa70bb4a21ee0d1238bee7cc5732d2c",
+      "from": 1556,
+      "to": 1581,
+      "baselineRevision": "6b39a4c203cf87d8ffc9f3506753915f8d0daa92205fc5ee26fcb4ac3390ec3f",
+      "discoveryFinding": "ab0629ba75dca5e13d9a",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 26
+    },
+    {
+      "sourceIndex": 8387,
+      "sourceName": "Khanate of Sibir",
+      "sourceWikidata": "Q190513",
+      "sourceWikipedia": "Khanate of Sibir",
+      "sourceSeshatId": "ru_sibir_khanate",
+      "sourceFrom": 1582,
+      "sourceTo": 1587,
+      "geometryId": "51805a5811ffe026061676cd4f3c52faed8a3fcb45ef165183dd5e0a5cf655fe",
+      "entityId": "11bacb78a439a362933de4b8d86497355aa70bb4a21ee0d1238bee7cc5732d2c",
+      "from": 1582,
+      "to": 1587,
+      "baselineRevision": "a227964c99123069c64d3023e762b432d329c698a40d96732397626b42b11815",
+      "discoveryFinding": "a89889fde8106c8c08fe",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 6
+    },
+    {
+      "sourceIndex": 8406,
+      "sourceName": "Tsardom of Russia",
+      "sourceWikidata": "Q186096",
+      "sourceWikipedia": "Tsardom of Russia",
+      "sourceSeshatId": "ru_moskva_rurik_dyn",
+      "sourceFrom": 1582,
+      "sourceTo": 1587,
+      "geometryId": "beaf35ba718f6d921aa64d36623b4af2fc03e9b18fcb32e5c3216ce9dcabd83f",
+      "entityId": "5267469e511bbcf15c08a85aabd1900072ec4293246fe599b20d01e1ef5e4a3f",
+      "from": 1582,
+      "to": 1587,
+      "baselineRevision": "8bcd657a7e9612a1e414627e1f812173832cf7c46e84097420d9fe5b1dd93523",
+      "discoveryFinding": "64baa448b9255bb41d4a",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 6
+    },
+    {
+      "sourceIndex": 8427,
+      "sourceName": "Tsardom of Russia",
+      "sourceWikidata": "Q186096",
+      "sourceWikipedia": "Tsardom of Russia",
+      "sourceSeshatId": "ru_moskva_rurik_dyn",
+      "sourceFrom": 1588,
+      "sourceTo": 1594,
+      "geometryId": "fcae369914849959a18f99147108feb6a23b2fc6f84cf3c464a02fc53755512a",
+      "entityId": "5267469e511bbcf15c08a85aabd1900072ec4293246fe599b20d01e1ef5e4a3f",
+      "from": 1588,
+      "to": 1594,
+      "baselineRevision": "5323ea8505598e4780ac434fbd886ce191d71cfad7a61d84821bf3fb9422ceae",
+      "discoveryFinding": "86e2885378b2ae674e23",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 7
+    },
+    {
+      "sourceIndex": 8464,
+      "sourceName": "Tsardom of Russia",
+      "sourceWikidata": "Q186096",
+      "sourceWikipedia": "Tsardom of Russia",
+      "sourceSeshatId": "ru_moskva_rurik_dyn",
+      "sourceFrom": 1595,
+      "sourceTo": 1599,
+      "geometryId": "18ed99018e5ed1139aa2ccda300f940beee3fba39501cb70ce6663bb426d58fe",
+      "entityId": "5267469e511bbcf15c08a85aabd1900072ec4293246fe599b20d01e1ef5e4a3f",
+      "from": 1595,
+      "to": 1598,
+      "baselineRevision": "25962c69c543f118d899896d5d81af9c2d27f132fa7fa94dacc49d19f8b51479",
+      "discoveryFinding": "9974671b5762cf07b29d",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 4
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://tatarica.org/ru/razdely/istoriya/srednie-veka/gosudarstva/sibirskoe-hanstvo",
+      "kind": "Institute of Tatar Encyclopedia and Regional Studies historical reference",
+      "fact": "Early western Siberian formations, Chingi-Tura, 1495 dynastic transition to Kashlyk, 1555 request, 1563 dynasty change, campaign chronology. Avoid its unconfirmed claim of Kuchum death in 1598; scholarly/primary record establishes defeat not death."
+    },
+    {
+      "url": "https://geohyst.ru/node/3291",
+      "kind": "Reproduction of Soviet Historical Encyclopedia account, Tyumen Khanate",
+      "fact": "Tyumen-centred formation, Ibak death in 1495, Taibugid centre at Kashlyk, later consolidation. Distinguishes historical naming conventions."
+    },
+    {
+      "url": "https://niv.ru/doc/encyclopedia/bse/articles/9548/sibirskoe-hanstvo.htm",
+      "kind": "Great Soviet Encyclopedia, scholarly historical synthesis",
+      "fact": "1555, 1563, 1572 rupture broad chronology, 1582 capture, Tyumen 1586, Tobolsk 1587, Kuchum continued to 1598."
+    },
+    {
+      "url": "https://goldhorde.ru/wp-content/uploads/2022/03/%D0%97%D0%9E-1-2022-184-211.pdf#page=3",
+      "kind": "A.V. Belyakov, Golden Horde Review, 2022 vol10 no1 p184–211; transcribes and cites original archive charters",
+      "fact": "1555 tribute arrangement; local oath first half 1557; 1563 Murtaza hypothesis versus standard Kuchum timeline. RGADA f166 op1 book14 fol83: Ivan IV charter dated October 7080 / Hijra 979 (1571); refusal of tribute 1572 or 1573. Dates preserved as range where uncertain."
+    },
+    {
+      "url": "https://www.prlib.ru/history/619312",
+      "kind": "Presidential Library chronology",
+      "fact": "1582 Yermak victory and 1587 foundation of Tobolsk; the state border cannot be inferred."
+    },
+    {
+      "url": "https://www.prlib.ru/node/682502",
+      "kind": "Presidential Library historical documents collection",
+      "fact": "Yermak chronological collection, death dated 1585; competing published campaign dates distinguished."
+    },
+    {
+      "url": "https://echovek.ru/en/node/2580",
+      "kind": "Y.G. Solodkin, Echo of Centuries no1 2024, textual analysis of Esipov/Pogodin chronicle traditions",
+      "fact": "Russian detachment left Isker in 1585; Ali, then Seidyak occupied it; exact sequence/end debated. Distinguishes Russian fortress foundation from local control."
+    },
+    {
+      "url": "https://journals.eco-vector.com/2311-1402/article/view/49369/ru_RU",
+      "kind": "Scholarly source-critical study of the 1598 defeat based on contemporary dispatches and later chronicles",
+      "fact": "Kuchum defeated 1598, escaped, fate not definitely established."
+    },
+    {
+      "url": "https://docs.historyrussia.org/ru/nodes/344762",
+      "kind": "Primary-document archival catalogue; Historical Acts vol2, SPb 1841 edition, not full scanned folio",
+      "fact": "4 Sep 1598 named register of captured Kuchum family and followers."
+    },
+    {
+      "url": "https://www.tobolsk-expedition.ru/digest/Siberian_digest_vol.6.pdf#page=93",
+      "kind": "Tobolsk research station UrO RAS archaeological survey",
+      "fact": "Historic Isker site about 16.4km from Tobolsk Kremlin; not an exact annual regional boundary."
+    },
+    {
+      "url": "https://www.wikidata.org/wiki/Q20527253",
+      "kind": "Approximate mapped heritage locator, coordinate imported from Wikivoyage; corroborated broadly by museum/archaeological site description, not a primary cadastral survey",
+      "fact": "Approximate Isker point 68.52 E 58.149 N used only as geographic screening anchor without adding a marker or exact footprint."
+    }
+  ],
+  "geographicLimits": {
+    "until1581": "159 candidate source-year polygons: all Siberian source outlines 1429–1587 cover a Yamal screening point [70,71]; until 1581 they also cover approximate modern Tyumen [65.54,57.15] and Tobolsk [68.25,58.2]. This is not uniform administration evidence.",
+    "from1582": "Source 8387 omits modern Tyumen and Tobolsk points beginning 1582 despite forts not founded until 1586 and 1587. Russian source 8406 covers former Isker and the city points throughout 1582–1587. Source criticism specifically disputes continuous control after Russian detachment departure in 1585; no in-year border supplied.",
+    "post1587": "No Sibir source row for 1588–1598; Russian source records respectively 8427 (1588–1594) and 8464 (1595–1599) cover city points. Historical resistance persisted to 1598; the 11 missing years documented, no invented state/geometry or added marker. 1599 content retained unchanged."
+  },
+  "validation": {
+    "local": [
+      "ACTUAL editorialSegments plus validateHistoricalPack, historicalYearState and map adapter on real baseline: all 176 reviewed, all source fields, geometryIDs and coordinates unchanged; wrong QID/hash/sourceIndex/name/year pins rejected. PASS",
+      "11 years 1588–1598 have no separate Siberian row; historical caveat and Russian 1598 document verified; 1599 metadata unchanged, split revision interval only. PASS",
+      "All unrelated full rows and visible layers/coordinates and existing gaps identical for 173 surrounding years. PASS",
+      "Patch dry apply: PASS"
+    ],
+    "fullGenerated": "pending",
+    "browser": "pending",
+    "command": "node scripts/test-lektrus-russia-siberian-chronology.mjs PREVIOUS_PACKAGE_ATLAS NEW_ATLAS",
+    "strictComparison": "Previous accepted package as baseline; no broad allowlist or unrelated source exceptions."
+  }
+}

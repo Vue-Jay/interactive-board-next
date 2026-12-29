@@ -9,6 +9,7 @@ import {gzipSync} from 'node:zlib';
 import polygonClipping from 'polygon-clipping';
 import {capitalInsideCountry} from './atlas-2026-capitals.mjs';
 import {modernStatusRulesFor,modernStatusAt} from './atlas-modern-political-status.mjs';
+import {siberianChronologyCuts,siberianChronologyReview} from './atlas-russia-siberian-chronology.mjs';
 import {easternGeorgiaCuts,easternGeorgiaReview} from './atlas-russia-eastern-georgia.mjs';
 import {kazakhChronologyCuts,kazakhChronologyReview} from './atlas-russia-kazakh-chronology.mjs';
 import {referenceAdmissionWarnings} from './audit-lektrus-atlas-annual.mjs';
@@ -906,6 +907,10 @@ export const historicalTitleCorrections=[
  // The conventional 1136 turning point is not an instantaneous constitutional
  // foundation. Give the earlier Novgorod source rows a neutral dated label,
  // and distinguish the attested change of princes in the transition year.
+ ["Pskov Republic","Q317078",1285,1348,"Pskov Land (developing political autonomy)","Псковская земля (развитие политической самостоятельности)","https://www.drevnyaya.ru/vyp/2026_2/part_4.pdf","Pskov’s political autonomy developed gradually, particularly in the 1320s. The date and meaning of the so-called Bolotovo agreement remain debated; 1348 is a chronicle reference, not a proven date of the republic’s birth or territorial change. This clarification does not invalidate Pskov’s existing institutions.","Политическая самостоятельность Пскова развивалась постепенно, особенно в 1320-е гг. Дата и значение Болотовского соглашения дискуссионны; 1348 г. — дата летописного известия, а не установленная дата возникновения республики или изменения границ. Подпись не отрицает существовавшие псковские институты."],
+ ["Principality of Smolensk","Q1483495",1395,1400,"Smolensk Land (Lithuanian administration of Smolensk from 1395; source outline)","Смоленская земля (Смоленск под властью Литвы с 1395 г.; исходный контур)","https://a-nevsky.ru/library/russkie-zemli-v-xiii-xiv-vekah-puti-politicheskogo-razvitiya3.html","Vytautas captured Smolensk and installed his governor in 1395; Yuri Svyatoslavich regained his throne in 1401. This chronology establishes the city’s administration, not the extent of the entire source outline. The independent polity attribution of this outline remains unverified.","Витовт занял Смоленск и поставил наместника в 1395 г.; Юрий Святославич вернул княжение в 1401 г. Хронология подтверждает власть в городе, но не принадлежность всей исходной заливки. Политическая атрибуция контура остаётся непроверенной."],
+ ["Principality of Smolensk","Q1483495",1404,1406,"Smolensk Land (incorporation into the Grand Duchy of Lithuania in 1404; source outline)","Смоленская земля (включение в ВКЛ в 1404 г.; исходный контур)","https://www.pravenc.ru/text/2875431.html","The remaining principality was incorporated into the Grand Duchy of Lithuania in 1404, while the land retained some local autonomy. The candidate polygon is preserved as an unresolved source outline; it does not certify the border or a separate sovereign state in 1404–1406.","Остатки княжества вошли в состав Великого княжества Литовского в 1404 г., при сохранении местной автономии. Исходный контур остаётся непроверенным: он не удостоверяет границы или существование отдельного суверенного государства в 1404–1406 гг."],
+ ["Grand Principality of Moscow","Q170770",1294,1327,"Principality of Moscow","Московское княжество","https://iriran.ru/sites/default/files/2022-06/Rus_k2021_.pdf","The early Moscow principality must be distinguished from the competing grand princely throne of Vladimir. Yuri Danilovich received the latter in 1317 and lost the khan’s patent in 1322; it was not a continuously held title of the Moscow house in this period. The source outline is not a map of all lands under each grand prince.","Раннее Московское княжество следует отличать от великого княжения Владимирского, за которое шла борьба. Юрий Данилович получил его в 1317 г. и лишился ханского ярлыка в 1322 г.; оно не было постоянно закреплено за московским домом в этот период. Исходный контур не отображает все владения каждого великого князя."],
  ['Novgorod Republic','Q151536',1056,1135,'Novgorod Land (formation of republican institutions)','Новгородская земля (становление республиканского строя)','https://publications.hse.ru/articles/811778062','Republican institutions in Novgorod developed gradually before and after the conventional turning point of 1136. The earlier source outline is labelled as the Novgorod land, not as proof of a fully established republic or exact medieval borders.','Республиканские институты Новгорода складывались постепенно, до и после условного рубежа 1136 г. Ранний контур обозначен как Новгородская земля; он не доказывает ни завершённое республиканское устройство, ни точные средневековые границы.'],
  ['Novgorod Republic','Q151536',1136,1136,'Novgorod Land (1136 change of princes)','Новгородская земля (смена князя в 1136 г.)','https://chronicles.spbiiran.ru/?keys=&mode=1&tags=1136','The Novgorod First Chronicle records Vsevolod Mstislavich detained on 28 May, released from the city on 15 July, and Sviatoslav Olgovich arriving on 19 July 1136. This is a conventional milestone in the formation of the republic, not proof of an instantaneous constitutional or territorial change.','Новгородская первая летопись сообщает о заключении Всеволода Мстиславича 28 мая, отпуске из города 15 июля и прибытии Святослава Ольговича 19 июля 1136 г. Это условная веха становления республики, а не доказательство одномоментного изменения государственного устройства или границ.'],
  ['Ryazan','Q269109',1453,1519,'Grand Principality of Ryazan','Рязанское великое княжество','https://bigenc.ru/c/riazanskoe-kniazhestvo-094c6a','The source name refers to the grand principality, not the city. Political dependence on Moscow increased during this period; this title does not certify the imported borders or uninterrupted sovereignty.','Исходное название относится к великому княжеству, а не к городу. В этот период усиливалась зависимость от Москвы; подпись не удостоверяет границы контура и непрерывную самостоятельность.'],
@@ -970,6 +975,7 @@ export function editorialSegments(base,derived=[]){
  if([6924,7269].includes(base.sourceIndex))cut(1459);
  if([...DUTCH_HOLLAND_GROUPS,...DUTCH_HOLLAND_METRO,...DUTCH_HOLLAND_COLONIES].includes(base.sourceIndex))for(const y of [1807,1811])cut(y);
  if(base.sourceIndex===7187){cut(1454);cut(1462)}
+ for(const boundary of siberianChronologyCuts(base))cut(boundary);
  if(base.role==='polity'&&base.sourceName==='Sultanate of Malacca')cut(1529);
  if(base.role==='polity'&&base.sourceName==='Golden Horde'){cut(1466);cut(1502)}
  // These are sovereignty/administration chronologies, not reconstructed
@@ -1090,6 +1096,8 @@ export function editorialSegments(base,derived=[]){
    note('The Treaty of Saint Petersburg was signed on 25 April / 7 May 1875. Articles I and II exchanged Japanese rights on Sakhalin for the enumerated Kuril islands. This source is not day-dated; its outline is retained as a transitional 1875 source, not a map of the full year or a treaty demarcation.',sakhalinExchangeEvidence.sources,
     'Петербургский договор подписан 25 апреля / 7 мая 1875 г. Статьи I и II закрепили отказ Японии от прав на Сахалин в обмен на перечисленные Курильские острова. День исходного годового среза неизвестен; контур 1875 г. сохранён как переходный, не отражающий неизменную принадлежность в течение года или точное межевание.');
   }
+  const siberianReview=siberianChronologyReview(base,from,to);
+  if(siberianReview){r={...r,name:siberianReview.name,nameRu:siberianReview.nameRu,nameStatus:'reviewed'};note(siberianReview.reason,siberianReview.sources,siberianReview.reasonRu)}
   // Historical legal scope warnings. Keep the immutable source polygon:
   // these independent treaties are not digital cadastral boundary datasets.
 
@@ -1781,6 +1789,12 @@ export function editorialSegments(base,derived=[]){
     r={...r,nameRu:label,nameStatus:'reviewed',...(nonSovereign?{role:'settlement',sourceRole:base.role}:{})};
     note(english,urls,ru);
    };
+   if(base.sourceIndex===7537&&base.sourceName==='Principality of Vladimir-Suzdal'&&base.sourceWikidata==='Q83546'&&base.geometryId==='bcd0232e868f3373bbe94efc5f42ace94d814c36cd16d122c53f1613f2ce2ac6'&&from===1482&&to===1486){
+    regionalLabel('Северо-Восточная Русь (остаточный контур Владимиро-Суздальской земли)',
+     'Dmitry Donskoi bequeathed the grand principality of Vladimir to Vasily in 1389. The pinned 1482–1486 residual outline is fully covered by the same-year Muscovite source outlines. Preserve it as thematic source evidence, not an independent principality or a newly reconstructed boundary.',
+     'В 1389 г. Дмитрий Донской завещал великое княжение Владимирское Василию. Остаточный исходный контур 1482–1486 гг. полностью покрыт московскими контурами тех же лет. Он сохраняется как тематическое свидетельство источника, а не самостоятельное княжество или заново восстановленная граница.',
+     ['https://dgve.igh.ru/uploads/article/file/906/DG2024-285-304.pdf','https://rgada.info/index4.php?Sk=10&T1=&page=4'],true);
+   }
    if(base.sourceName==='Small Horde'&&[9704,9318,9268,9179,9105,8808,8450,8331,8257].includes(base.sourceIndex)){
     regionalLabel('Малая Ногайская Орда (Казыев улус)',
      'The Little Nogai Horde emerged in the mid-sixteenth century; its nomadic range and changing dependencies do not establish fixed borders.',

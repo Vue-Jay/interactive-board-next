@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "c6f7da747a3a94ebaab0e950bfda2b4657e9dbed",
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "findingId": "508f9a731370f068947e",
+  "status": "open-candidate",
+  "sourceIndex": 5918,
+  "previousRevisionId": "190be2a1ee5066535945ae70c50ac290d10c15cc61d78852f74c11acb06594b5",
+  "entityId": "31293e5b10e1ab5c69a4f640b49d97d48e200fba50f48d72bf76bdde77c796a7",
+  "geometryId": "2a6bd46c148143bd7a1247d0d375ec9969a8549be45be9675db2158408ff9951",
+  "sourceFrom": 1285,
+  "sourceTo": 1421,
+  "from": 1285,
+  "to": 1348,
+  "yearlyLabelClarifications": 64,
+  "unchangedControlYears": 77,
+  "baselineBlocks": [
+    {
+      "from": 1201,
+      "to": 1300,
+      "file": "packs/21d7613bdb685b92fc67a3cd9dd60f36e43262fbdfa784d7cb00a1bf8e26cff4.json",
+      "sha256": "21d7613bdb685b92fc67a3cd9dd60f36e43262fbdfa784d7cb00a1bf8e26cff4"
+    },
+    {
+      "from": 1301,
+      "to": 1400,
+      "file": "packs/a83b57f0d8e29abd40ba3edcdf8564d358231ad14b25cca17c76860949037d71.json",
+      "sha256": "a83b57f0d8e29abd40ba3edcdf8564d358231ad14b25cca17c76860949037d71"
+    },
+    {
+      "from": 1401,
+      "to": 1500,
+      "file": "packs/dbb60cf443f751cc149fa9e7ae24feedacb3ead0febdc39ca963add028f86381.json",
+      "sha256": "dbb60cf443f751cc149fa9e7ae24feedacb3ead0febdc39ca963add028f86381"
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://www.drevnyaya.ru/vyp/2026_2/part_4.pdf",
+      "note": "Г. И. Фокин, 2026, DOI 10.25986/IRI.2026.104.2.004. Политическая субъектность усиливается в 1320-е, точная дата соглашения не установлена."
+    },
+    {
+      "url": "https://bigenc.ru/l/istoriia-pskovskoi-respubliki-97173d",
+      "note": "БРЭ, история Псковской республики."
+    }
+  ],
+  "territorialClosures": 0,
+  "discoveryClosures": 0,
+  "reasonRu": "Политическая самостоятельность Пскова развивалась постепенно, особенно в 1320-е гг. Дата и значение Болотовского соглашения дискуссионны; 1348 г. — дата летописного известия, а не установленная дата возникновения республики или изменения границ. Подпись не отрицает существовавшие псковские институты."
+}

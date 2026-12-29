@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "c6f7da747a3a94ebaab0e950bfda2b4657e9dbed",
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "sourceName": "Principality of Smolensk",
+  "sourceWikidata": "Q1483495",
+  "entityId": "6868bc507279bf58f75b5ed166c47227ebc81408198872b01ce09ca3d8f642ea",
+  "rows": [
+    {
+      "findingId": "b744e1a2a8e996492985",
+      "sourceIndex": 6581,
+      "sourceFrom": 1375,
+      "sourceTo": 1401,
+      "previousRevisionId": "bd4329a9061891a0a7e22bb141b4903e7d1b38c354097321bc1112c2dd7411df",
+      "geometryId": "f2bca288fe96b69d05c4d244d3246dd865aeac4c42e8f4de02cb82cd4e7263ac",
+      "segments": [
+        [
+          1375,
+          1394
+        ],
+        [
+          1395,
+          1400
+        ],
+        [
+          1401,
+          1401
+        ]
+      ]
+    },
+    {
+      "findingId": "37904cacf1a31a157e77",
+      "sourceIndex": 6860,
+      "sourceFrom": 1402,
+      "sourceTo": 1406,
+      "previousRevisionId": "56c99d021ced3426aa87b51b4be27189a868cd38e3f9870a51ca559df777dbd8",
+      "geometryId": "8f097d8fa76e04a4e45c8afa0f3d5bd27e17bdd71d4850ba946b2a2a47c55d72",
+      "segments": [
+        [
+          1402,
+          1403
+        ],
+        [
+          1404,
+          1406
+        ]
+      ]
+    }
+  ],
+  "baselineBlocks": [
+    {
+      "from": 1301,
+      "to": 1400,
+      "file": "packs/a83b57f0d8e29abd40ba3edcdf8564d358231ad14b25cca17c76860949037d71.json",
+      "sha256": "a83b57f0d8e29abd40ba3edcdf8564d358231ad14b25cca17c76860949037d71"
+    },
+    {
+      "from": 1401,
+      "to": 1500,
+      "file": "packs/dbb60cf443f751cc149fa9e7ae24feedacb3ead0febdc39ca963add028f86381.json",
+      "sha256": "dbb60cf443f751cc149fa9e7ae24feedacb3ead0febdc39ca963add028f86381"
+    }
+  ],
+  "annualLabelClarifications": 9,
+  "unchangedControlYears": 27,
+  "sources": [
+    {
+      "url": "https://a-nevsky.ru/library/russkie-zemli-v-xiii-xiv-vekah-puti-politicheskogo-razvitiya3.html",
+      "note": "А.А. Горский, монография, 1996/2016, глава 2"
+    },
+    {
+      "url": "https://www.pravenc.ru/text/2875431.html",
+      "note": "Православная энциклопедия, Смоленская область"
+    },
+    {
+      "url": "https://www.historicalreporter.ru/upload/iblock/6e4/6e4f237c6556694ca664ea440023b6ed.pdf",
+      "note": "С.В. Полехов об автономии после 1404"
+    }
+  ],
+  "geometryUnresolved": {
+    "lithuaniaSourceIndices": [
+      6796,
+      6864
+    ],
+    "coveragePercent": 0,
+    "laterWitnessSourceIndex": 6885,
+    "laterWitnessGeometry": "6fc6e67033e9a8020785812fdee842f72edbbbeab337b8a68e8f502705c31cfe",
+    "laterWitnessCoveragePercent": 99.896692843,
+    "unionSymDiffSquareDegrees": 0.03318757666,
+    "decision": "no transfer, no de-layering: white hole risk; political attribution remains candidate"
+  },
+  "territorialClosures": 0,
+  "discoveryClosures": 0
+}

@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "c6f7da747a3a94ebaab0e950bfda2b4657e9dbed",
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "findingId": "919688474df120b7736c",
+  "sourceIndex": 7537,
+  "sourceWikidata": "Q83546",
+  "sourceName": "Principality of Vladimir-Suzdal",
+  "previousRevisionId": "41c981c4e9735162105e0c846243c72ed4d8ae7de6b3e64632752045e5cb3124",
+  "entityId": "49f325e44c8b647398add853aa9858d83a92b528292d326a619807280a36635d",
+  "geometryId": "bcd0232e868f3373bbe94efc5f42ace94d814c36cd16d122c53f1613f2ce2ac6",
+  "from": 1482,
+  "to": 1486,
+  "baselineBlock": {
+    "from": 1401,
+    "to": 1500,
+    "file": "packs/dbb60cf443f751cc149fa9e7ae24feedacb3ead0febdc39ca963add028f86381.json",
+    "sha256": "dbb60cf443f751cc149fa9e7ae24feedacb3ead0febdc39ca963add028f86381"
+  },
+  "roleBefore": "polity",
+  "roleAfter": "settlement",
+  "moscowWitnesses": [
+    {
+      "sourceIndex": 7533,
+      "from": 1482,
+      "to": 1484,
+      "id": "1091594def1534b6605dce55ebf332c97feab5df7c5c5f2c87a23ba88db4e7fe",
+      "geometryId": "271621bb971430164c4389e3c28ac30a2d80e7699853a592fa66d302568a0b99"
+    },
+    {
+      "sourceIndex": 7533,
+      "from": 1485,
+      "to": 1486,
+      "id": "57748a60041e99dd67b476e649128f9123343ee916b38d4041ef9557661708fb",
+      "geometryId": "3b58f3cd912ee13b72aeeb17c4d8fa775b962d1c073f573adfb843d7d498aebe"
+    }
+  ],
+  "independentGEOSCoverage": {
+    "areaSquareDegrees": 0.4540902842200012,
+    "uncoveredAreaSquareDegrees": 0,
+    "coversAllYears": true
+  },
+  "sources": [
+    "https://dgve.igh.ru/uploads/article/file/906/DG2024-285-304.pdf",
+    "https://rgada.info/index4.php?Sk=10&T1=&page=4",
+    "https://dgve.igh.ru/issues/45/articles/906?locale=ru"
+  ],
+  "annualRoleCorrections": 5,
+  "territorialClosures": 0,
+  "discoveryClosures": 0,
+  "scope": "earlier residual contours not covered; no transfer/new boundary"
+}

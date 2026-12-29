@@ -1,0 +1,1547 @@
+{
+  "schemaVersion": 1,
+  "mode": "offline evidence only; no atlas geometry changed",
+  "baseManifestSha256": "a35a58631d7bc3ca845e4d4338f01a98f69b34184f4b70dc92e1d4aec75afec8",
+  "cliopatriaSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "externalSource": {
+    "doi": "https://doi.org/10.11588/DATA/10064",
+    "version": "3.1",
+    "license": "CC BY 4.0",
+    "files": {
+      "cpg": {
+        "fileId": 2082,
+        "sha256": "3ad3031f5503a4404af825262ee8232cc04d4ea6683d42c5dd0a2f2a27ac9824"
+      },
+      "dbf": {
+        "fileId": 2083,
+        "sha256": "7735b81cc1229b8bfb25d7c44f5dec8235d7a64088993e3815073af4df15516c"
+      },
+      "prj": {
+        "fileId": 2084,
+        "sha256": "a02a27b1d1982c8516d83398e85a3c8b1aef1713c13ef4d84d7bde17430c07c4"
+      },
+      "shp": {
+        "fileId": 2087,
+        "sha256": "0971fe115f1e8d74770d96d40dad6c197cc77a8b46f7b0c48be4f6ce2f76ae3a"
+      },
+      "shx": {
+        "fileId": 2088,
+        "sha256": "52f869b744ada72954560740dcd80b112b87cc28aac0e38169e1212bd6fe4bbd"
+      }
+    },
+    "gdal": "GDAL 3.10.3, released 2025/04/01",
+    "shapely": "2.1.2",
+    "geos": "3.13.1"
+  },
+  "anchorProbesLonLat": {
+    "Bukhara": [
+      64.42,
+      39.77
+    ],
+    "Khiva": [
+      60.36,
+      41.38
+    ]
+  },
+  "annualPointObservations": [
+    {
+      "year": 1867,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11741,
+            "sourceName": "Emirate of Bukhara",
+            "sourceFrom": 1864,
+            "sourceTo": 1867,
+            "geometryId": "a04bfaf5423b10b247678cbc8b0082ba688682d81c1dc75f7498cfcf95db472a"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11751,
+            "sourceName": "Khanate of Khiva",
+            "sourceFrom": 1864,
+            "sourceTo": 1872,
+            "geometryId": "7ed36c077dd01ae26c28f7c2057544c5ed9d7da290c8683e21de8745ea85cbb2"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1868,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11831,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1868,
+            "sourceTo": 1869,
+            "geometryId": "27c4e30b72c8f9db62f1b4f1b3b5883493c4c2d2f813dc9102f32248a8ab6645"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11751,
+            "sourceName": "Khanate of Khiva",
+            "sourceFrom": 1864,
+            "sourceTo": 1872,
+            "geometryId": "7ed36c077dd01ae26c28f7c2057544c5ed9d7da290c8683e21de8745ea85cbb2"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1869,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11831,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1868,
+            "sourceTo": 1869,
+            "geometryId": "27c4e30b72c8f9db62f1b4f1b3b5883493c4c2d2f813dc9102f32248a8ab6645"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11751,
+            "sourceName": "Khanate of Khiva",
+            "sourceFrom": 1864,
+            "sourceTo": 1872,
+            "geometryId": "7ed36c077dd01ae26c28f7c2057544c5ed9d7da290c8683e21de8745ea85cbb2"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1870,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11887,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1870,
+            "sourceTo": 1870,
+            "geometryId": "6eaa01cf2298eb70426550f3949b33657fa95790825a0ac90e8fd4514ec11d41"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11751,
+            "sourceName": "Khanate of Khiva",
+            "sourceFrom": 1864,
+            "sourceTo": 1872,
+            "geometryId": "7ed36c077dd01ae26c28f7c2057544c5ed9d7da290c8683e21de8745ea85cbb2"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1871,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11903,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1871,
+            "sourceTo": 1872,
+            "geometryId": "a44285cdbde66b796c59f8cf4f0f962c5d6298e812d0f8d22ffdedb38c897ce1"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11751,
+            "sourceName": "Khanate of Khiva",
+            "sourceFrom": 1864,
+            "sourceTo": 1872,
+            "geometryId": "7ed36c077dd01ae26c28f7c2057544c5ed9d7da290c8683e21de8745ea85cbb2"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1872,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11903,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1871,
+            "sourceTo": 1872,
+            "geometryId": "a44285cdbde66b796c59f8cf4f0f962c5d6298e812d0f8d22ffdedb38c897ce1"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11751,
+            "sourceName": "Khanate of Khiva",
+            "sourceFrom": 1864,
+            "sourceTo": 1872,
+            "geometryId": "7ed36c077dd01ae26c28f7c2057544c5ed9d7da290c8683e21de8745ea85cbb2"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1873,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11915,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1873,
+            "sourceTo": 1876,
+            "geometryId": "86356eec0059b0bad75312c9e3522956f2a00e0bc26650c6b50f1eccedc2cfd6"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11915,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1873,
+            "sourceTo": 1876,
+            "geometryId": "86356eec0059b0bad75312c9e3522956f2a00e0bc26650c6b50f1eccedc2cfd6"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1874,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11915,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1873,
+            "sourceTo": 1876,
+            "geometryId": "86356eec0059b0bad75312c9e3522956f2a00e0bc26650c6b50f1eccedc2cfd6"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11915,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1873,
+            "sourceTo": 1876,
+            "geometryId": "86356eec0059b0bad75312c9e3522956f2a00e0bc26650c6b50f1eccedc2cfd6"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1875,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11915,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1873,
+            "sourceTo": 1876,
+            "geometryId": "86356eec0059b0bad75312c9e3522956f2a00e0bc26650c6b50f1eccedc2cfd6"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11915,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1873,
+            "sourceTo": 1876,
+            "geometryId": "86356eec0059b0bad75312c9e3522956f2a00e0bc26650c6b50f1eccedc2cfd6"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1876,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11915,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1873,
+            "sourceTo": 1876,
+            "geometryId": "86356eec0059b0bad75312c9e3522956f2a00e0bc26650c6b50f1eccedc2cfd6"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11915,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1873,
+            "sourceTo": 1876,
+            "geometryId": "86356eec0059b0bad75312c9e3522956f2a00e0bc26650c6b50f1eccedc2cfd6"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1877,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11955,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1877,
+            "sourceTo": 1879,
+            "geometryId": "78c80f0ccb81fbb7f2b4a4fa4cc35cea26ff58f603820494fc63adabd3a864f4"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11955,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1877,
+            "sourceTo": 1879,
+            "geometryId": "78c80f0ccb81fbb7f2b4a4fa4cc35cea26ff58f603820494fc63adabd3a864f4"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1878,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11955,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1877,
+            "sourceTo": 1879,
+            "geometryId": "78c80f0ccb81fbb7f2b4a4fa4cc35cea26ff58f603820494fc63adabd3a864f4"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11955,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1877,
+            "sourceTo": 1879,
+            "geometryId": "78c80f0ccb81fbb7f2b4a4fa4cc35cea26ff58f603820494fc63adabd3a864f4"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1879,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11955,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1877,
+            "sourceTo": 1879,
+            "geometryId": "78c80f0ccb81fbb7f2b4a4fa4cc35cea26ff58f603820494fc63adabd3a864f4"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11955,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1877,
+            "sourceTo": 1879,
+            "geometryId": "78c80f0ccb81fbb7f2b4a4fa4cc35cea26ff58f603820494fc63adabd3a864f4"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1880,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11988,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1880,
+            "sourceTo": 1884,
+            "geometryId": "b58a5f2ca0f974e2ba40150481484e20f76c33c55fd38c7049c41c798d3dfb10"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11988,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1880,
+            "sourceTo": 1884,
+            "geometryId": "b58a5f2ca0f974e2ba40150481484e20f76c33c55fd38c7049c41c798d3dfb10"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1881,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11988,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1880,
+            "sourceTo": 1884,
+            "geometryId": "b58a5f2ca0f974e2ba40150481484e20f76c33c55fd38c7049c41c798d3dfb10"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11988,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1880,
+            "sourceTo": 1884,
+            "geometryId": "b58a5f2ca0f974e2ba40150481484e20f76c33c55fd38c7049c41c798d3dfb10"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1882,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11988,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1880,
+            "sourceTo": 1884,
+            "geometryId": "b58a5f2ca0f974e2ba40150481484e20f76c33c55fd38c7049c41c798d3dfb10"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11988,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1880,
+            "sourceTo": 1884,
+            "geometryId": "b58a5f2ca0f974e2ba40150481484e20f76c33c55fd38c7049c41c798d3dfb10"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1883,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11988,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1880,
+            "sourceTo": 1884,
+            "geometryId": "b58a5f2ca0f974e2ba40150481484e20f76c33c55fd38c7049c41c798d3dfb10"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11988,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1880,
+            "sourceTo": 1884,
+            "geometryId": "b58a5f2ca0f974e2ba40150481484e20f76c33c55fd38c7049c41c798d3dfb10"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1884,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 11988,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1880,
+            "sourceTo": 1884,
+            "geometryId": "b58a5f2ca0f974e2ba40150481484e20f76c33c55fd38c7049c41c798d3dfb10"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 11988,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1880,
+            "sourceTo": 1884,
+            "geometryId": "b58a5f2ca0f974e2ba40150481484e20f76c33c55fd38c7049c41c798d3dfb10"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1885,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1886,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1887,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1888,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1889,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1890,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1891,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1892,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1893,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1894,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12014,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1885,
+            "sourceTo": 1894,
+            "geometryId": "b9d2610004b1f958ab7439851e7e21823dba553ec47e023e336d81323b9f1078"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1895,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12145,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1895,
+            "sourceTo": 1897,
+            "geometryId": "acdde8d7eb8d16da2b3a6c911b956b6d3d58ad03fb9509b51271580d633d276c"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12145,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1895,
+            "sourceTo": 1897,
+            "geometryId": "acdde8d7eb8d16da2b3a6c911b956b6d3d58ad03fb9509b51271580d633d276c"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1896,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12145,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1895,
+            "sourceTo": 1897,
+            "geometryId": "acdde8d7eb8d16da2b3a6c911b956b6d3d58ad03fb9509b51271580d633d276c"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12145,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1895,
+            "sourceTo": 1897,
+            "geometryId": "acdde8d7eb8d16da2b3a6c911b956b6d3d58ad03fb9509b51271580d633d276c"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1897,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12145,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1895,
+            "sourceTo": 1897,
+            "geometryId": "acdde8d7eb8d16da2b3a6c911b956b6d3d58ad03fb9509b51271580d633d276c"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12145,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1895,
+            "sourceTo": 1897,
+            "geometryId": "acdde8d7eb8d16da2b3a6c911b956b6d3d58ad03fb9509b51271580d633d276c"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1898,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12179,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1898,
+            "sourceTo": 1899,
+            "geometryId": "f3febe0ce488d9cbff2840f8f3ca8fc19df76a8856cced4f36442cef2ea5cb08"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12179,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1898,
+            "sourceTo": 1899,
+            "geometryId": "f3febe0ce488d9cbff2840f8f3ca8fc19df76a8856cced4f36442cef2ea5cb08"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1899,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12179,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1898,
+            "sourceTo": 1899,
+            "geometryId": "f3febe0ce488d9cbff2840f8f3ca8fc19df76a8856cced4f36442cef2ea5cb08"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12179,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1898,
+            "sourceTo": 1899,
+            "geometryId": "f3febe0ce488d9cbff2840f8f3ca8fc19df76a8856cced4f36442cef2ea5cb08"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1900,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12185,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1900,
+            "sourceTo": 1904,
+            "geometryId": "8fdd6d57cc34ea66d46f685b0e99bb8ac0808fb8dad7e9b960ae54e5ab6bcc31"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12185,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1900,
+            "sourceTo": 1904,
+            "geometryId": "8fdd6d57cc34ea66d46f685b0e99bb8ac0808fb8dad7e9b960ae54e5ab6bcc31"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1901,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12185,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1900,
+            "sourceTo": 1904,
+            "geometryId": "8fdd6d57cc34ea66d46f685b0e99bb8ac0808fb8dad7e9b960ae54e5ab6bcc31"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12185,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1900,
+            "sourceTo": 1904,
+            "geometryId": "8fdd6d57cc34ea66d46f685b0e99bb8ac0808fb8dad7e9b960ae54e5ab6bcc31"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1902,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12185,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1900,
+            "sourceTo": 1904,
+            "geometryId": "8fdd6d57cc34ea66d46f685b0e99bb8ac0808fb8dad7e9b960ae54e5ab6bcc31"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12185,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1900,
+            "sourceTo": 1904,
+            "geometryId": "8fdd6d57cc34ea66d46f685b0e99bb8ac0808fb8dad7e9b960ae54e5ab6bcc31"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1903,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12185,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1900,
+            "sourceTo": 1904,
+            "geometryId": "8fdd6d57cc34ea66d46f685b0e99bb8ac0808fb8dad7e9b960ae54e5ab6bcc31"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12185,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1900,
+            "sourceTo": 1904,
+            "geometryId": "8fdd6d57cc34ea66d46f685b0e99bb8ac0808fb8dad7e9b960ae54e5ab6bcc31"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1904,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12185,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1900,
+            "sourceTo": 1904,
+            "geometryId": "8fdd6d57cc34ea66d46f685b0e99bb8ac0808fb8dad7e9b960ae54e5ab6bcc31"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12185,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1900,
+            "sourceTo": 1904,
+            "geometryId": "8fdd6d57cc34ea66d46f685b0e99bb8ac0808fb8dad7e9b960ae54e5ab6bcc31"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1905,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12252,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1905,
+            "sourceTo": 1911,
+            "geometryId": "44261ade339b6ef9a4389ab484e157c042d9b7237f2ee576175227f1f84cc2de"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12252,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1905,
+            "sourceTo": 1911,
+            "geometryId": "44261ade339b6ef9a4389ab484e157c042d9b7237f2ee576175227f1f84cc2de"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1906,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12252,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1905,
+            "sourceTo": 1911,
+            "geometryId": "44261ade339b6ef9a4389ab484e157c042d9b7237f2ee576175227f1f84cc2de"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12252,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1905,
+            "sourceTo": 1911,
+            "geometryId": "44261ade339b6ef9a4389ab484e157c042d9b7237f2ee576175227f1f84cc2de"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1907,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12252,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1905,
+            "sourceTo": 1911,
+            "geometryId": "44261ade339b6ef9a4389ab484e157c042d9b7237f2ee576175227f1f84cc2de"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12252,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1905,
+            "sourceTo": 1911,
+            "geometryId": "44261ade339b6ef9a4389ab484e157c042d9b7237f2ee576175227f1f84cc2de"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1908,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12252,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1905,
+            "sourceTo": 1911,
+            "geometryId": "44261ade339b6ef9a4389ab484e157c042d9b7237f2ee576175227f1f84cc2de"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12252,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1905,
+            "sourceTo": 1911,
+            "geometryId": "44261ade339b6ef9a4389ab484e157c042d9b7237f2ee576175227f1f84cc2de"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1909,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12252,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1905,
+            "sourceTo": 1911,
+            "geometryId": "44261ade339b6ef9a4389ab484e157c042d9b7237f2ee576175227f1f84cc2de"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12252,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1905,
+            "sourceTo": 1911,
+            "geometryId": "44261ade339b6ef9a4389ab484e157c042d9b7237f2ee576175227f1f84cc2de"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1910,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12252,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1905,
+            "sourceTo": 1911,
+            "geometryId": "44261ade339b6ef9a4389ab484e157c042d9b7237f2ee576175227f1f84cc2de"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12252,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1905,
+            "sourceTo": 1911,
+            "geometryId": "44261ade339b6ef9a4389ab484e157c042d9b7237f2ee576175227f1f84cc2de"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1911,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12252,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1905,
+            "sourceTo": 1911,
+            "geometryId": "44261ade339b6ef9a4389ab484e157c042d9b7237f2ee576175227f1f84cc2de"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12252,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1905,
+            "sourceTo": 1911,
+            "geometryId": "44261ade339b6ef9a4389ab484e157c042d9b7237f2ee576175227f1f84cc2de"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1912,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12310,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1912,
+            "sourceTo": 1912,
+            "geometryId": "c51e3166a13412aa64c6bea378fb8d001d866bcfca12c55bffc3810eedf48ab2"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12310,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1912,
+            "sourceTo": 1912,
+            "geometryId": "c51e3166a13412aa64c6bea378fb8d001d866bcfca12c55bffc3810eedf48ab2"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1913,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12336,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1913,
+            "sourceTo": 1913,
+            "geometryId": "04f16d12a453218665880c9bf46bdc583984d1fb9df4d1ddc96dfe225020c848"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12336,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1913,
+            "sourceTo": 1913,
+            "geometryId": "04f16d12a453218665880c9bf46bdc583984d1fb9df4d1ddc96dfe225020c848"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1914,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12348,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1914,
+            "sourceTo": 1914,
+            "geometryId": "f7b49efb6df4a607aa481c2aef910e0ddb52e1d4cbb07f29c69a0a6586f60f05"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12348,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1914,
+            "sourceTo": 1914,
+            "geometryId": "f7b49efb6df4a607aa481c2aef910e0ddb52e1d4cbb07f29c69a0a6586f60f05"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1915,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12372,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1915,
+            "sourceTo": 1915,
+            "geometryId": "45092f43d43e9fb13bd934da25b2a3dd689de4797d737202a451a4711e8bb1ff"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12372,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1915,
+            "sourceTo": 1915,
+            "geometryId": "45092f43d43e9fb13bd934da25b2a3dd689de4797d737202a451a4711e8bb1ff"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1916,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12406,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12406,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1917,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12418,
+            "sourceName": "Russian Republic",
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12418,
+            "sourceName": "Russian Republic",
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1918,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12468,
+            "sourceName": "Emirate of Bukhara",
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "8a9e56b8734ed4efa6958079dba60ee137694ff8f62240be175231e87739daf4"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12456,
+            "sourceName": "Khanate of Khiva",
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "7ed36c077dd01ae26c28f7c2057544c5ed9d7da290c8683e21de8745ea85cbb2"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1919,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12496,
+            "sourceName": "Emirate of Bukhara",
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "8a9e56b8734ed4efa6958079dba60ee137694ff8f62240be175231e87739daf4"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12481,
+            "sourceName": "Khanate of Khiva",
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "7ed36c077dd01ae26c28f7c2057544c5ed9d7da290c8683e21de8745ea85cbb2"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1920,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12535,
+            "sourceName": "Republics of the Soviet Union",
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12535,
+            "sourceName": "Republics of the Soviet Union",
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1921,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12535,
+            "sourceName": "Republics of the Soviet Union",
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12535,
+            "sourceName": "Republics of the Soviet Union",
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1922,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12550,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12550,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1923,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12550,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12550,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1924,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12591,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12591,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1925,
+      "owners": {
+        "Bukhara": [
+          {
+            "sourceIndex": 12591,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Khiva": [
+          {
+            "sourceIndex": 12591,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ]
+      }
+    }
+  ],
+  "annualStatesInspected": 59,
+  "confirmedImperialPointYearOmissions": {
+    "Bukhara": 48,
+    "Khiva": 43
+  },
+  "confirmedEarlySovietPointYearOmissions1921Through1923": 6,
+  "datedGeometryDryRun1897": {
+    "imperialSource": {
+      "sourceIndex": 12145,
+      "sourceName": "Russian Empire",
+      "sourceFrom": 1895,
+      "sourceTo": 1897,
+      "geometryId": "acdde8d7eb8d16da2b3a6c911b956b6d3d58ad03fb9509b51271580d633d276c"
+    },
+    "candidatePolities": {
+      "Bukhara": {
+        "sourceAreaSquareDegrees": 20.263041859241305,
+        "imperialCutAreaSquareDegrees": 19.987190217323143,
+        "cutFraction": 0.9863864643899772,
+        "outsideImperialSourceSquareDegrees": 0.27585164191816725,
+        "sourceWkbSha256": "3652fa53ad91948808e5c5f2fea0e1ee59679cb282b8eb4496d71bc554691c6d",
+        "cutWkbSha256": "2d0dedd1a195518d2b43fcb4786f6c5511c3766e3535a33e14619e8a84e59441"
+      },
+      "Khiva": {
+        "sourceAreaSquareDegrees": 6.998396302700422,
+        "imperialCutAreaSquareDegrees": 6.998396302700424,
+        "cutFraction": 1.0000000000000004,
+        "outsideImperialSourceSquareDegrees": 0.0,
+        "sourceWkbSha256": "563ce33f6e596c396db27f4b21bdf732462281c20caaac2bf20514dbf4986aac",
+        "cutWkbSha256": "563ce33f6e596c396db27f4b21bdf732462281c20caaac2bf20514dbf4986aac"
+      }
+    },
+    "untransferredThirdOwnerOverlap": {
+      "Bukhara": [
+        {
+          "owner": {
+            "sourceIndex": 12148,
+            "sourceName": "Emirate of Afghanistan",
+            "sourceFrom": 1895,
+            "sourceTo": 1917,
+            "geometryId": "ac2a6971f3839b33b70132762a9e0e927a79e5b793e576264ca5bb2ec3264b37"
+          },
+          "sourceMaskOverlapSquareDegrees": 0.27585164191816725
+        }
+      ]
+    },
+    "candidateImperialGeometryWkbSha256": "9f74445cc0ac92623fb45623bfb46a73d19ded640e9709d5011d98aa04d66a21",
+    "combinedTerritorySymmetricDifferenceSquareDegrees": 1.1090520862788722e-14
+  },
+  "staleSourceComparisons": [
+    {
+      "polity": "Khiva",
+      "earlierYear": 1872,
+      "earlierRecord": {
+        "sourceIndex": 11751,
+        "sourceName": "Khanate of Khiva",
+        "sourceFrom": 1864,
+        "sourceTo": 1872,
+        "geometryId": "7ed36c077dd01ae26c28f7c2057544c5ed9d7da290c8683e21de8745ea85cbb2"
+      },
+      "laterYear": 1918,
+      "laterRecord": {
+        "sourceIndex": 12456,
+        "sourceName": "Khanate of Khiva",
+        "sourceFrom": 1918,
+        "sourceTo": 1918,
+        "geometryId": "7ed36c077dd01ae26c28f7c2057544c5ed9d7da290c8683e21de8745ea85cbb2"
+      },
+      "equalGeometryId": true,
+      "oldLaterIoU": 1.0,
+      "dated1897LaterIoU": 0.1359556321209944
+    },
+    {
+      "polity": "Khiva",
+      "earlierYear": 1872,
+      "earlierRecord": {
+        "sourceIndex": 11751,
+        "sourceName": "Khanate of Khiva",
+        "sourceFrom": 1864,
+        "sourceTo": 1872,
+        "geometryId": "7ed36c077dd01ae26c28f7c2057544c5ed9d7da290c8683e21de8745ea85cbb2"
+      },
+      "laterYear": 1919,
+      "laterRecord": {
+        "sourceIndex": 12481,
+        "sourceName": "Khanate of Khiva",
+        "sourceFrom": 1919,
+        "sourceTo": 1919,
+        "geometryId": "7ed36c077dd01ae26c28f7c2057544c5ed9d7da290c8683e21de8745ea85cbb2"
+      },
+      "equalGeometryId": true,
+      "oldLaterIoU": 1.0,
+      "dated1897LaterIoU": 0.1359556321209944
+    },
+    {
+      "polity": "Bukhara",
+      "earlierYear": 1867,
+      "earlierRecord": {
+        "sourceIndex": 11741,
+        "sourceName": "Emirate of Bukhara",
+        "sourceFrom": 1864,
+        "sourceTo": 1867,
+        "geometryId": "a04bfaf5423b10b247678cbc8b0082ba688682d81c1dc75f7498cfcf95db472a"
+      },
+      "laterYear": 1918,
+      "laterRecord": {
+        "sourceIndex": 12468,
+        "sourceName": "Emirate of Bukhara",
+        "sourceFrom": 1918,
+        "sourceTo": 1918,
+        "geometryId": "8a9e56b8734ed4efa6958079dba60ee137694ff8f62240be175231e87739daf4"
+      },
+      "equalGeometryId": false,
+      "oldLaterIoU": 0.996594604694021,
+      "dated1897LaterIoU": 0.5242456366469338
+    },
+    {
+      "polity": "Bukhara",
+      "earlierYear": 1867,
+      "earlierRecord": {
+        "sourceIndex": 11741,
+        "sourceName": "Emirate of Bukhara",
+        "sourceFrom": 1864,
+        "sourceTo": 1867,
+        "geometryId": "a04bfaf5423b10b247678cbc8b0082ba688682d81c1dc75f7498cfcf95db472a"
+      },
+      "laterYear": 1919,
+      "laterRecord": {
+        "sourceIndex": 12496,
+        "sourceName": "Emirate of Bukhara",
+        "sourceFrom": 1919,
+        "sourceTo": 1919,
+        "geometryId": "8a9e56b8734ed4efa6958079dba60ee137694ff8f62240be175231e87739daf4"
+      },
+      "equalGeometryId": false,
+      "oldLaterIoU": 0.996594604694021,
+      "dated1897LaterIoU": 0.5242456366469338
+    }
+  ],
+  "geometryEvidenceFileSha256": "0dddfae4ec4bab5f5038857f8d195256b164e0a69e27da8e39dd6a87b8fd57b7",
+  "actualGeometryCardsChanged": 0,
+  "territorialFindingsClosed": 0
+}
