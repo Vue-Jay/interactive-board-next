@@ -559,6 +559,9 @@ export type Item = {
   text: string;
   points?: Point[];
   inkMasks?: readonly import("./inkAreaMask").InkMask[];
+  /** Stable original stroke and monotone original-polyline coordinates for Legacy cuts. */
+  inkRoot?: string;
+  inkTrace?: number[];
   stickerInk?: StickerInk[];
   color?: string;
   weight?: number;
@@ -792,6 +795,12 @@ export function parseDocument(raw: string): DocumentData {
     }
     if (i.kind === "pen" || i.kind === "marker") {
       if (!Array.isArray(i.points) || !i.points.length || !i.points.every(point) || !finite(i.weight) || i.weight <= 0 || i.weight > 100 || !color(i.color)) throw new Error("Повреждён штрих");
+      if(i.inkRoot!==undefined||i.inkTrace!==undefined){
+        if(typeof i.inkRoot!=="string"||!i.inkRoot.length||i.inkRoot.length>1024||
+          !Array.isArray(i.inkTrace)||i.inkTrace.length!==i.points.length||
+          !i.inkTrace.every((n:unknown,k:number)=>finite(n)&&n>=0&&(!k||n>=i.inkTrace[k-1])))
+          throw new Error("Повреждена история разрезания штриха");
+      }
       if(i.inkMasks!==undefined&&(!Array.isArray(i.inkMasks)||i.inkMasks.length>256||i.inkMasks.some((m:unknown)=>!Array.isArray(m)||m.length!==5||!m.every(finite)||m[4]<=0||m[4]>10000)))throw new Error("Повреждена маска штриха");
       pointCount += i.points.length;
       if (pointCount > 500000) throw new Error("Слишком много точек в рисунках");
@@ -1521,7 +1530,7 @@ export function parseDocument(raw: string): DocumentData {
         fractionNumerator:i.fractionNumerator,
         fractionDenominator:i.fractionDenominator,
       } : {}),
-      ...(i.kind === "pen" || i.kind === "marker" ? { color: i.color, weight: i.weight, points: i.points!.map(p => ({ x: p.x, y: p.y })), ...(i.inkMasks?.length?{inkMasks:i.inkMasks.map(m=>[...m] as import("./inkAreaMask").InkMask)}:{}) } : {}),
+      ...(i.kind === "pen" || i.kind === "marker" ? { color: i.color, weight: i.weight, points: i.points!.map(p => ({ x: p.x, y: p.y })), ...(i.inkRoot&&i.inkTrace?{inkRoot:i.inkRoot,inkTrace:[...i.inkTrace]}:{}), ...(i.inkMasks?.length?{inkMasks:i.inkMasks.map(m=>[...m] as import("./inkAreaMask").InkMask)}:{}) } : {}),
       ...(i.kind === "sticky" && i.stickerInk ? { stickerInk: i.stickerInk.map(ink => ({
         id:ink.id, kind:ink.kind, color:ink.color, weight:ink.weight, points:ink.points.map(p=>({x:p.x,y:p.y})),
       })) } : {}),

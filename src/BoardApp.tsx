@@ -564,6 +564,7 @@ const cloneItems = (source: Item[], offset = 24): Item[] => {
     return {
       ...deepItem(item),
       id: ids.get(item.id)!,
+      inkRoot: undefined, inkTrace: undefined,
       x: item.x + offset,
       y: item.y + offset,
       connectorStartBinding: remapBinding(item.connectorStartBinding),
@@ -9858,7 +9859,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           const locked=expandDocumentInk(remote).find(item=>item.id===editing&&item.locked);
           if(locked)local.items=local.items.map(item=>item.id===editing?{...item,text:locked.text}:item);
         }
-        const merged=mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote,localInkDeletes.current,isStudent&&!isBoardOwner);
+        const merged=mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote,localInkDeletes.current,isStudent&&!isBoardOwner,authUser.id);
         const mergedItems=expandDocumentInk(merged);
         for(const item of expandDocumentInk(remote))
           if(pendingEditorBases.current.has(item.id))pendingEditorBases.current.set(item.id,item);

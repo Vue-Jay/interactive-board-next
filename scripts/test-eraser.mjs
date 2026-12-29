@@ -266,3 +266,11 @@ console.log("Incremental permanent ink, single-pass swept eraser and cached remo
   "Ink outside rotated paper must remain erasable");
  console.log("Sticker eraser: 24000 unchanged points, 120 far sweeps, zero repeated reads; overhang, rotation and crossing preserved");
 }
+
+const lineageOriginal=stroke();
+const lineageCut=eraseInkAlongPath([lineageOriginal],[point(1200,0)],8);
+const lineageRecut=eraseInkAlongPath(lineageCut,[point(3200,0)],8);
+assert.ok(lineageRecut.every(i=>i.inkRoot===lineageOriginal.id&&i.inkTrace.length===i.points.length));
+const lineageDoc={version:1,title:"Lineage",view:{x:0,y:0,zoom:1},items:lineageRecut};
+const normalizedLineage=modelExports.parseDocument(JSON.stringify(lineageDoc));
+assert.equal(JSON.stringify(normalizedLineage.items.map(i=>[i.inkRoot,i.inkTrace])),JSON.stringify(lineageRecut.map(i=>[i.inkRoot,i.inkTrace])),"lineage preserved after export/reload");

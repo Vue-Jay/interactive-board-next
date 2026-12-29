@@ -147,6 +147,17 @@ def rebase_disjoint_ink(delta, gesture, history, current_order=None):
     keys = independent_ink_keys(delta, gesture, ordered_erase=current_order is not None)
     if not keys or history is None:
         return None
+    # Different random fragment IDs can still be descendants of one original
+    # ink stroke. An ordered partial erase must not be approved as a disjoint
+    # stale write if an intervening operation touched the same lineage.
+    def lineage_keys(changes):
+        roots = set(changes.get("remove", []))
+        roots.update(edit["id"] for edit in changes.get("point_edits", []))
+        for item in changes.get("upsert", []):
+            root = item.get("inkRoot")
+            roots.add(root if isinstance(root, str) and root else item["id"])
+        return roots
+    local_lineage = lineage_keys(delta["items"])
     peer_touched, peer_removed = set(), set()
     for intervening in history:
         if not isinstance(intervening, dict) or set(intervening) - {"set", "remove", "items"}:
@@ -159,7 +170,7 @@ def rebase_disjoint_ink(delta, gesture, history, current_order=None):
         touched = {item["id"] for item in changes.get("upsert", [])}
         touched.update(changes.get("remove", []))
         touched.update(edit["id"] for edit in changes.get("point_edits", []))
-        if keys & touched:
+        if keys & touched or local_lineage & lineage_keys(changes):
             return None
         peer_touched.update(touched)
         peer_removed.update(changes.get("remove", []))

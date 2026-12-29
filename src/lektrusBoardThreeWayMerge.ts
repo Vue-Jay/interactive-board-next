@@ -19,8 +19,104 @@ function indexMerge(base:readonly Item[],remote:readonly Item[]):MergeIndex{
  for(const item of remote)received.add(item.id);
  return {originals,received};
 }
-export function mergeBoardItems(base:readonly Item[],local:readonly Item[],remote:readonly Item[]):Item[]{
- return mergeIndexedBoardItems(base,local,remote,indexMerge(base,remote),false);
+/** Concurrent partial erasing is monotone: both participants remove intervals
+ * of the SAME original polyline. Appending independently generated fragment IDs
+ * duplicates its survivors, resurrects erased portions, and grows the board
+ * exponentially. Reconcile only roots whose membership changed on both sides;
+ * ordinary object edits, a single cut, and independent new strokes remain on
+ * the established three-way path. */
+type InkSpan={item:Item;from:number;to:number;marks:readonly number[]};
+const trackedInk=(i:Item)=> (i.kind==="pen"||i.kind==="marker")&&!!i.points?.length;
+const inkRoot=(i:Item)=>trackedInk(i)?i.inkRoot??i.id:undefined;
+const spans=(items:readonly Item[]):InkSpan[]=>items.map(item=>{
+ const marks=item.inkTrace??item.points!.map((_,i)=>i);
+ return {item,marks,from:marks[0],to:marks[marks.length-1]};
+}).sort((a,b)=>a.from-b.from||a.to-b.to);
+const within=(a:number,b:number)=>Math.abs(a-b)<=1e-8;
+const sameSpan=(s:InkSpan,from:number,to:number)=>within(s.from,from)&&within(s.to,to);
+const clippedInkCache=new WeakMap<Item,WeakMap<Item,Map<string,Item>>>();
+function clipConcurrentInk(local:InkSpan,remote:InkSpan,from:number,to:number,author?:string):Item{
+ // Existing intact fragments preserve identity and authoritative ownership.
+ if(sameSpan(remote,from,to))return remote.item;
+ if(sameSpan(local,from,to)&&(!author||local.item.createdBy===author))return local.item;
+ let byRemote=clippedInkCache.get(local.item);if(!byRemote){byRemote=new WeakMap();clippedInkCache.set(local.item,byRemote);}
+ let cached=byRemote.get(remote.item);if(!cached){cached=new Map();byRemote.set(remote.item,cached);}
+ const key=from+":"+to+":"+(author??"");const prior=cached.get(key);if(prior)return prior;
+ const source=local.item,marks=local.marks,points=source.points!;
+ const angle=(source.rotation??0)*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle);
+ const world=(p:{x:number;y:number})=>{
+  const dx=p.x-source.width/2,dy=p.y-source.height/2;
+  return {x:source.x+source.width/2+dx*c-dy*s,y:source.y+source.height/2+dx*s+dy*c};
+ };
+ const at=(t:number)=>{
+  let i=1;while(i<marks.length&&marks[i]<t)i++;
+  if(i>=marks.length)return points[points.length-1];
+  if(t<=marks[0])return points[0];
+  const den=marks[i]-marks[i-1],r=den>0?(t-marks[i-1])/den:0;
+  return {x:points[i-1].x+r*(points[i].x-points[i-1].x),y:points[i-1].y+r*(points[i].y-points[i-1].y)};
+ };
+ const trace=[from],worldPoints=[world(at(from))];
+ for(let i=0;i<marks.length;i++)if(marks[i]>from&&marks[i]<to){trace.push(marks[i]);worldPoints.push(world(points[i]));}
+ if(to>from){trace.push(to);worldPoints.push(world(at(to)));}
+ const weight=source.weight??3;
+ let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+ for(const p of worldPoints){minX=Math.min(minX,p.x);minY=Math.min(minY,p.y);maxX=Math.max(maxX,p.x);maxY=Math.max(maxY,p.y);}
+ const x=minX-weight/2,y=minY-weight/2;
+ const result:Item={...source,id:crypto.randomUUID(),createdBy:author??source.createdBy,
+  inkRoot:source.inkRoot??source.id,inkTrace:trace,x,y,width:Math.max(weight,maxX-minX+weight),
+  height:Math.max(weight,maxY-minY+weight),rotation:undefined,locked:undefined,
+  points:worldPoints.map(p=>({x:p.x-x,y:p.y-y}))};
+ cached.set(key,result);return result;
+}
+function groupInk(items:readonly Item[],roots:ReadonlySet<string>){
+ const groups=new Map<string,Item[]>();
+ for(const i of items){const root=inkRoot(i);if(root===undefined||!roots.has(root))continue;
+  const g=groups.get(root);if(g)g.push(i);else groups.set(root,[i]);}
+ return groups;
+}
+const sameMembership=(a:readonly Item[],b:readonly Item[])=>a.length===b.length&&(()=>{const ids=new Set(a.map(i=>i.id));return b.every(i=>ids.has(i.id));})();
+function reconcileConcurrentInkCuts(base:readonly Item[],local:readonly Item[],remote:readonly Item[],merged:Item[],author?:string):Item[]{
+ // No cut lineage: the hot path remains the original merge.
+ const roots=new Set<string>();
+ for(const i of local)if(trackedInk(i)&&i.inkRoot)roots.add(i.inkRoot);
+ for(const i of remote)if(trackedInk(i)&&i.inkRoot)roots.add(i.inkRoot);
+ if(!roots.size)return merged;
+ const bg=groupInk(base,roots),lg=groupInk(local,roots),rg=groupInk(remote,roots),replacements=new Map<string,Item[]>();
+ for(const root of roots){
+  const before=bg.get(root)??[],left=lg.get(root)??[],right=rg.get(root)??[];
+  // A brand new independent local/remote stroke must not be discarded. When
+  // both branches have that same unacknowledged root, ancestry proves it is
+  // the same stroke (e.g. a peer erased a checkpoint still awaiting its ACK).
+  if(!before.length){
+   if(!left.length||!right.length||sameMembership(left,right))continue;
+   // A checkpoint extending an original ID may be simplified differently
+   // while the peer cuts it. The cut geometry is already authoritative;
+   // do not interpret a different sampled polyline as exact ancestry.
+   if(left.some(i=>i.id===root&&!i.inkRoot)){replacements.set(root,right);continue;}
+   if(right.some(i=>i.id===root&&!i.inkRoot)){replacements.set(root,left);continue;}
+  }else if(sameMembership(before,left)||sameMembership(before,right))continue;
+  const a=spans(left),b=spans(right),out:Item[]=[];
+  let i=0,j=0;
+  while(i<a.length&&j<b.length){
+   const l=a[i],r=b[j],from=Math.max(l.from,r.from),to=Math.min(l.to,r.to);
+   // Intersect positive-length surviving intervals. A standalone dot survives
+   // only when both sides retain precisely that point.
+   if(to-from>1e-8||(within(from,to)&&within(l.from,l.to)&&within(r.from,r.to)))
+    out.push(clipConcurrentInk(l,r,from,to,author));
+   if(l.to<r.to-1e-8)i++;else if(r.to<l.to-1e-8)j++;else{i++;j++;}
+  }
+  replacements.set(root,out);
+ }
+ if(!replacements.size)return merged;
+ const emitted=new Set<string>(),result:Item[]=[];
+ for(const item of merged){const root=inkRoot(item),parts=root===undefined?undefined:replacements.get(root);
+  if(parts===undefined){result.push(item);continue;}
+  if(!emitted.has(root!)){emitted.add(root!);result.push(...parts);}
+ }
+ return result;
+}
+export function mergeBoardItems(base:readonly Item[],local:readonly Item[],remote:readonly Item[],author?:string):Item[]{
+ return reconcileConcurrentInkCuts(base,local,remote,mergeIndexedBoardItems(base,local,remote,indexMerge(base,remote),false),author);
 }
 function mergeIndexedBoardItems(base:readonly Item[],local:readonly Item[],remote:readonly Item[],
  index:MergeIndex,normalizedRemote:boolean):Item[]{
@@ -127,18 +223,18 @@ export function retainLocalInkDeletes(items:Item[],local:readonly Item[],erased?
  return items.filter(item=>!erased.has(item.id)||live.has(item.id));
 }
 export function projectCommittedBoardItems(projection:CommittedBoardProjection,local:readonly Item[],erased?:ReadonlySet<string>):Item[]{
- return retainLocalInkDeletes(mergeIndexedBoardItems(projection.base,local,projection.remote,projection.index,true),local,erased);
+ return retainLocalInkDeletes(reconcileConcurrentInkCuts(projection.base,local,projection.remote,mergeIndexedBoardItems(projection.base,local,projection.remote,projection.index,true)),local,erased);
 }
 
 export function mergeBoardDocumentEdits(
  base:DocumentData|null,local:DocumentData,remote:DocumentData,erased?:ReadonlySet<string>,
- respectRemoteLocks=false
+ respectRemoteLocks=false,localAuthor?:string
 ):DocumentData{
  const localItems=expandDocumentInk(local);
  const remoteItems=expandDocumentInk(remote);
  let mergedItems=retainLocalInkDeletes(mergeBoardItems(
   base?expandDocumentInk(base):[],
-  localItems,remoteItems),localItems,erased);
+  localItems,remoteItems,localAuthor),localItems,erased);
  // A pupil's move may race a teacher locking the object. The authoritative
  // lock wins over unconfirmed geometry, but not unrelated ink or answers.
  // The server still validates all other protected fields.

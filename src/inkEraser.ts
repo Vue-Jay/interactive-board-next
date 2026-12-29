@@ -7,9 +7,11 @@ const distance2 = (p:Point,a:Point,b:Point) => {
   const t=den>0?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/den)):0;
   return (p.x-a.x-dx*t)**2+(p.y-a.y-dy*t)**2;
 };
-const at=(a:Point,b:Point,t:number):Point=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
+type InkPoint=Point&{inkT:number};
+const traced=(item:Item):InkPoint[]=>item.points!.map((p,i)=>({...p,inkT:item.inkTrace?.[i]??i}));
+const at=(a:InkPoint,b:InkPoint,t:number):InkPoint=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,inkT:a.inkT+(b.inkT-a.inkT)*t});
 const equal=(a:Point,b:Point)=>Math.abs(a.x-b.x)+Math.abs(a.y-b.y)<.00001;
-const push=(points:Point[],p:Point)=>{if(!points.length||!equal(points[points.length-1],p))points.push(p)};
+const push=(points:InkPoint[],p:InkPoint)=>{if(!points.length||!equal(points[points.length-1],p))points.push(p)};
 // Exact intersection of a stroke segment with the capsule swept by the eraser.
 // It handles very long straight lines without the precision loss of iterative
 // ternary search, which previously missed narrow partial erasures.
@@ -58,14 +60,14 @@ function cutInterval(a:Point,b:Point,c:Point,d:Point,r:number):[number,number]|n
   }
   return [start,end];
 }
-function piece(source:Item,points:Point[]):Item {
+function piece(source:Item,points:InkPoint[]):Item {
   const weight=source.weight??3;
   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
   for(const p of points){minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y)}
   const x=minX-weight/2,y=minY-weight/2;
   // An old imported ink lock must not be copied onto new erase fragments.
   const {locked:_legacyInkLock,...unlockedSource}=source;
-  return {...unlockedSource,id:crypto.randomUUID(),x,y,width:Math.max(weight,maxX-minX+weight),
+  return {...unlockedSource,id:crypto.randomUUID(),inkRoot:source.inkRoot??source.id,inkTrace:points.map(p=>p.inkT),x,y,width:Math.max(weight,maxX-minX+weight),
     height:Math.max(weight,maxY-minY+weight),points:points.map(p=>({x:p.x-x,y:p.y-y}))};
 }
 export function eraseInkAt(items:Item[],from:Point,to:Point,radius:number):Item[]{
@@ -82,7 +84,7 @@ export function eraseInkAt(items:Item[],from:Point,to:Point,radius:number):Item[
     if(item.x>maxX||item.x+item.width<minX||item.y>maxY||item.y+item.height<minY){output.push(item);continue;}
     // Avoid creating a second copy of every point on each pointer frame.
     // Dense teacher boards can contain tens of thousands of points.
-    const points=item.points;
+    const points=traced(item);
     const ox=item.x,oy=item.y;
     const localFrom={x:from.x-ox,y:from.y-oy};
     const localTo={x:to.x-ox,y:to.y-oy};
@@ -91,8 +93,8 @@ export function eraseInkAt(items:Item[],from:Point,to:Point,radius:number):Item[
       if(distance2(points[0],localFrom,localTo)<=r*r){changed=true;continue;}
       output.push(item);continue;
     }
-    const runs:Point[][]=[];
-    let run:Point[]=[];
+    const runs:InkPoint[][]=[];
+    let run:InkPoint[]=[];
     if(distance2(points[0],localFrom,localTo)>r*r)run=[points[0]];
     let hit=false;
     for(let i=1;i<points.length;i++){
@@ -101,7 +103,7 @@ export function eraseInkAt(items:Item[],from:Point,to:Point,radius:number):Item[
         push(run,b);continue;
       }
       const interval=cutInterval(a,b,localFrom,localTo,r);
-      if(!interval){push(run,b);continue;}
+      if(!interval||interval[1]-interval[0]<=1e-10){push(run,b);continue;}
       hit=true;
       const [entry,exit]=interval;
       if(entry>0)push(run,at(a,b,entry));
@@ -111,7 +113,7 @@ export function eraseInkAt(items:Item[],from:Point,to:Point,radius:number):Item[
     if(run.length)runs.push(run);
     if(!hit){output.push(item);continue;}
     changed=true;
-    for(const r of runs)if(r.length)output.push(piece(item,r.map(p=>({x:p.x+ox,y:p.y+oy}))));
+    for(const r of runs)if(r.length)output.push(piece(item,r.map(p=>({...p,x:p.x+ox,y:p.y+oy}))));
   }
   return changed?output:items;
 }
@@ -119,7 +121,7 @@ export function eraseInkAt(items:Item[],from:Point,to:Point,radius:number):Item[
 // Union the swept capsules on each original segment and build final
 // fragments once. Do not re-cut every surviving fragment for each sample.
 function eraseInkSweep(item:Item,path:Point[],radius:number):Item[]{
-  const points=item.points!;
+  const points=traced(item);
   const r=radius+(item.weight??1)/2;
   const ox=item.x,oy=item.y;
   const local=path.map(p=>({x:p.x-ox,y:p.y-oy}));
@@ -129,8 +131,8 @@ function eraseInkSweep(item:Item,path:Point[],radius:number):Item[]{
       r:Math.max(a.x,b.x)+r,bottom:Math.max(a.y,b.y)+r};
   });
   if(points.length===1)return capsules.some(c=>distance2(points[0],c.a,c.b)<=r*r)?[]:[item];
-  const runs:Point[][]=[];
-  let run:Point[]=[];
+  const runs:InkPoint[][]=[];
+  let run:InkPoint[]=[];
   let changed=false;
   const close=()=>{if(run.length){runs.push(run);run=[];}};
   for(let i=1;i<points.length;i++){
@@ -140,7 +142,7 @@ function eraseInkSweep(item:Item,path:Point[],radius:number):Item[]{
     for(const c of capsules){
       if(l>c.r||right<c.l||top>c.bottom||bottom<c.t)continue;
       const cut=cutInterval(a,b,c.a,c.b,r);
-      if(cut)intervals.push(cut);
+      if(cut&&cut[1]-cut[0]>1e-10)intervals.push(cut);
     }
     if(!intervals.length){push(run,a);push(run,b);continue;}
     changed=true;
@@ -156,7 +158,7 @@ function eraseInkSweep(item:Item,path:Point[],radius:number):Item[]{
     else close();
   }
   close();
-  return changed?runs.map(points=>piece(item,points.map(p=>({x:p.x+ox,y:p.y+oy})))):[item];
+  return changed?runs.map(points=>piece(item,points.map(p=>({...p,x:p.x+ox,y:p.y+oy})))):[item];
 }
 
 /** Cut permanent geometry once per display frame, without temporary ink. */
@@ -197,9 +199,9 @@ export function eraseInkAlongPath(items: Item[], path: Point[], radius: number,
       if(!inkTouchesEraser(item,path,radius)){output?.push(item);continue;}
       const angle=item.rotation*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle);
       const cx=item.x+item.width/2,cy=item.y+item.height/2;
-      source=piece({...item,rotation:undefined},item.points.map(p=>{
+      source=piece({...item,rotation:undefined},traced(item).map(p=>{
         const dx=p.x-item.width/2,dy=p.y-item.height/2;
-        return {x:cx+dx*c-dy*s,y:cy+dx*s+dy*c};
+        return {...p,x:cx+dx*c-dy*s,y:cy+dx*s+dy*c};
       }));
     }
     const fragments=eraseInkSweep(source,path,radius);

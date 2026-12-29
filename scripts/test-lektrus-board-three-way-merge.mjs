@@ -185,7 +185,7 @@ for(const caps of [student,guest]){
  assert.equal(roleModule.canUseBoardCreationTool("quiz",caps),false,
   "Students cannot author new graded assignments");
 }
-assert.ok(code.includes("mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote,localInkDeletes.current,isStudent&&!isBoardOwner)"));
+assert.ok(code.includes("mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote,localInkDeletes.current,isStudent&&!isBoardOwner,authUser.id)"));
 assert.ok(code.includes("acknowledgedBoardData.current = data;"));
 assert.ok(code.includes("acknowledgedBoardData.current = remote;"));
 assert.ok(!code.includes("applyDocument(merged, true)"),"No destructive UI reset during remote conflict");
@@ -281,3 +281,42 @@ for(let round=0;round<300;round++){
  assert.deepEqual(sync.projectCommittedBoardItems(sync.prepareCommittedBoardProjection(round,baseline,remote),local).map(item=>item.id),expected);
 }
 console.log("Dense committed projection: 4551 objects, 40 revisions, no repeated full item encoding; 300 order/delete/add cases: OK");
+
+// Both users cut descendants of the SAME original ink. The saved model must
+// converge to the intersection of survivors, never to a union of random IDs.
+const eraser=new Function(compile("src/inkEraser.ts")+"\nreturn {eraseInkAlongPath};")();
+const brush=x=>[{x,y:-80},{x,y:80}];
+const strokeLine=(id,y=0)=>({id,kind:"marker",x:-3,y:y-3,width:1006,height:6,weight:6,color:"#3444aa",text:"",createdBy:"owner",points:[{x:3,y:3},{x:1003,y:3}]});
+const line=strokeLine("shared-root");
+const left=eraser.eraseInkAlongPath([line],brush(300),8).map(i=>({...i,createdBy:"owner"}));
+const right=eraser.eraseInkAlongPath([line],brush(700),8).map(i=>({...i,createdBy:"guest"}));
+const coverage=items=>items.flatMap(i=>i.kind==="marker"?[[Math.round((i.x+i.points[0].x)*1e5)/1e5,Math.round((i.x+i.points.at(-1).x)*1e5)/1e5]]:[]).sort((a,b)=>a[0]-b[0]);
+const expected=coverage(eraser.eraseInkAlongPath(eraser.eraseInkAlongPath([line],brush(300),8),brush(700),8));
+assert.equal(expected.length,3);
+const both=sync.mergeBoardItems([line],left,right,"owner");
+assert.deepEqual(coverage(both),expected,"both erased intervals survive simultaneous rebase");
+assert.deepEqual(coverage(sync.mergeBoardItems([line],right,left,"guest")),expected,"geometry converges in both merge orders");
+assert.deepEqual(coverage(sync.projectCommittedBoardItems(sync.prepareCommittedBoardProjection(2,[line],right),left)),expected,"pending committed projection cannot restore removed parts");
+assert.deepEqual(sync.mergeBoardItems([line],[],right),[],"whole-stroke deletion defeats a concurrent partial cut");
+assert.deepEqual(sync.mergeBoardItems([line],left,[]),[],"peer whole-stroke deletion defeats a concurrent partial cut");
+assert.equal(sync.mergeBoardItems([line],left,[line]).length,2,"single cut still uses native local fragment IDs");
+assert.equal(sync.mergeBoardItems([line],left,right,"owner").filter(i=>!left.includes(i)&&!right.includes(i)).every(i=>i.createdBy==="owner"),true);
+const sameLeft=eraser.eraseInkAlongPath([line],brush(300),8);
+const sameRight=eraser.eraseInkAlongPath([line],brush(300),8);
+assert.equal(sync.mergeBoardItems([line],sameLeft,sameRight).length,2,"identical simultaneous cuts produce two, not four pieces");
+// Dense crossed sweeps, with a stale local edit repeatedly rebased against remote
+// checkpoints. Count stays bounded by the actual geometry, never exponential.
+let agreed=Array.from({length:48},(_,i)=>strokeLine("root-"+i,i*8-188));
+const sweep=x=>[{x,y:-250},{x,y:250}];
+for(let step=0;step<28;step++){
+ const x=20+step*35;
+ const a=eraser.eraseInkAlongPath(agreed,sweep(x),2);
+ const b=eraser.eraseInkAlongPath(agreed,sweep(x+12),2);
+ const next=sync.mergeBoardItems(agreed,a,b,"owner");
+ assert.ok(next.length<=48*(2*step+3),"geometric bound of cut fragments");
+ const exact=eraser.eraseInkAlongPath(eraser.eraseInkAlongPath(agreed,sweep(x),2),sweep(x+12),2);
+ const ranges=list=>list.map(i=>[i.inkRoot??i.id,...coverage([i])[0]]).sort((a,b)=>String(a).localeCompare(String(b)));
+ assert.deepEqual(ranges(next),ranges(exact),"concurrent cuts must equal their sequential geometric union");
+ agreed=next;
+}
+console.log("Concurrent Legacy eraser lineage: 48 strokes, 56 crossing passes, "+agreed.length+" final fragments; exact expected coverage.");

@@ -52,6 +52,19 @@ class DocumentDeltaTests(unittest.TestCase):
         self.assertIsNone(rebase_disjoint_ink({"items":{**patch["items"],"order":["a","fragment","unknown","b"]}},"erase:gesture",[],["a","old","b"]))
         self.assertIsNone(rebase_disjoint_ink(patch,"not-an-eraser",[peer],["a","old","b","peer"]))
 
+    def test_concurrent_cut_lineage_is_not_disjoint(self):
+        # A stale delta that creates a different random fragment of an
+        # already-recut original cannot skip the client geometry rebase.
+        a = {"id":"local-fragment","kind":"pen","inkRoot":"root","inkTrace":[0,0.3]}
+        b = {"id":"remote-fragment","kind":"pen","inkRoot":"root","inkTrace":[0.5,1]}
+        x = {"id":"other-fragment","kind":"pen","inkRoot":"other","inkTrace":[0,0.5]}
+        patch = {"items":{"upsert":[a],"remove":["local-parent"]}}
+        peer = {"items":{"upsert":[b],"remove":["remote-parent"]}}
+        independent = {"items":{"upsert":[x],"remove":["unrelated-parent"]}}
+        self.assertIsNone(rebase_disjoint_ink(patch,"erase:local",[peer]))
+        self.assertEqual(rebase_disjoint_ink(patch,"erase:local",[independent]),patch)
+        self.assertIsNone(rebase_disjoint_ink(patch,"erase:local",[{"items":{"remove":["root"]}}]))
+
     def test_student_ink_classifier_is_narrow(self):
         ink = {"id": "a", "kind": "pen"}
         self.assertEqual(student_ink_delta_keys({"items": {"upsert": [ink], "remove": ["b"]}}), {"a", "b"})
