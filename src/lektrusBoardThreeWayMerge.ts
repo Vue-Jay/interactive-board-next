@@ -81,7 +81,9 @@ function reconcileConcurrentInkCuts(base:readonly Item[],local:readonly Item[],r
  for(const i of local)if(trackedInk(i)&&i.inkRoot)roots.add(i.inkRoot);
  for(const i of remote)if(trackedInk(i)&&i.inkRoot)roots.add(i.inkRoot);
  if(!roots.size)return merged;
- const bg=groupInk(base,roots),lg=groupInk(local,roots),rg=groupInk(remote,roots),replacements=new Map<string,Item[]>();
+ type AnchoredInk={item:Item;anchor:string};
+ const bg=groupInk(base,roots),lg=groupInk(local,roots),rg=groupInk(remote,roots),replacements=new Map<string,AnchoredInk[]>();
+ const mergedById=new Map(merged.map(item=>[item.id,item]));
  for(const root of roots){
   const before=bg.get(root)??[],left=lg.get(root)??[],right=rg.get(root)??[];
   // A brand new independent local/remote stroke must not be discarded. When
@@ -92,27 +94,75 @@ function reconcileConcurrentInkCuts(base:readonly Item[],local:readonly Item[],r
    // A checkpoint extending an original ID may be simplified differently
    // while the peer cuts it. The cut geometry is already authoritative;
    // do not interpret a different sampled polyline as exact ancestry.
-   if(left.some(i=>i.id===root&&!i.inkRoot)){replacements.set(root,right);continue;}
-   if(right.some(i=>i.id===root&&!i.inkRoot)){replacements.set(root,left);continue;}
-  }else if(sameMembership(before,left)||sameMembership(before,right))continue;
-  const a=spans(left),b=spans(right),out:Item[]=[];
+   if(left.some(i=>i.id===root&&!i.inkRoot)){replacements.set(root,right.map(item=>({item,anchor:item.id})));continue;}
+   if(right.some(i=>i.id===root&&!i.inkRoot)){replacements.set(root,left.map(item=>({item,anchor:root})));continue;}
+  }else{
+   if(sameMembership(before,left))continue;
+   if(sameMembership(before,right)){
+    // Only the local side cut this lineage. Its new fragment IDs would
+    // otherwise be appended after every remote object. Anchor each fragment
+    // where its authoritative parent used to be, including unchanged
+    // siblings separated by an ordinary board object.
+    const remoteById=new Map(right.map(item=>[item.id,item]));
+    const parents=spans(right),anchored:AnchoredInk[]=[];
+    let cursor=0,valid=true;
+    for(const piece of spans(left)){
+     if(remoteById.has(piece.item.id)){
+      anchored.push({item:mergedById.get(piece.item.id)??piece.item,anchor:piece.item.id});continue;
+     }
+     while(cursor<parents.length&&parents[cursor].to<piece.from-1e-8)cursor++;
+     const parent=parents[cursor];
+     if(!parent||parent.from>piece.from+1e-8||parent.to<piece.to-1e-8){valid=false;break;}
+     anchored.push({item:piece.item,anchor:parent.item.id});
+    }
+    if(valid)replacements.set(root,anchored);
+    continue;
+   }
+  }
+  const a=spans(left),b=spans(right),out:AnchoredInk[]=[];
   let i=0,j=0;
   while(i<a.length&&j<b.length){
    const l=a[i],r=b[j],from=Math.max(l.from,r.from),to=Math.min(l.to,r.to);
    // Intersect positive-length surviving intervals. A standalone dot survives
    // only when both sides retain precisely that point.
    if(to-from>1e-8||(within(from,to)&&within(l.from,l.to)&&within(r.from,r.to)))
-    out.push(clipConcurrentInk(l,r,from,to,author));
+    out.push({item:clipConcurrentInk(l,r,from,to,author),anchor:r.item.id});
    if(l.to<r.to-1e-8)i++;else if(r.to<l.to-1e-8)j++;else{i++;j++;}
   }
   replacements.set(root,out);
  }
  if(!replacements.size)return merged;
- const emitted=new Set<string>(),result:Item[]=[];
- for(const item of merged){const root=inkRoot(item),parts=root===undefined?undefined:replacements.get(root);
-  if(parts===undefined){result.push(item);continue;}
-  if(!emitted.has(root!)){emitted.add(root!);result.push(...parts);}
+ // Do NOT regroup a root at its first surviving ID. That moves already
+ // committed siblings across unrelated layers, triggering a false reorder
+ // on every following erase checkpoint. Preserve every remote source slot
+ // individually. If a parent was locally removed, insert its descendants
+ // before the next surviving remote slot (or at the end of remote layers).
+ const anchored=new Map<string,Item[]>();
+ for(const parts of replacements.values())for(const {item,anchor} of parts){
+  const values=anchored.get(anchor)??[];values.push(item);anchored.set(anchor,values);
  }
+ const remoteIds=new Set(remote.map(item=>item.id)),prefixes=new Map<string,Item[][]>(),tail:Item[][]=[];
+ let nextRemoteSlot:string|undefined;
+ for(let i=remote.length-1;i>=0;i--){
+  const item=remote[i],id=item.id;
+  if(mergedById.has(id)){nextRemoteSlot=id;continue;}
+  const pieces=anchored.get(id);
+  if(!pieces?.length)continue;
+  if(nextRemoteSlot!==undefined){
+   const list=prefixes.get(nextRemoteSlot)??[];list.push(pieces);prefixes.set(nextRemoteSlot,list);
+  }else tail.push(pieces);
+ }
+ const result:Item[]=[];
+ const emit=(groups:Item[][]|undefined)=>{if(groups)for(let i=groups.length-1;i>=0;i--)result.push(...groups[i]);};
+ let tailEmitted=false;
+ for(const item of merged){
+  if(!remoteIds.has(item.id)&&!tailEmitted){emit(tail);tailEmitted=true;}
+  emit(prefixes.get(item.id));
+  const root=inkRoot(item);
+  if(root===undefined||!replacements.has(root)){result.push(item);continue;}
+  if(remoteIds.has(item.id))result.push(...(anchored.get(item.id)??[]));
+ }
+ if(!tailEmitted)emit(tail);
  return result;
 }
 export function mergeBoardItems(base:readonly Item[],local:readonly Item[],remote:readonly Item[],author?:string):Item[]{

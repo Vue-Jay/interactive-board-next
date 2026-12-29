@@ -321,3 +321,31 @@ for(let step=0;step<28;step++){
  agreed=next;
 }
 console.log("Concurrent Legacy eraser lineage: 48 strokes, 56 crossing passes, "+agreed.length+" final fragments; exact expected coverage.");
+
+// A root may have surviving fragments on both sides of an unrelated layer
+// (e.g. because earlier disjoint server patches inserted peer work between
+// them). Subsequent merge must not regroup the root at one slot.
+{
+ const original=strokeLine("interleaved-root");
+ const split=eraser.eraseInkAlongPath([original],brush(500),8);
+ const [first,second]=split;
+ const middle={...item("unrelated-between"),kind:"shape"};
+ const last={...item("last-layer"),kind:"text"};
+ const base=[first,middle,second,last];
+ const local=eraser.eraseInkAlongPath(base,brush(250),8);
+ const remote=eraser.eraseInkAlongPath(base,brush(750),8);
+ const both=sync.mergeBoardItems(base,local,remote,"owner");
+ const middleIndex=both.findIndex(i=>i.id===middle.id);
+ const lastIndex=both.findIndex(i=>i.id===last.id);
+ assert.equal(middleIndex,2,"first pair stays at first remote source slot");
+ assert.equal(lastIndex,5,"second pair stays after the unrelated shape");
+ assert.deepEqual(coverage(both),coverage(eraser.eraseInkAlongPath(local,brush(750),8)));
+ const shown=sync.projectCommittedBoardItems(sync.prepareCommittedBoardProjection(20,base,remote),local);
+ assert.equal(shown.findIndex(i=>i.id===middle.id),2,"presentation uses the same source slots");
+ const peerAddition={...item("peer-added-layer"),kind:"text"};
+ const oneSided=sync.mergeBoardItems(base,local,[...base,peerAddition],"owner");
+ assert.equal(oneSided.findIndex(i=>i.id===middle.id),2,"only local cut anchors descendants in original layer");
+ assert.equal(oneSided[3].id,second.id,"untouched sibling retains authoritative slot");
+ assert.equal(oneSided.at(-1).id,peerAddition.id,"peer addition retains its layer");
+ console.log("Concurrent erase: anchored existing fragments and new pieces preserve unrelated layer order");
+}

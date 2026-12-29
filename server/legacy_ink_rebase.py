@@ -183,12 +183,19 @@ def rebase_overlapping_erase(base, current, delta, gesture, actor, allow_covered
         removed=set(changes.get("remove",[]))
         added=item_map(changes.get("upsert",[]))
         old=item_map(base["items"]);present=item_map(current["items"])
-        if not removed or not removed<=old.keys() or added.keys()&old.keys() or added.keys()&present.keys():
-            return None
+        if not removed:
+            reason("no_removed_sources");return None
+        if not removed<=old.keys():
+            reason("removed_source_missing");return None
+        if added.keys()&old.keys():
+            reason("upsert_existing_source");return None
+        if added.keys()&present.keys():
+            reason("already_present_fragment");return None
+        reason("historical_delta_invalid")
         candidate=apply_delta(base,delta)
         if ([i["id"] for i in candidate["items"] if i["id"] not in added]
                 != [i["id"] for i in base["items"] if i["id"] not in removed]):
-            return None
+            reason("unrelated_order");return None
         reason("source_geometry")
         source_spans={k:span(old[k]) for k in removed}
         roots={s.root for s in source_spans.values()}
