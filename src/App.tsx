@@ -660,7 +660,7 @@ export default function App() {
                       throw new Error("Не удалось сохранить конфликтный черновик таблицы. Исходная локальная копия защищена.");
                     const study=collectStudyEditorConflicts(base.items,local.items,server.items);
                     if(study.conflicts.length&&(!actorId||!archiveStudyConflictDrafts(accountBoardStorageKey(legacyKey,actorId),study.conflicts)))
-                      throw new Error("Не удалось сохранить конфликтный черновик задания. Исходная локальная копия защищена.");
+                      throw new Error("Не удалось сохранить конфликтный черновик редактора. Исходная локальная копия защищена.");
                     parsed=mergeBoardDocumentEdits(base,local,server);
                     if(selfhost&&!mayEditMetadata){
                       parsed={...parsed,title:server.title,subject:server.subject};

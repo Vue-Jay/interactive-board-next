@@ -1,6 +1,6 @@
 import type {DocumentData,Item} from "./boardModel";
 import {expandDocumentInk,packDocumentInk} from "./boardModel";
-import {mergeEditedValue} from "./lektrusLiveEditorMerge";
+import {mergeEditedValue,legacyScalarTextBlocked} from "./lektrusLiveEditorMerge";
 import {mergeLabBench} from "./lektrusChemistryBenchModel";
 
 /**
@@ -183,6 +183,10 @@ function mergeIndexedBoardItems(base:readonly Item[],local:readonly Item[],remot
   if(!localItem){result.push(serverItem);continue;}
   if(!original){
    result.push(same(localItem,serverItem)?serverItem:localItem);
+  }else if(legacyScalarTextBlocked(original,localItem,serverItem)){
+   // The caller archives the unpublished form before advancing its CAS.
+   // A locked/replaced target cannot receive that stale text (or its style).
+   result.push(serverItem);
   }else if(normalizedRemote?original===serverItem:same(original,serverItem)){
    result.push(localItem);
   }else if(same(original,localItem)){

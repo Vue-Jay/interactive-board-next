@@ -6,13 +6,13 @@ const compile=path=>ts.transpileModule(read(path),{compilerOptions:{
  target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext
 }}).outputText.replace(/^import[\s\S]*?from ["'][^"']+["'];\s*$/gm,"").replace(/^export /gm,"");
 const edit=new Function(compile("src/lektrusLiveEditorMerge.ts")+
- "\nreturn {mergeEditedValue};")();
-const sync=new Function("expandDocumentInk","packDocumentInk","mergeEditedValue","mergeLabBench",
+ "\nreturn {mergeEditedValue,legacyScalarTextBlocked};")();
+const sync=new Function("expandDocumentInk","packDocumentInk","mergeEditedValue","legacyScalarTextBlocked","mergeLabBench",
  compile("src/lektrusBoardThreeWayMerge.ts")+
  "\nreturn {mergeBoardItems,mergeBoardDocumentEdits,mergeDetachedBoardItem,prepareCommittedBoardProjection,projectCommittedBoardItems};")(
  data=>[...data.items,...(data.ink??[])],
  data=>({...data,items:data.items,ink:[]}),
- edit.mergeEditedValue,
+ edit.mergeEditedValue,edit.legacyScalarTextBlocked,
  // The independent board-merge test exercises ordinary shapes only.
  // A separate chemical reset test supplies the real chemistry merger.
  ()=>{throw Error("Unexpected lab merge in ordinary board test")}

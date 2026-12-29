@@ -153,6 +153,7 @@ import { mergeOrganicBoardEdit } from "./lektrusOrganicLiveDraft";
 import {readTableGrid,identifyTableGrid,tableGridConflict,collectTableGridConflicts,readTableConflictDrafts,archiveTableConflictDrafts,tableGridFields,type TableConflictDraft} from "./lektrusLiveEditorMerge";
 import {checklistAddresses,legacyStudyActionMatches,legacyStudyFields,legacyStudyResponseFields,studyEditorConflict,collectStudyEditorConflicts,readStudyConflictDrafts,archiveStudyConflictDrafts,type StudyConflictDraft} from "./lektrusLiveEditorMerge";
 import {boardObjectLiveOps,boardDraftLiveOps,boardModalDraftOps,isLiveBoardObjectField,boardLiveContent} from "./boardLiveObjectEdits";
+import {formulaModalDraft,normalizedFormulaDraft,formulaModalPatch,frameNotesModalPatch} from "./lektrusScalarModalDraft";
 import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
 import { labSimulationCheckpointDelayMs } from "./lektrusLabPersistence";
 import { mergeBoardDocumentEdits, mergeBoardItems, mergeDetachedBoardItem, prepareCommittedBoardProjection, projectCommittedBoardItems, type CommittedBoardProjection, type CommittedProjectionEqualityCache } from "./lektrusBoardThreeWayMerge";
@@ -2593,6 +2594,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   });
   const [studyRecoveryBlocked,setStudyRecoveryBlocked]=useState(false);
   const [studyRecoveryHidden,setStudyRecoveryHidden]=useState(false);
+  const scalarRecoveryDrafts=studyRecoveryDrafts.some(d=>d.kind==="formula"||d.kind==="frame");
   const rememberStudyConflicts=(drafts:StudyConflictDraft[])=>{
     if(!drafts.length)return true;
     const saved=archiveStudyConflictDrafts(viewerKey,drafts,undefined,createId);
@@ -2609,7 +2611,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!drafts.length)return;
     const blob=new Blob([JSON.stringify({version:1,drafts},null,2)],{type:"application/json"});
     const url=URL.createObjectURL(blob),link=document.createElement("a");
-    link.href=url;link.download="Lektrus-study-recovery.json";link.click();
+    link.href=url;link.download=drafts.some(d=>d.kind==="formula"||d.kind==="frame")?"Lektrus-editor-recovery.json":"Lektrus-study-recovery.json";link.click();
     window.setTimeout(()=>URL.revokeObjectURL(url),30000);
   };
   const legacyStudyIdentity=!authorityEditor&&!rollbackEditor;
@@ -2650,6 +2652,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const formulaWindow = useRef<HTMLDivElement>(null);
   const [frameNotesEditorId, setFrameNotesEditorId] = useState<string | null>(null);
   const [frameNotesDraft, setFrameNotesDraft] = useState("");
+  const [scalarModalError,setScalarModalError]=useState<{id:string;message:string}|null>(null);
   const [presentationNotesOpen, setPresentationNotesOpen] = useState(false);
   const [presentation, setPresentation] = useState(() => new URLSearchParams(window.location.search).get("present")==="1");
   const [presentationFrameIndex, setPresentationFrameIndex] = useState(0);
@@ -8799,33 +8802,80 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const openFormulaEditor = (item: Item) => {
+    // Legacy edits are based on the durable object, not another participant's
+    // unconfirmed preview. Keep the existing staged creation path available.
+    if(!authorityEditor)item=itemsRef.current.find(candidate=>candidate.id===item.id)??item;
     if (!canEdit || structurallyLockedForStudent(item)) return;
     if (item.kind !== "formula" || item.locked) return;
     if (editing) finishEdit();
     modalEditorBase.current=item;
+    setScalarModalError(null);
     setSelected(pendingMathItem?.id===item.id?[]:[item.id]);
     setTool("select");
     setFormulaEditorId(item.id);
-    setFormulaDraft({ text: item.text, fontSize: Math.max(12, Math.min(96, item.fontSize ?? 28)), color: item.color ?? "#20242c" });
+    setFormulaDraft(formulaModalDraft(item));
     setFormulaPaletteTab("basic");
+  };
+
+  const failScalarModal=(id:string,message:string)=>{
+    const detail=message+" Черновик оставлен открытым. Скопируйте текст перед выходом.";
+    setScalarModalError({id,message:detail});setNotice(detail);return false as const;
+  };
+  const submitLegacyScalarModal=(id:string,kind:"formula"|"frame",patch:Partial<Item>,pending?:Item)=>{
+    if(!canEdit||!membershipCanSend()||boardResumePendingRef.current)
+      return failScalarModal(id,"Сохранение сейчас недоступно.");
+    const base=modalEditorBase.current;
+    const latest=itemsRef.current.find(item=>item.id===id);
+    if(!base||base.id!==id||base.kind!==kind||(!latest&&!pending)||
+       (latest&&latest.kind!==kind))return failScalarModal(id,"Объект изменён или удалён другим участником.");
+    const target=latest??pending!;
+    if(target.locked||structurallyLockedForStudent(target))
+      return failScalarModal(id,"Объект заблокирован или защищён преподавателем.");
+    const next=latest?mergeModalPatch(latest,patch):{...target,...patch};
+    // An untouched modal must not produce a phantom save/undo entry. When
+    // another participant already saved the same value it is also a no-op.
+    if(latest&&Object.keys(patch).every(key=>Object.is(latest[key as keyof Item],next[key as keyof Item])))return "unchanged" as const;
+    commit(latest?itemsRef.current.map(item=>item.id===id?next:item):[...itemsRef.current,next]);
+    // Legacy commit is synchronous locally, but may decline the mutation
+    // (role, ownership, resume fence). Do not close or claim success in that case.
+    const applied=itemsRef.current.find(item=>item.id===id&&item.kind===kind);
+    if(!applied||Object.keys(patch).some(key=>!Object.is(applied[key as keyof Item],next[key as keyof Item])))
+      return failScalarModal(id,"Изменение не принято локально.");
+    return "applied" as const;
+  };
+  const submitLegacyFormulaDraft=()=>{
+    if(!formulaEditorId||!formulaDraft)return "unchanged" as const;
+    const base=modalEditorBase.current;
+    const pending=pendingMathItem?.kind==="formula"&&pendingMathItem.id===formulaEditorId?pendingMathItem:undefined;
+    if(!base||base.id!==formulaEditorId||base.kind!=="formula")
+      return failScalarModal(formulaEditorId,"Исходная формула больше недоступна.");
+    return submitLegacyScalarModal(formulaEditorId,"formula",pending?normalizedFormulaDraft(formulaDraft):formulaModalPatch(base,formulaDraft),pending);
   };
 
   const closeFormulaEditor = (save = true) => {
     if (save && formulaEditorId && formulaDraft && pendingMathItem?.id!==formulaEditorId) {
-      commit(itemsRef.current.map((item) => item.id === formulaEditorId ? mergeModalPatch(item,{
-        text: formulaDraft.text.slice(0, 10000),
-        fontSize: Math.max(12, Math.min(96, Math.round(formulaDraft.fontSize))),
-        color: formulaDraft.color,
-      }) : item));
+      if(!authorityEditor){if(!submitLegacyFormulaDraft())return false;}
+      else commit(itemsRef.current.map((item) => item.id === formulaEditorId ? mergeModalPatch(item,normalizedFormulaDraft(formulaDraft)) : item));
     }
     setFormulaEditorId(null);
     setFormulaDraft(null);
     setPendingMathItem(null);
+    setScalarModalError(null);
+    return true;
   };
 
   const saveFormulaEditor = () => {
     if (!formulaEditorId || !formulaDraft) { closeFormulaEditor(); return; }
     const textValue = formulaDraft.text.slice(0, 10000);
+    if(!authorityEditor){
+      const result=submitLegacyFormulaDraft();if(!result)return;
+      if(textValue.trim()){
+        const history=[textValue,...formulaHistory.filter(value=>value!==textValue)].slice(0,12);
+        setFormulaHistory(history);
+        try{if(!demoMode)localStorage.setItem("onlinerepetitor.formula-history.v54",JSON.stringify(history));}catch{/* History is optional, not a save fence. */}
+      }
+      closeFormulaEditor(false);if(result==="applied")setNotice("Изменения формулы приняты локально");return;
+    }
     const fontSize = Math.max(12, Math.min(96, Math.round(formulaDraft.fontSize)));
     if (textValue.trim()) { const history=[textValue,...formulaHistory.filter((value)=>value!==textValue)].slice(0,12); setFormulaHistory(history); if(!demoMode)localStorage.setItem("onlinerepetitor.formula-history.v54",JSON.stringify(history)); }
     const retired=commit((pendingMathItem?.kind==="formula"&&pendingMathItem.id===formulaEditorId?[...itemsRef.current,pendingMathItem]:itemsRef.current).map((item) => item.id === formulaEditorId ? mergeModalPatch(item,{
@@ -9354,7 +9404,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     let id:string|null=null,patch:Partial<Item>|null=null;
     if(formulaEditorId&&formulaDraft){
-      id=formulaEditorId;patch={text:formulaDraft.text.slice(0,10000),fontSize:Math.max(12,Math.min(96,Math.round(formulaDraft.fontSize))),color:formulaDraft.color};
+      id=formulaEditorId;
+      const origin=modalEditorBase.current;
+      patch=authorityEditor?normalizedFormulaDraft(formulaDraft):origin?.id===id&&origin.kind==="formula"?formulaModalPatch(origin,formulaDraft):null;
     }else if(tableEditorId&&tableDraft&&canCreateAssignments){
       id=tableEditorId;patch=tablePatch(tableDraft,modalEditorBase.current);
     }else if(checklistEditorId&&checklistDraft&&canCreateAssignments){
@@ -9375,7 +9427,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       lastModalLiveDraft.current=null;lastModalLiveBase.current=null;lastModalLiveFields.current=[];lastModalLiveTouched.current.clear();
     }
     if(!latest||!patch||latest.locked)return;
-    const fields=Object.keys(patch);
+    // When a formula field returns to its initial value, include only
+    // previously published fields for rollback, never an untouched peer style.
+    const fields=!authorityEditor&&latest.kind==="formula"?
+      [...new Set([...Object.keys(patch),...lastModalLiveTouched.current])]:Object.keys(patch);
     const next=mergeModalPatch(latest,patch);
     const prior=previous?.id===latest.id?previous:undefined;
     const base=lastModalLiveBase.current;
@@ -9580,8 +9635,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const openFrameNotesEditor = (frame: Item) => {
-    if (frame.kind !== "frame" || frame.locked || authorityEditor&&!canEditFrame) return;
+    if(!authorityEditor)frame=itemsRef.current.find(candidate=>candidate.id===frame.id)??frame;
+    if (frame.kind !== "frame" || frame.locked || !canEditFrame) return;
     modalEditorBase.current=frame;
+    setScalarModalError(null);
     setFrameNotesEditorId(frame.id);
     setFrameNotesDraft(frame.notes ?? "");
   };
@@ -9600,10 +9657,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if(submitted)void submitted.then(()=>{setFrameNotesEditorId(null);setFrameNotesDraft("");setNotice("Заметки к фрейму сохранены")}).catch(()=>{});
       return;
     }
-    commit(itemsRef.current.map((item) => item.id === frameNotesEditorId ? mergeModalPatch(item,{notes}) : item));
+    const base=modalEditorBase.current;
+    if(!base||base.id!==frameNotesEditorId||base.kind!=="frame"){
+      failScalarModal(frameNotesEditorId,"Исходный фрейм больше недоступен.");return;
+    }
+    const patch=frameNotesModalPatch(base,frameNotesDraft);
+    const result=submitLegacyScalarModal(frameNotesEditorId,"frame",patch);if(!result)return;
+    setScalarModalError(null);
     setFrameNotesEditorId(null);
     setFrameNotesDraft("");
-    setNotice(notes.trim() ? "Заметки к фрейму сохранены" : "Заметки к фрейму очищены");
+    if(result==="applied")setNotice("Изменения заметок приняты локально");
   };
 
   const toggleSelectedCommentResolved = () => {
@@ -9970,6 +10033,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }, 64));
   };
   const startPresentation = () => {
+    if(!authorityEditor&&formulaEditorId&&!closeFormulaEditor())return;
+    if(!authorityEditor&&frameNotesEditorId){setNotice("Сначала завершите редактирование заметок к фрейму.");return;}
     finishEdit();
     const selectedFrameId = selected.length === 1 ? itemsRef.current.find((item) => item.id === selected[0] && item.kind === "frame")?.id : undefined;
     const frames = itemsRef.current.filter((item) => item.kind === "frame" && !item.hidden).sort((a, b) => (a.presentationOrder ?? itemsRef.current.indexOf(a)) - (b.presentationOrder ?? itemsRef.current.indexOf(b)));
@@ -9988,7 +10053,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setFlashcardEditorId(null);
     setFlashcardDraft(null);
     setShortcutsOpen(false);
-    closeFormulaEditor();
+    if(authorityEditor||!formulaEditorId)closeFormulaEditor();
     setFrameNotesEditorId(null);
     setFrameNotesDraft("");
     setPresentationNotesOpen(false);
@@ -10308,16 +10373,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if(!authorityEditor){
           const study=collectStudyEditorConflicts(acknowledgedBoardData.current?.items??[],local.items,remote.items);
           if(study.conflicts.length){
+            const scalar=study.conflicts.some(d=>d.kind==="formula"||d.kind==="frame");
             const saved=rememberStudyConflicts(study.conflicts);
             setStudyRecoveryBlocked(!saved);
             if(!saved){
               // Never replace an unarchived definition or advance its CAS.
               pendingRemote.current=row;
               if(maySupersede)remoteSaveSuperseded.current=true;
-              setSaveStatus("Локальный черновик задания защищён; синхронизация приостановлена");
+              setSaveStatus(scalar?"Локальный черновик редактора защищён; синхронизация приостановлена":"Локальный черновик задания защищён; синхронизация приостановлена");
               return false;
             }
-            setNotice("Конфликт учебного задания: черновик сохранён отдельно.");
+            setNotice(scalar?"Формула или фрейм недоступны: локальный текст сохранён отдельно.":"Конфликт учебного задания: черновик сохранён отдельно.");
           }else if(pendingRemote.current)setStudyRecoveryBlocked(false);
           if(study.staleResponses)setNotice("Задание изменилось. Ответы к старой версии не перенесены.");
         }
@@ -11645,9 +11711,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           {tableRecoveryBlocked?<button type="button" style={{width:"auto"}} disabled={!canEdit||!membershipCanSend()} onClick={()=>{if(!membershipCanSend())return;const pending=pendingRemote.current;if(pending)receiveRemote.current(pending)}}>Повторить</button>:<button type="button" onClick={()=>setTableRecoveryHidden(true)} aria-label="Скрыть до следующего открытия доски"><Icon name="close" size={15}/></button>}
         </div>}
         {(studyRecoveryBlocked||studyRecoveryDrafts.length>0&&!studyRecoveryHidden)&&<div className="board-system-notice" role="alert" style={{bottom:tableRecoveryBlocked||tableRecoveryDrafts.length>0&&!tableRecoveryHidden?145:68,top:"auto",zIndex:1100,animation:"none"}}>
-          <span>{studyRecoveryBlocked?"Не удалось отдельно сохранить черновик задания. Синхронизация приостановлена. Освободите место и повторите.":initialPrepared?.studyRecoveryDrafts?.length?"Исходная локальная копия защищена; конфликтные задания можно скачать.":`Сохранено конфликтных черновиков заданий: ${studyRecoveryDrafts.length}. Можно скачать свои изменения.`}</span>
-          <button type="button" onClick={()=>downloadStudyRecovery(studyRecoveryDrafts)} aria-label="Скачать черновики заданий"><Icon name="download" size={15}/></button>
-          {studyRecoveryBlocked?<button type="button" style={{width:"auto"}} disabled={!canEdit||!membershipCanSend()} onClick={()=>{if(!membershipCanSend())return;const pending=pendingRemote.current;if(pending)receiveRemote.current(pending)}}>Повторить</button>:<button type="button" onClick={()=>setStudyRecoveryHidden(true)} aria-label="Скрыть черновики заданий до следующего открытия"><Icon name="close" size={15}/></button>}
+          <span>{scalarRecoveryDrafts?
+            studyRecoveryBlocked?"Не удалось отдельно сохранить черновик редактора. Синхронизация приостановлена. Освободите место и повторите.":initialPrepared?.studyRecoveryDrafts?.length?"Исходная локальная копия защищена; черновики редакторов можно скачать. Для повторной попытки откройте доску заново.":`Сохранено конфликтных черновиков редакторов: ${studyRecoveryDrafts.length}. Можно скачать свои изменения.`:
+            studyRecoveryBlocked?"Не удалось отдельно сохранить черновик задания. Синхронизация приостановлена. Освободите место и повторите.":initialPrepared?.studyRecoveryDrafts?.length?"Исходная локальная копия защищена; конфликтные задания можно скачать.":`Сохранено конфликтных черновиков заданий: ${studyRecoveryDrafts.length}. Можно скачать свои изменения.`}</span>
+          <button type="button" onClick={()=>downloadStudyRecovery(studyRecoveryDrafts)} aria-label={scalarRecoveryDrafts?"Скачать черновики редакторов":"Скачать черновики заданий"}><Icon name="download" size={15}/></button>
+          {studyRecoveryBlocked?<button type="button" style={{width:"auto"}} disabled={!canEdit||!membershipCanSend()} onClick={()=>{if(!membershipCanSend())return;const pending=pendingRemote.current;if(pending)receiveRemote.current(pending)}}>Повторить</button>:<button type="button" onClick={()=>setStudyRecoveryHidden(true)} aria-label={scalarRecoveryDrafts?"Скрыть черновики редакторов до следующего открытия":"Скрыть черновики заданий до следующего открытия"}><Icon name="close" size={15}/></button>}
         </div>}
         {notice.message && (
           <div key={notice.sequence} className="board-system-notice" role="status">
@@ -11796,6 +11864,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <div><strong>Заметки к фрейму</strong><span>Видны только вам при подготовке и во время показа</span></div>
                 <button onClick={() => { setFrameNotesEditorId(null); setFrameNotesDraft(""); }} aria-label="Закрыть"><Icon name="close" size={17}/></button>
               </div>
+              {scalarModalError?.id===frameNotesEditorId&&<p role="alert" style={{padding:8,background:"#fff0d6",color:"#562b00"}}>{scalarModalError.message}</p>}
               <textarea value={frameNotesDraft} onChange={(e) => setFrameNotesDraft(e.target.value)} placeholder="Подсказки, вопросы аудитории, тайминг, важные акценты…" />
               <div className="notes-editor-footer"><span>{frameNotesDraft.length} / 20000</span><div><button className="secondary" onClick={() => { setFrameNotesEditorId(null); setFrameNotesDraft(""); }}>Отмена</button><button className="primary" onClick={saveFrameNotes}><Icon name="check" size={15}/> Сохранить</button></div></div>
             </div>
@@ -12087,6 +12156,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <button onClick={() => closeFormulaEditor()} aria-label="Закрыть"><Icon name="close" size={17}/></button>
               </div>
 
+              {scalarModalError?.id===formulaEditorId&&<p role="alert" style={{padding:8,background:"#fff0d6",color:"#562b00"}}>{scalarModalError.message}</p>}
               <div className="formula-editor-main">
                 <section className="formula-editor-compose">
                   <div className="formula-source-head">

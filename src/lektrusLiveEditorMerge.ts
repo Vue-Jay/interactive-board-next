@@ -274,7 +274,47 @@ export function mergeLegacyStudyFields(base:StudyRecord,local:StudyRecord,peer:S
  }else copyAnswers(peer);
  return {fields};
 }
-export type StudyConflictDraft={id:string;kind:StudyKind;at:number;reason:"definition"|"deleted"|"locked";base:Record<string,unknown>;local:Record<string,unknown>;remote:Record<string,unknown>|null};
+// The existing scoped editor-recovery ledger also protects a closed Legacy
+// scalar form whose target was deleted or locked before its queued save.
+// Keep true same-field author-author LWW unchanged for available objects.
+type ScalarEditorKind="formula"|"frame";
+type ScalarEditorRecord=Record<string,unknown>&{id:string;kind:ScalarEditorKind;text:string};
+const isScalarEditorRecord=(v:unknown):v is ScalarEditorRecord=>record(v)&&typeof v.id==="string"&&typeof v.text==="string"&&
+ (v.kind==="formula"||v.kind==="frame"&&(v.notes===undefined||typeof v.notes==="string"));
+const scalarEditorText=(v:ScalarEditorRecord)=>v.kind==="formula"?v.text:v.notes??"";
+const scalarEditorIntent=(base:unknown,local:unknown)=>isScalarEditorRecord(base)&&isScalarEditorRecord(local)&&
+ base.id===local.id&&base.kind===local.kind&&scalarEditorText(base)!==scalarEditorText(local);
+// Rebase must not send a stale form edit to a locked/replaced target, even
+// when the remote object is byte-identical to the last acknowledged base.
+export function legacyScalarTextBlocked(base:unknown,local:unknown,peer:unknown):boolean{
+ return scalarEditorIntent(base,local)&&isScalarEditorRecord(base)&&record(peer)&&peer.id===base.id&&
+ (peer.kind!==base.kind||peer.locked===true);
+}
+const scalarEditorSubset=(item:ScalarEditorRecord)=>Object.fromEntries([
+ "id","kind","text",...(item.kind==="formula"?["fontSize","color"]:["notes"]),"locked"
+ ].flatMap(k=>item[k]===undefined?[]:[[k,item[k]]]));
+// Historical public identifier/namespace retained for existing study drafts;
+// the same non-replaying, deduplicated ledger now accepts these scalar forms.
+export type StudyConflictDraft={id:string;kind:StudyKind|ScalarEditorKind;at:number;reason:"definition"|"deleted"|"locked";base:Record<string,unknown>;local:Record<string,unknown>;remote:Record<string,unknown>|null};
+function collectUnavailableScalarDrafts(base:readonly unknown[],local:readonly unknown[],remote:readonly unknown[]):StudyConflictDraft[]{
+ const originals=new Map<string,ScalarEditorRecord>();
+ for(const item of base)if(isScalarEditorRecord(item))originals.set(item.id,item);
+ if(!originals.size)return [];
+ const peer=new Map<string,unknown>();for(const item of remote)if(record(item)&&typeof item.id==="string")peer.set(item.id,item);
+ const result:StudyConflictDraft[]=[];
+ for(const edited of local){
+  if(!isScalarEditorRecord(edited))continue;
+  const before=originals.get(edited.id);if(!before||!scalarEditorIntent(before,edited))continue;
+  const candidate=peer.get(edited.id);
+  const theirs=isScalarEditorRecord(candidate)&&candidate.kind===before.kind?candidate:null;
+  // A locked target which already contains the same text has no missing
+  // text intent to recover. Unlocked competing text retains existing LWW.
+  if(theirs&&(theirs.locked!==true||scalarEditorText(theirs)===scalarEditorText(edited)))continue;
+  result.push({id:before.id,kind:before.kind,at:Date.now(),reason:theirs?"locked":"deleted",
+   base:scalarEditorSubset(before),local:scalarEditorSubset(edited),remote:theirs?scalarEditorSubset(theirs):null});
+ }
+ return result;
+}
 export function studyEditorConflict(base:unknown,local:unknown,remote:unknown,at=Date.now()):StudyConflictDraft|null{
  if(!isStudyRecord(base)||!isStudyRecord(local)||base.kind!==local.kind||base.id!==local.id||sameStudyDefinition(base,local))return null;
  const peer=isStudyRecord(remote)&&remote.kind===base.kind&&remote.id===base.id?remote:null;
@@ -283,7 +323,7 @@ export function studyEditorConflict(base:unknown,local:unknown,remote:unknown,at
 }
 export function collectStudyEditorConflicts(base:readonly unknown[],local:readonly unknown[],peer:readonly unknown[]){
  const index=(items:readonly unknown[])=>{const m=new Map<string,StudyRecord>();for(const i of items)if(isStudyRecord(i))m.set(i.id,i);return m;};
- const b=index(base),conflicts:StudyConflictDraft[]=[];let staleResponses=0;
+ const b=index(base),conflicts:StudyConflictDraft[]=collectUnavailableScalarDrafts(base,local,peer);let staleResponses=0;
  if(!b.size)return {conflicts,staleResponses};
  const l=index(local),r=index(peer);
  for(const [id,mine] of l){
@@ -296,16 +336,29 @@ export function collectStudyEditorConflicts(base:readonly unknown[],local:readon
  return {conflicts,staleResponses};
 }
 const studyArchivePrefix=(scope:string)=>scope+".study-editor-conflicts.v1.";
-const validStudyConflict=(d:unknown):d is StudyConflictDraft=>record(d)&&typeof d.id==="string"&&typeof d.at==="number"&&
- ["definition","deleted","locked"].includes(String(d.reason))&&isStudyRecord(d.base)&&isStudyRecord(d.local)&&
- d.base.id===d.id&&d.local.id===d.id&&d.base.kind===d.kind&&d.local.kind===d.kind&&
- (d.remote===null||isStudyRecord(d.remote)&&d.remote.id===d.id&&d.remote.kind===d.kind);
+// Version the scalar records within the existing editor recovery ledger.
+// A rollback to a study-only reader must not reject its v1 records when
+// it encounters a newly supported record kind; it simply leaves v2 intact.
+const scalarArchivePrefix=(scope:string)=>scope+".study-editor-conflicts.v2.";
+const scalarConflictKind=(kind:StudyConflictDraft["kind"])=>kind==="formula"||kind==="frame";
+const validStudyConflict=(d:unknown):d is StudyConflictDraft=>{
+ if(!record(d)||typeof d.id!=="string"||typeof d.at!=="number"||
+    !["definition","deleted","locked"].includes(String(d.reason)))return false;
+ if(d.kind==="formula"||d.kind==="frame")return isScalarEditorRecord(d.base)&&isScalarEditorRecord(d.local)&&
+  d.base.id===d.id&&d.local.id===d.id&&d.base.kind===d.kind&&d.local.kind===d.kind&&
+  (d.reason==="deleted"&&d.remote===null||d.reason==="locked"&&isScalarEditorRecord(d.remote)&&
+   d.remote.id===d.id&&d.remote.kind===d.kind&&d.remote.locked===true);
+ return isStudyRecord(d.base)&&isStudyRecord(d.local)&&d.base.id===d.id&&d.local.id===d.id&&
+  d.base.kind===d.kind&&d.local.kind===d.kind&&
+  (d.remote===null||isStudyRecord(d.remote)&&d.remote.id===d.id&&d.remote.kind===d.kind);
+};
 export function readStudyConflictDrafts(scope:string,storage:ConflictStorage=localStorage):StudyConflictDraft[]{
- const prefix=studyArchivePrefix(scope),keys=Array.from({length:storage.length},(_,i)=>storage.key(i))
-  .filter((key):key is string=>key!==null&&key.startsWith(prefix)),drafts:StudyConflictDraft[]=[];
+ const prefix=studyArchivePrefix(scope),scalarPrefix=scalarArchivePrefix(scope),keys=Array.from({length:storage.length},(_,i)=>storage.key(i))
+  .filter((key):key is string=>key!==null&&(key.startsWith(prefix)||key.startsWith(scalarPrefix))),drafts:StudyConflictDraft[]=[];
  for(const key of keys){
   const raw=storage.getItem(key);if(raw===null)continue;
-  const d:unknown=JSON.parse(raw);if(!validStudyConflict(d))throw Error("Unreadable study conflict archive");
+  const d:unknown=JSON.parse(raw);if(!validStudyConflict(d)||scalarConflictKind(d.kind)!==key.startsWith(scalarPrefix))
+   throw Error("Unreadable editor conflict archive");
   drafts.push(d);
  }
  return drafts.sort((a,b)=>a.at-b.at);
@@ -318,7 +371,7 @@ export function archiveStudyConflictDrafts(scope:string,drafts:readonly StudyCon
   const seen=new Set(readStudyConflictDrafts(scope,storage).map(signature));
   for(const d of drafts){
    const sig=signature(d);if(seen.has(sig))continue;
-   const key=studyArchivePrefix(scope)+makeId(),raw=JSON.stringify(d);
+   const key=(scalarConflictKind(d.kind)?scalarArchivePrefix(scope):studyArchivePrefix(scope))+makeId(),raw=JSON.stringify(d);
    if(storage.getItem(key)!==null)return false;
    storage.setItem(key,raw);if(storage.getItem(key)!==raw)return false;seen.add(sig);
   }

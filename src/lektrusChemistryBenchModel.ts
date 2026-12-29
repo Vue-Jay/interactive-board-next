@@ -3776,8 +3776,13 @@ export function mergeLabBench(previous:LabBench,mine:LabBench,remote:LabBench):L
  const placedDevices:LabPlacedDevice[]=[];
  for(const id of new Set([...physicalOld.keys(),...physicalRemote.keys(),...physicalMine.keys()])){
   const base=physicalOld.get(id),local=physicalMine.get(id),peer=physicalRemote.get(id);
-  if(!local&&base)continue;
-  if(!peer&&base&&local&&JSON.stringify(local)===JSON.stringify(base))continue;
+  // Returning equipment beats stale movement, power and settings in either
+  // order, just as removing a vessel beats a late thermal update. A filled
+  // filter is different: keep actual retained material if a peer attempted
+  // to return it from the previous EMPTY snapshot (the return tool itself
+  // refuses a loaded filter). Never discard that material during rebase.
+  if(!local&&base&&!peer?.collectedResidue)continue;
+  if(!peer&&base&&!local?.collectedResidue)continue;
   if(!local){if(peer)placedDevices.push(peer);continue}
   if(!base||!peer){placedDevices.push(local);continue}
   const combined={...peer};
@@ -3791,10 +3796,16 @@ export function mergeLabBench(previous:LabBench,mine:LabBench,remote:LabBench):L
  const devices=[...new Set(limitedDevices.map(d=>d.kind))];
  const titration=JSON.stringify(mine.titration??null)===JSON.stringify(previous.titration??null)?
   remote.titration:mine.titration;
- const instrumentTarget=JSON.stringify(mine.instrumentTarget??null)===JSON.stringify(previous.instrumentTarget??null)?
+ const candidateInstrument=JSON.stringify(mine.instrumentTarget??null)===JSON.stringify(previous.instrumentTarget??null)?
   remote.instrumentTarget:mine.instrumentTarget;
- const stirringVesselId=mine.stirringVesselId===previous.stirringVesselId?
+ const candidateStirringVessel=mine.stirringVesselId===previous.stirringVesselId?
   remote.stirringVesselId:mine.stirringVesselId;
+ // A stale device command cannot leave the removed apparatus active through
+ // one of the denormalized display references. Preserve valid peer targets.
+ const instrumentTarget=candidateInstrument&&devices.includes(candidateInstrument.kind)&&
+  limited.some(v=>v.id===candidateInstrument.vesselId)?candidateInstrument:undefined;
+ const stirringVesselId=candidateStirringVessel&&devices.includes("stirrer")&&
+  limited.some(v=>v.id===candidateStirringVessel)?candidateStirringVessel:undefined;
  const titrationPair=JSON.stringify(mine.titrationPair??null)===JSON.stringify(previous.titrationPair??null)?
   remote.titrationPair:mine.titrationPair;
  const simulationAtMs=Math.max(mine.simulationAtMs??0,remote.simulationAtMs??0)||undefined;
