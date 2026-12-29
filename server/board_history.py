@@ -19,6 +19,45 @@ MAX_HISTORY_REPLAY = 80
 DEFER_CHECKPOINT_ITEMS = 1000
 DEFER_CHECKPOINT_BYTES = 512 * 1024
 DEFER_CHECKPOINT_INTERVAL = 30
+# Background pruning applies only to validated continuous-ink history. Keep a
+# finite in-process backlog and fall back to the original synchronous path when
+# a worker cannot keep up. No schema change or TTL-based history deletion.
+MAX_DEFERRED_PRUNE_BOARDS = 128
+MAX_DEFERRED_PRUNE_REVISIONS = 100
+MAX_DEFERRED_HISTORY_ROWS = HISTORY_LIMIT * MAX_HISTORY_REPLAY + MAX_DEFERRED_PRUNE_REVISIONS
+
+
+class HistoryPruneQueue:
+    def __init__(self):
+        self.pending = {}
+
+    def can_defer(self, board, version):
+        entry = self.pending.get(board)
+        return (version - entry[0] < MAX_DEFERRED_PRUNE_REVISIONS if entry else
+                len(self.pending) < MAX_DEFERRED_PRUNE_BOARDS)
+
+    def enqueue(self, board, version):
+        first, last = self.pending.get(board, (version, version))
+        self.pending[board] = (min(first, version), max(last, version))
+
+    def next(self):
+        return next(((board, row[1]) for board, row in self.pending.items()), None)
+
+    def completed(self, board, version):
+        entry = self.pending.get(board)
+        if entry is not None:
+            if entry[1] <= version:
+                self.pending.pop(board)
+            else:
+                # A save committed while the background query was running.
+                self.pending[board] = (max(entry[0], version + 1), entry[1])
+
+    def retry(self, board):
+        # Rotate a failing board so it cannot starve the rest.
+        entry = self.pending.pop(board, None)
+        if entry is not None:
+            self.pending[board] = entry
+
 
 
 def decode(value):
@@ -182,7 +221,7 @@ async def retained_history_versions(conn,board_id,limit):
     ) recent""",board_id,limit)
 
 
-async def record_revision(conn, board_id, revision, user, base, document, delta, ink_gesture=None, *, complete_document=False, wire_delta=None, timings=None, item_bytes=0):
+async def record_revision(conn, board_id, revision, user, base, document, delta, ink_gesture=None, *, complete_document=False, wire_delta=None, timings=None, item_bytes=0, defer_ink_prune=False):
     phase_started = time.monotonic()
     def mark(phase):
         nonlocal phase_started
@@ -229,35 +268,76 @@ async def record_revision(conn, board_id, revision, user, base, document, delta,
         str(document.get("title") or "Доска")[:160], len(document["items"]), len(document.get("ink", [])),
         added, changed, removed, ink_gesture, read_current, pending)
     mark("history_insert_ms")
-    # Keep the restore chain for each displayed version; intermediate ink
-    # checkpoints are not independent user actions and must not consume quota.
-    # Compact at every full checkpoint, and after an ordinary operation.
+    # Keep exactly the previous retention coverage. For validated ink gestures
+    # the expensive deletion can happen after this transaction commits; the
+    # history list and restore access continue to enforce the same quota.
     if version > FREE_HISTORY_LIMIT and (ink_gesture is None or version % CHECKPOINT_INTERVAL == 0):
-        limit = await conn.fetchval("SELECT CASE WHEN billing_unlimited(owner_id) THEN $2::int ELSE $3::int END FROM boards WHERE id=$1",board_id,HISTORY_LIMIT,FREE_HISTORY_LIMIT)
-        if version <= limit:
-            mark("history_prune_ms")
-            return
-        await conn.execute("""WITH retained AS (
-            SELECT max(version) AS target FROM board_history WHERE board_id=$1
-            GROUP BY COALESCE(ink_gesture,'revision:'||version::text)
-            ORDER BY max(version) DESC LIMIT $2
-        ), spans AS (
-            SELECT target,(SELECT max(version) FROM board_history
-                WHERE board_id=$1 AND checkpoint IS NOT NULL AND version<=target) AS start
-            FROM retained
-        ), coverage AS (
-            SELECT COALESCE(range_agg(int8range(start,target,'[]')) FILTER (WHERE start IS NOT NULL),'{}'::int8multirange) AS versions
-            FROM spans
-        )
-        , victims AS (
-            SELECT h.board_id,h.version FROM board_history h CROSS JOIN coverage c
-            WHERE h.board_id=$1 AND NOT (c.versions @> h.version)
-            FOR UPDATE OF h SKIP LOCKED
-        )
-        DELETE FROM board_history h USING victims v
-        WHERE h.board_id=v.board_id AND h.version=v.version
-        """,board_id,limit)
+        if ink_gesture is not None and defer_ink_prune:
+            # Even repeated process restarts cannot accumulate an unlimited
+            # deferred backlog: count only as far as the conservative hard cap.
+            over_limit = version > MAX_DEFERRED_HISTORY_ROWS and await conn.fetchval(
+                """SELECT count(*)>$2 FROM (SELECT 1 FROM board_history
+                WHERE board_id=$1 LIMIT $3) AS bounded""",
+                board_id, MAX_DEFERRED_HISTORY_ROWS, MAX_DEFERRED_HISTORY_ROWS + 1)
+            if not over_limit:
+                mark("history_prune_ms")
+                return "defer"
+        await prune_history(conn,board_id,version)
+        mark("history_prune_ms")
+        return "pruned"
     mark("history_prune_ms")
+    return None
+
+
+async def prune_history(conn, board_id, version):
+    limit = await conn.fetchval("SELECT CASE WHEN billing_unlimited(owner_id) THEN $2::int ELSE $3::int END FROM boards WHERE id=$1",board_id,HISTORY_LIMIT,FREE_HISTORY_LIMIT)
+    if limit is None or version <= limit:
+        return
+    await conn.execute("""WITH retained AS (
+        SELECT max(version) AS target FROM board_history WHERE board_id=$1
+        GROUP BY COALESCE(ink_gesture,'revision:'||version::text)
+        ORDER BY max(version) DESC LIMIT $2
+    ), spans AS (
+        SELECT target,(SELECT max(version) FROM board_history
+            WHERE board_id=$1 AND checkpoint IS NOT NULL AND version<=target) AS start
+        FROM retained
+    ), coverage AS (
+        SELECT COALESCE(range_agg(int8range(start,target,'[]')) FILTER (WHERE start IS NOT NULL),'{}'::int8multirange) AS versions
+        FROM spans
+    )
+    , victims AS (
+        SELECT h.board_id,h.version FROM board_history h CROSS JOIN coverage c
+        WHERE h.board_id=$1 AND NOT (c.versions @> h.version)
+        FOR UPDATE OF h SKIP LOCKED
+    )
+    DELETE FROM board_history h USING victims v
+    WHERE h.board_id=v.board_id AND h.version=v.version
+    """,board_id,limit)
+
+
+async def prune_pending_history(pool, queue):
+    task = queue.next()
+    if task is None:
+        return False
+    board, version = task
+    try:
+        async with pool.acquire(timeout=1) as conn, conn.transaction():
+            await conn.execute("SET LOCAL lock_timeout = '250ms'")
+            await conn.execute("SET LOCAL statement_timeout = '2s'")
+            # The original SQL sees an atomic committed history snapshot. New
+            # append-only versions can only extend the newest retained chain;
+            # they cannot make a previously expired target necessary again.
+            # No board writer lock is held, and locked history victims are
+            # skipped, as in the original synchronous pruning statement.
+            await prune_history(conn,board,version)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        queue.retry(board)
+        logging.getLogger("lektrus.history").warning("Deferred history prune retry",exc_info=True)
+        return False
+    queue.completed(board,version)
+    return True
 
 
 async def read_history_chain(conn, board_id, version):
@@ -312,7 +392,7 @@ async def compact_history_checkpoint(pool, board_id, version):
     return result == "UPDATE 1"
 
 
-async def run_history_compactor(pool):
+async def run_history_compactor(pool, prune_queue=None):
     # One low-concurrency worker per API instance. Selection is durable;
     # after a restart the same pending rows are visible. Conditional UPDATE
     # makes overlapping workers harmless, and pruning skips locked victims.
@@ -329,7 +409,8 @@ async def run_history_compactor(pool):
                 except Exception:
                     logging.getLogger("lektrus.history").warning("Deferred checkpoint retry",exc_info=True)
                 await asyncio.sleep(.25)
-            await asyncio.sleep(.5 if pending else 2)
+            pruned = await prune_pending_history(pool, prune_queue) if prune_queue is not None else False
+            await asyncio.sleep(.5 if pending or pruned else 2)
         except asyncio.CancelledError:
             raise
         except Exception:

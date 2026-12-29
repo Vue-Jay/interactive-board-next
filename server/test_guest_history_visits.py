@@ -279,3 +279,70 @@ async def test_deferred_history_worker_outage_has_bounded_restore_chain(client,m
     async with app.state.pool.acquire() as conn:
         assert await conn.fetchval("SELECT checkpoint IS NOT NULL FROM board_history WHERE board_id=$1 AND version=80",UUID(target))
         assert (await board_history.load_history_document(conn,UUID(target),81))["items"][0]["x"]==80
+
+
+def test_history_prune_queue_coalesces_and_bounds_backlog():
+    from board_history import HistoryPruneQueue, MAX_DEFERRED_PRUNE_BOARDS, MAX_DEFERRED_PRUNE_REVISIONS
+    queue=HistoryPruneQueue()
+    a,b=uuid4(),uuid4()
+    assert queue.can_defer(a,30)
+    queue.enqueue(a,30)
+    queue.enqueue(a,40)
+    assert queue.next()==(a,40)
+    # Do not lose a newer commit while an older background prune is running.
+    queue.enqueue(a,50)
+    queue.completed(a,40)
+    assert queue.next()==(a,50)
+    assert not queue.can_defer(a,41+MAX_DEFERRED_PRUNE_REVISIONS)
+    queue.enqueue(b,30)
+    queue.retry(a)
+    assert queue.next()==(b,30)
+    queue.completed(b,30)
+    queue.completed(a,50)
+    assert queue.next() is None
+    for _ in range(MAX_DEFERRED_PRUNE_BOARDS):
+        queue.enqueue(uuid4(),30)
+    assert not queue.can_defer(uuid4(),30)
+
+
+@pytest.mark.asyncio
+async def test_legacy_ink_prune_is_deferred_and_keeps_restore_chain(client,monkeypatch):
+    import board_history
+    # Deterministically hold the worker while writing a continuous gesture.
+    real_prune=board_history.prune_pending_history
+    async def hold(*args,**kwargs):
+        return False
+    monkeypatch.setattr(board_history,"prune_pending_history",hold)
+    _, owner=await sign_in(client,"teacher@example.test")
+    target=await board(client,owner)
+    root=f"/api/v1/boards/{target}"
+    url=root+"/document?version_only=true"
+    initial={"version":1,"title":"History","items":[]}
+    assert (await client.put(url,headers=owner,json={"expected_version":0,"document":initial})).status_code==200
+    stroke={"id":"deferred-ink","kind":"pen","createdBy":str(TEACHER),"x":0,"y":0,"width":1,"height":3,"text":"","weight":3,"color":"#000000","points":[{"x":0,"y":0}]}
+    for version in range(1,41):
+        stroke={**stroke,"width":version*5,"points":[{"x":0,"y":0},{"x":version*5,"y":0}]}
+        response=await client.patch(url+"&ink_gesture=deferred-ink",headers=owner,json={"expected_version":version,"delta":{"items":{"upsert":[stroke]}}})
+        assert response.status_code==200,response.text
+    queue=app.state.history_prune_queue
+    assert queue.pending[UUID(target)] == (30,40)
+    assert [r["version"] for r in (await client.get(root+"/history?limit=100",headers=owner)).json()]==[41,1]
+    async with app.state.pool.acquire() as conn:
+        count=await conn.fetchval("SELECT count(*) FROM board_history WHERE board_id=$1",UUID(target))
+        assert count==41,count
+        # A concurrent interactive save holds this exact board-row lock. The
+        # background prune must not acquire it, and must preserve the latest
+        # committed chain even while a later transaction is open.
+        async with conn.transaction():
+            await conn.fetchrow("SELECT id FROM boards WHERE id=$1 FOR UPDATE",UUID(target))
+            assert await asyncio.wait_for(real_prune(app.state.pool,queue),timeout=2)
+        assert UUID(target) not in queue.pending
+        count=await conn.fetchval("SELECT count(*) FROM board_history WHERE board_id=$1",UUID(target))
+        assert count<=12,count
+    assert (await client.get(root+"/history/1",headers=owner)).json()==initial
+    restored=(await client.get(root+"/history/41",headers=owner)).json()
+    assert restored["items"][0]["points"]==stroke["points"]
+    # New writes after the background job use the retained latest checkpoint.
+    erased=await client.patch(url,headers=owner,json={"expected_version":41,"delta":{"items":{"remove":[stroke["id"]]}}})
+    assert erased.status_code==200,erased.text
+    assert (await client.get(root+"/history/41",headers=owner)).json()==restored

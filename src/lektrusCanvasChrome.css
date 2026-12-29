@@ -492,7 +492,7 @@ html body .topbar .topbar-right :is(.compact-top-action,.topbar-more-trigger,.bo
 html body .topbar .topbar-right :is(.compact-top-action,.topbar-more-trigger,.board-chat-button,.lectris-layout-picker>summary,.lektrus-board-actions-menu>summary) svg{
   width:17px!important;height:17px!important;stroke-width:1.8;
 }
-html body .topbar .topbar-right :is(.board-invite-button,.board-chat-button.active){
+html body .topbar .topbar-right :is(.board-invite-button,.board-chat-button.active,.board-admin-visibility[aria-pressed="true"]){
   border-color:var(--lt-line-strong,#bdd0ec)!important;
   color:var(--lt-primary,#385fca)!important;
 }

@@ -409,7 +409,8 @@ test('live erase cuts only target ink without mutating the persistent board; voc
   assert.ok(long.width>short.width&&long.height>short.height);
   const app=readFileSync(new URL('../src/BoardApp.tsx',import.meta.url),'utf8');
   assert.doesNotMatch(app,/inkPreviewCanvas|<RemoteInkOverlay/);
-  assert.match(app,/<g opacity=\{item\.kind === "marker" \? 0\.32 : 1\}>/);
+  // Historical vNext masks may be present even when Legacy is the active writer.
+  assert.match(app,/<g(?: mask=\{[^\n]*?\})? opacity=\{item\.kind === "marker" \? 0\.32 : 1\}>/);
 
 });
 test('cursor bursts retain the latest position per peer and never notify the board per packet',()=>{
