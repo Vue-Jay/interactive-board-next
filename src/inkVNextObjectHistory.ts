@@ -17,6 +17,7 @@ type Options={store:ConfirmedInkStore;enqueue:(ops:readonly Record<string,unknow
   revisions?:WeakMap<ConfirmedStroke,object>;
   canEditInk?:(s:ConfirmedStroke,kind:"move"|"cut")=>boolean;
   bounds:(id:string)=>ObjectMoveBounds|undefined;canEdit:()=>boolean;canRun:()=>boolean;newId:()=>string;limit:number;
+  release?:(rows:readonly {id:string;generation:number}[])=>void;
   onRecorded:()=>void;onChange:()=>void;onError:(error:unknown)=>void};
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 function sameBody(a:Position,b:Position){
@@ -45,6 +46,14 @@ export function createObjectMoveHistory(options:Options){
     return previous&&exact(previous.pose,p)?previous.token:undefined;
   }
   function bind(p:ConfirmedObjectPose,t:object){revisions.set(p.id,{pose:p,token:t})}
+  function evictUndo(){
+    const entry=undo.shift();
+    if(entry)options.release?.(entry.ink.filter(i=>!i.after).map(({id,generation})=>({id,generation})));
+  }
+  function clearRedo(){
+    for(const entry of redo)options.release?.(entry.ink.filter(i=>!i.before).map(({id,generation})=>({id,generation})));
+    redo.length=0;
+  }
   function recordMove(before:ReadonlyMap<string,ConfirmedObjectPose>,after:ReadonlyMap<string,ConfirmedObjectPose>,changes:readonly StrokeChange[]=[]){
     if(disposed||blocked||pending||!store.objectMotion()||(!before.size&&!changes.length)||before.size>32||before.size!==after.size)
       throw Error("object_history_record_unavailable");
@@ -64,16 +73,16 @@ export function createObjectMoveHistory(options:Options){
       items.push(Object.freeze({id:a.id,before:copy(a),after:copy(b),beforeToken,afterToken}));
     }
     if(items.length||ink.length){
-      undo.push({objects:Object.freeze(items),ink});if(undo.length>options.limit)undo.shift();
-      redo.length=0;options.onRecorded();
+      undo.push({objects:Object.freeze(items),ink});if(undo.length>options.limit)evictUndo();
+      clearRedo();options.onRecorded();
     }
     options.onChange();
   }
   function recordLayout(before:LayerData,after:LayerData){
     if(disposed||blocked||pending)throw Error("layout_history_unavailable");
     undo.push({layout:{before,after},objects:[],ink:[]});
-    if(undo.length>options.limit)undo.shift();
-    redo.length=0;options.onRecorded();options.onChange();
+    if(undo.length>options.limit)evictUndo();
+    clearRedo();options.onRecorded();options.onChange();
   }
   // A toolbar refresh can run every frame. Compare immutable layer
   // snapshots once per pair, even while the pen keeps advancing the head.
@@ -160,8 +169,8 @@ export function createObjectMoveHistory(options:Options){
     hasLockedTarget:(locked:(id:string)=>boolean)=>!!pending?.targets.some(t=>locked(t.item.id)),
     undo:()=>run("undo"),redo:()=>run("redo"),appliedBatch,discardConflict,
     canUndo:()=>available("undo"),canRedo:()=>available("redo"),
-    stats:()=>({pending:!!pending,blocked}),
+    stats:()=>({undo:undo.length,redo:redo.length,pending:!!pending,blocked}),
     recovery:()=>pending?{operations:pending.operations,queued:pending.queued,direction:pending.direction}:null,
-    clearRedo(){redo.length=0;options.onChange()},
+    evictUndo,clearRedo(){clearRedo();options.onChange()},
     dispose(){disposed=true;unsubscribe();undo.length=redo.length=0;revisions.clear();pending=null}};
 }

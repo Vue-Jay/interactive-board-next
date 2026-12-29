@@ -193,3 +193,39 @@ console.log("Ink vNext unified history: retired drawing, chronological moves and
   assert.ok(errors.some(e=>e.includes("object_history_applied_conflict")));h.dispose();
   console.log("Ordinary personal history: later foreign generation never receives our logical token PASS");
 }
+
+// Eviction follows the shared chronology even if no individual history
+// has reached the cap yet. A new drawing also retires a deleted draw redo.
+{
+  const log=[];
+  const h=createInkUnifiedHistory({store,author:"teacher",limit:2,newId:uid,canEdit:()=>true,
+    enqueue:async ops=>{log.push(ops);return enqueue(ops)}});
+  const old=store.get("a");
+  page({type:"replace_fragments",stroke_id:"a",children:[]});
+  h.recordCut([{operation:{type:"cut_whole",op_id:"prune",stroke_id:"a",generation:old.generation,
+    offset:old.count,x:1,y:2,end_x:1,end_y:2,radius:10,children:[]},source:old,children:[]}]);
+  const drawNew=id=>{
+    page({type:"begin",stroke_id:id,author:"teacher",generation:1,kind:"pen",color:"#123456",weight:3,points:[[3,4]]},
+      {type:"finish",stroke_id:id,generation:1,offset:1});
+    h.recordDraw(store.get(id));
+  };
+  drawNew("b");
+  assert.equal(log.length,0);
+  drawNew("c");
+  assert.equal(log.length,1);
+  assert.equal(log[0][0].type,"discard_undo");
+  assert.equal(log[0][0].stroke_id,"a");
+  assert.equal(log[0][0].generation,old.generation);
+  await h.undo();
+  const removed=batches.at(-1);
+  apply(removed);h.appliedBatch(removed);
+  assert.ok(h.canRedo());
+  drawNew("d");
+  assert.equal(h.stats().undo,2);
+  assert.equal(h.canRedo(),false);
+  assert.equal(log.length,3);
+  assert.equal(log[2][0].type,"discard_undo");
+  assert.equal(log[2][0].stroke_id,"c");
+  h.dispose();
+  console.log("Mixed tool eviction and invalidated drawing redo release only retired archives PASS");
+}

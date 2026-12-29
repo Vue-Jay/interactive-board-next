@@ -12,7 +12,7 @@ import {hasLockedInkTarget} from "./inkVNextGuardAdmission";
 import {sameMasks,type InkMask} from "./inkAreaMask";
 export type InkCutCommand=Readonly<{
   type:"cut_sweep"|"cut_whole";op_id:string;stroke_id:string;generation:number;offset:number;
-  x:number;y:number;end_x:number;end_y:number;radius:number;children:readonly string[];area?:true;
+  x:number;y:number;end_x:number;end_y:number;radius:number;children:readonly string[];area?:true;via?:readonly InkPoint[];
 }>;
 export type RetiredInkCut=Readonly<{
   operation:InkCutCommand;source:ConfirmedStroke;children:readonly ConfirmedStroke[];
@@ -33,6 +33,7 @@ type Options={
   limit?:number;onChange?:()=>void;onError?:(error:unknown)=>void;
   revisions?:WeakMap<ConfirmedStroke,object>;
   onRecorded?:()=>void;
+  release?:(rows:readonly {id:string;generation:number}[])=>void;
 };
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 function descriptor(s:ConfirmedStroke):Root{
@@ -81,6 +82,12 @@ export function createInkCutHistory(options:Options){
   function token(s:ConfirmedStroke){let t=tokens.get(s);if(!t){t={};tokens.set(s,t)}return t}
   function notify(){try{options.onChange?.()}catch{/* observer only */}}
   function report(error:unknown){try{options.onError?.(error)}catch{/* observer only */}}
+  function evictUndo(){
+    const entry=undo.shift();
+    if(entry)options.release?.(entry.trees.flatMap(({root,branches})=>[
+      {id:root.id,generation:root.generation},...branches.map(id=>({id,generation:1}))
+    ]));
+  }
   function recordCut(steps:readonly RetiredInkCut[]){
     if(disposed||blocked||pending||!steps.length||!cutHistoryFits(steps.map(step=>step.operation)))throw new Error("cut_history_record_unavailable");
     const roots=new Map<string,Root>(),leaves=new Map<string,ConfirmedStroke>(),seen=new Set<string>();
@@ -110,7 +117,7 @@ export function createInkCutHistory(options:Options){
       leafTokens.set(id,token(s));
     }
     undo.push({steps:Object.freeze(commands),trees,leaves:leafTokens,restored:new Map(),rootTokens});
-    if(undo.length>limit)undo.shift();
+    if(undo.length>limit)evictUndo();
     redo.length=0;options.onRecorded?.();notify();
   }
   function available(direction:Pending["direction"]){
@@ -220,7 +227,7 @@ export function createInkCutHistory(options:Options){
     if(!stack.length)return false;
     stack.pop();notify();return true;
   }
-  return {recordCut,undo:()=>run("undo"),redo:()=>run("redo"),appliedBatch,discardConflict,
+  return {evictUndo,recordCut,undo:()=>run("undo"),redo:()=>run("redo"),appliedBatch,discardConflict,
     canUndo:()=>available("undo"),canRedo:()=>available("redo"),
     stats:()=>({undo:undo.length,redo:redo.length,pending:!!pending,blocked}),
     hasLockedTarget:(locked:(id:string)=>boolean)=>!!pending&&

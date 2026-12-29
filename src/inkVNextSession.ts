@@ -21,6 +21,11 @@ import {createStreamingInkMove} from "./inkVNextStreamMove";
 import {createStreamingInkErase,type StreamingEraserMode} from "./inkVNextStreamErase";
 import {createInkUnifiedHistory} from "./inkVNextUnifiedHistory";
 import {flattenRecoveryDraw} from "./inkVNextRecoveryExport";
+export function isResourceRefusal(reason:string|null){
+  return !!reason&&["outbox_capacity","archive_capacity","ink_capacity","ink_mask_capacity","pilot_resource_capacity",
+    "pilot_encoded_capacity","cut_point_capacity","cut_fragment_capacity","retry_exhausted_checkpoint_required",
+    "retry_exhausted_room_busy","mixed_slots_capacity","batch_too_large"].includes(reason);
+}
 type Kind="draw"|"move"|"cut";
 type GestureKind=Kind|"objectMove";
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
@@ -396,6 +401,9 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     canFocus:transport.canFocus,sendFocus:transport.sendFocus,
     subscribeFocus:(fn:(command:InkFocusCommand)=>void)=>{focusListeners.add(fn);return()=>{focusListeners.delete(fn)}},
     setLayout,getLayout:store.getLayout,setObjects,insertInk,deleteInk,canStartGesture,startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginObjectMove,updateObjectMove,finishObjectMove,beginErase,updateErase,updateEraseSamples,finishErase,
+    resumePath(...args:Parameters<typeof erase.resumePath>){
+      admit("cut");erase.resumePath(...args);notify();
+    },
     undo:history.undo,redo:history.redo,canUndo:history.canUndo,canRedo:history.canRedo,
     // A temporary lock must not be mistaken for an irrecoverable history
     // conflict. Conservatively disable discard while any lock is observed.
@@ -433,7 +441,20 @@ export async function openOwnedInkSession(options:OwnedOptions){
   try{
     db=await openInkOutbox(options.author,options.board,options.writer,options.factory,options.pilotEpoch);
     const session=createInkSession(options,db);
-    return {...session,listRetainedOutboxes:db.listRetained,readRetainedOutbox:db.readRetained,
+    return {...session,
+      async pauseRejected(){
+        const memory=await session.readBlockedRecovery();
+        if(!isResourceRefusal(memory.blockedReason))throw Error("not_resource_refusal");
+        return db!.park(memory);
+      },
+      parked:db.parked,readParked:db.readParked,
+      async resumeParked(key:IDBValidKey){
+        if(!session.status().writable||!session.canStartGesture("move")||session.status().inFlight)
+          throw Error("Дождитесь сохранения изменений.");
+        await session.close();
+        await db!.readParked(key,true);
+      },
+      listRetainedOutboxes:db.listRetained,readRetainedOutbox:db.readRetained,
       async exportBlockedRecovery(){
         const memory=await session.readBlockedRecovery();
         // A storage error can be the reason we are blocked. Preserve the

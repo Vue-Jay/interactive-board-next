@@ -17,6 +17,7 @@ export type BoardAppAuthorityEditor={
   physicalPreviews?:import("./inkPhysicalPreview").PhysicalPreviews;
   cursors?:{send:(x:number,y:number)=>void;subscribe:(fn:(rows:RemoteCursor[])=>void)=>()=>void};
   focus?:{available:()=>boolean;send:(targets:readonly string[],x:number,y:number,zoom:number)=>boolean;subscribe:(fn:(command:InkFocusCommand)=>void)=>()=>void};
+  recoverPath?:(file:File)=>Promise<void>;
   readTiming?:()=>unknown;
   rendered?:(items:Item[])=>void;
   /** Null means the authenticated projection is not available. The host

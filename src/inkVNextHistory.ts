@@ -156,7 +156,7 @@ export function createInkMoveHistory(options:Options){
     stack.pop();notify();return true;
   }
   return {
-    recordMove,undo:()=>run("undo"),redo:()=>run("redo"),appliedBatch,discardConflict,
+    evictUndo(){undo.shift()},recordMove,undo:()=>run("undo"),redo:()=>run("redo"),appliedBatch,discardConflict,
     canUndo:()=>available("undo"),canRedo:()=>available("redo"),
     stats:()=>({undo:undo.length,redo:redo.length,pending:!!pending,blocked}),
     hasLockedTarget:(locked:(id:string)=>boolean)=>!!pending&&[...pending.expected.keys()].some(locked),

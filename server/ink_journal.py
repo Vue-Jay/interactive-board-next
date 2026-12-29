@@ -15,10 +15,11 @@ from typing import Any
 from uuid import UUID
 
 from ink_operations import (InkOperation, InkReplay, InkStyle, InvalidInkOperation,
-                            MAX_BOARD_POINTS, MAX_LIVE_STROKES, MAX_SEQUENCE, MAX_ARCHIVED_POINTS,
+                            MAX_BOARD_POINTS, MAX_LIVE_STROKES, MAX_SEQUENCE, unpack_style,
                             MAX_UNDO_TREE_NODES,
                             parse_ink_operation, circle_children, world_points, cut_style, transform_masks, style_payload)
 import ink_geometry as geometry
+from ink_archive import Archive
 from ink_fragment_wire import compact_fragments
 from ink_layout import parse_layout, check_layout
 from ink_object_guards import affected_ink_ids, require_unprotected
@@ -83,11 +84,29 @@ def _decode(value: Any) -> Any:
     return json.loads(value) if isinstance(value, str) else value
 
 
-def _fragment_effect(source,author,style,fragments,child_styles=None,source_world=None):
+def _fragment_effect(source,author,style,fragments,child_styles=None,source_world=None,*,identity=False):
     # The browser must not recompute floating-point intersections. A compact
     # child reuses exact confirmed samples and carries literal new boundaries.
     # Preserve the old bounded snapshot fallback for pathological effects and
     # arbitrary rotations until a lossless reference representation exists.
+    # For long mask-only cuts, copy only a verified prefix of the confirmed
+    # style. No trigonometry, rounding or clipping is delegated to the peer.
+    if identity and source_world is not None and child_styles and len(fragments)==1:
+        key,run=fragments[0]
+        masks=child_styles[key].masks
+        if len(masks)>8 and style.masks and run==source_world():
+            common=0
+            for old,new in zip(style.masks,masks):
+                if old!=new:
+                    break
+                common+=1
+            if common:
+                delta=_encode({"type":"replace_fragments","stroke_id":source,
+                    "children":[{"id":key,"generation":1,"author":indexed_author(author),
+                        "samePoints":True,"maskPrefix":common,"maskTail":masks[common:],
+                        "finished":True}]})
+                if len(delta.encode("utf-8"))<=MAX_PUBLIC_EFFECT_BYTES-128:
+                    return delta
     def effect_for(representation=None):
         effect={"type":"replace_fragments","stroke_id":source,
             "children":[{"id":key,"generation":1,"author":indexed_author(author),
@@ -117,7 +136,7 @@ async def _restore_effect(conn,board_id,op,current,children):
     row=await geometry.geometry_row(conn,board_id,op.stroke_id)
     raw=await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row)
     restored={"id":op.stroke_id,"generation":op.generation,"author":indexed_author(current["author"]),
-              **geometry.decode(row["style"]),"points":raw,"finished":True,
+              **unpack_style(geometry.decode(row["style"])),"points":raw,"finished":True,
               "translation":geometry.decode(row["translation"]),"rotation":row["rotation"]}
     effect=_encode({"type":"restore_stroke","stroke_id":op.stroke_id,
                     "removed":[key for key,_ in children],"stroke":restored})
@@ -258,7 +277,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 raise InkJournalError("pilot_resource_capacity")
             if encoded_bound>MAX_DOCUMENT_BYTES:
                 raise InkJournalError("pilot_encoded_capacity")
-        archived = stream["archived_points"]
+        archive = Archive(conn,board_id,stream["archived_points"])
         guarded = stream["guard_count"] > 0
         automatic_order = stream["mixed_order_auto"]
         order_changes = []
@@ -464,12 +483,12 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     raise InvalidInkOperation("discard_not_allowed")
                 # Only the actor who owns this undo entry may release it.
                 # Never remove the identity row or the idempotence receipt.
+                await archive.release({op.stroke_id})
                 deleted=await conn.fetchval(
                     """DELETE FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id=$2
                        AND erased_by=$3 RETURNING stroke_id""",board_id,op.stroke_id,actor)
                 if deleted is None:
                     raise InvalidInkOperation("discard_not_allowed")
-                archived-=current["point_count"]
             elif op.kind in ("restore","undo_cut","undo_cut_tree"):
                 if current is None or not current["erased"] or current["generation"] != op.generation-1:
                     raise InvalidInkOperation("restore_not_allowed")
@@ -528,6 +547,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 removed=sum(count for _,count in children)
                 if strokes-len(children)+1>stroke_limit or points-removed+current["point_count"]>point_limit:
                     raise InvalidInkOperation("ink_capacity")
+                await archive.release({op.stroke_id,*(key for key,_ in consumed)},op.stroke_id)
                 await geometry.restore_geometry(conn,board_id,op.stroke_id,actor,cut=is_cut)
                 public_effect=await _restore_effect(conn,board_id,op,current,children)
                 if children or consumed:
@@ -536,7 +556,6 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 if children:
                     await conn.execute("UPDATE ink_vnext_strokes SET erased=true WHERE board_id=$1 AND stroke_id=ANY($2::text[])",
                                        board_id,[key for key,_ in children])
-                archived-=sum(count for _,count in consumed)
                 points-=removed
                 strokes-=len(children)
                 await conn.execute(
@@ -544,7 +563,6 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                        WHERE board_id=$1 AND stroke_id=$2""",board_id,op.stroke_id,op.generation)
                 points += current["point_count"]
                 strokes += 1
-                archived -= current["point_count"]
             else:
                 if current is None or current["erased"] or current["generation"] != op.generation:
                     raise InvalidInkOperation("missing_or_stale_stroke")
@@ -593,7 +611,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         else:
                             row=await geometry.geometry_row(conn,board_id,op.stroke_id)
                             raw=await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row)
-                            style=InkStyle(**geometry.decode(row["style"]))
+                            style=InkStyle(**unpack_style(geometry.decode(row["style"])))
                             translation=tuple(geometry.decode(row["translation"]))
                             rotation=row["rotation"]
                     with write_phase("cut_compute"):
@@ -601,12 +619,12 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         child_styles={key:cut_style(style,translation,rotation,op,run) for key,run in fragments}
                     with write_phase("cut_effect"):
                         public_effect=_fragment_effect(op.stroke_id,current["author"],style,fragments,child_styles,
-                                (lambda:world_points(raw,translation,0)) if not rotation else None)
+                                (lambda:world_points(raw,translation,0)) if not rotation else None,
+                                identity=not rotation and not any(translation))
                     if (strokes-1+len(fragments)>stroke_limit
                             or points-current["point_count"]+sum(len(run) for _,run in fragments)>point_limit):
                         raise InvalidInkOperation("ink_capacity")
-                    if archived+current["point_count"]>MAX_ARCHIVED_POINTS:
-                        raise InvalidInkOperation("archive_capacity")
+                    await archive.add(op.stroke_id,raw,indexed=cut_batch is not None and op.stroke_id not in cut_batch.created)
                     if cut_batch is not None:
                         cut_batch.replace(op,fragments,child_styles)
                     else:
@@ -621,7 +639,6 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                                     """INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count,finished)
                                        VALUES($1,$2,1,$3,$4,true)""",board_id,key,current["author"],len(run))
                                 await geometry.create_geometry(conn,board_id,key,child_styles[key],run)
-                    archived+=current["point_count"]
                     points+=sum(len(run) for _,run in fragments)-current["point_count"]
                     strokes+=len(fragments)-1
                 elif op.kind == "split":
@@ -637,7 +654,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     row=await geometry.geometry_row(conn,board_id,op.stroke_id)
                     raw=await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row)
                     world=world_points(raw,tuple(geometry.decode(row["translation"])),row["rotation"])
-                    style=InkStyle(**geometry.decode(row["style"]))
+                    style=InkStyle(**unpack_style(geometry.decode(row["style"])))
                     style=InkStyle(style.kind,style.color,style.weight,transform_masks(style,tuple(geometry.decode(row["translation"])),row["rotation"]))
                     public_effect=_fragment_effect(op.stroke_id,current["author"],style,
                                                    [(key,world[start:end]) for key,start,end in op.fragments],
@@ -658,10 +675,9 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         points+=end-start
                         strokes+=1
                 elif op.kind == "erase":
-                    if archived + current["point_count"] > MAX_ARCHIVED_POINTS:
-                        raise InvalidInkOperation("archive_capacity")
+                    row=await geometry.geometry_row(conn,board_id,op.stroke_id)
+                    await archive.add(op.stroke_id,await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row))
                     await geometry.mark_erased(conn,board_id,op.stroke_id,actor)
-                    archived += current["point_count"]
                     await conn.execute(
                         """UPDATE ink_vnext_strokes SET erased=true
                            WHERE board_id=$1 AND stroke_id=$2""", board_id, op.stroke_id)
@@ -719,7 +735,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         if committed:
             if cut_batch is not None:
                 with write_phase("cut_persist"):
-                    await cut_batch.persist(conn,board_id,actor)
+                    await cut_batch.persist(conn,board_id,actor,archive)
+            await archive.flush()
             if order_changes:
                 with write_phase("order_update"):
                     order_fence = await advance_order(conn, board_id, old_head=stream["head"],
@@ -763,7 +780,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             with write_phase("stream_update"):
                 await conn.execute(
                     """UPDATE ink_vnext_streams SET head=$2,point_count=$3,stroke_count=$4,archived_points=$5,membership_head=$6
-                       WHERE board_id=$1""", board_id, head, points, strokes, archived, membership_head)
+                       WHERE board_id=$1""", board_id, head, points, strokes, archive.count, membership_head)
         # The evidence and the exact operation receipts have the same commit
         # outcome. Old opaque request IDs do not acquire a numbered history.
         if request_id is not None:
@@ -860,6 +877,18 @@ def replay_prefix(checkpoint, checkpoint_sequence, pose_checkpoint, rows, head):
     return room
 
 
+async def _check_archive(conn,board,room,stored):
+    if room.archived_points==stored:
+        return
+    # A previous build counted each copy separately. Accept that count
+    # only on an entirely unpacked board, never after the first pool write.
+    if sum(s.count for _,s in room._archive.values())!=stored or await conn.fetchval("""
+        SELECT EXISTS(SELECT 1 FROM ink_vnext_geometry WHERE board_id=$1 AND
+        (style ? 'archiveHash' OR style ? 'archiveSource'))
+    """,board):
+        raise InkJournalError("inconsistent_archive")
+
+
 async def recover(pool, board_id: UUID, *, actor: UUID | None = None, authorize=None) -> InkReplay:
     """Read one consistent checkpoint + tail, then replay off the event loop.
 
@@ -882,10 +911,15 @@ async def recover(pool, board_id: UUID, *, actor: UUID | None = None, authorize=
             """SELECT sequence,actor,payload FROM ink_vnext_operations
                WHERE board_id=$1 AND sequence>$2 AND sequence<=$3 ORDER BY sequence""",
             board_id, stream["checkpoint_sequence"], stream["head"])
+        packed = stream["archived_points"] and await conn.fetchval("""
+            SELECT EXISTS(SELECT 1 FROM ink_vnext_geometry WHERE board_id=$1 AND style ? 'archiveHash')
+        """,board_id)
     room = await asyncio.to_thread(_replay, stream["checkpoint"], stream["head"],
                                    rows, stream["point_count"], stream["stroke_count"],stream["checkpoint_sequence"],stream["object_pose_checkpoint"])
     if room.archived_points != stream["archived_points"]:
-        raise InkJournalError("inconsistent_archive")
+        # Validate against the same MVCC snapshot (the writer may already have packed it).
+        if packed or sum(s.count for _,s in room._archive.values())!=stream["archived_points"]:
+            raise InkJournalError("inconsistent_archive")
     return room
 
 
@@ -945,8 +979,7 @@ async def audit_index_on_connection(conn,board_id: UUID) -> InkReplay:
         board_id,stream["checkpoint_sequence"],stream["head"])
     room=await asyncio.to_thread(_replay,stream["checkpoint"],stream["head"],rows,
                                  stream["point_count"],stream["stroke_count"],stream["checkpoint_sequence"],stream["object_pose_checkpoint"])
-    if room.archived_points!=stream["archived_points"]:
-        raise InkJournalError("inconsistent_archive")
+    await _check_archive(conn,board_id,room,stream["archived_points"])
     projected=await conn.fetch(
         """SELECT s.stroke_id,s.generation,s.author,s.point_count,s.finished,s.erased,
                   g.style,g.raw_bounds,g.translation,g.erased_by,g.cut_children,g.rotation
@@ -985,7 +1018,7 @@ async def audit_index_on_connection(conn,board_id: UUID) -> InkReplay:
             continue
         if (r["style"] is None or r["point_count"]!=expected.count
                 or indexed_author(r["author"])!=expected.author or r["finished"]!=expected.finished
-                or geometry.decode(r["style"])!=style_payload(expected.style)
+                or {k:v for k,v in unpack_style(geometry.decode(r["style"])).items() if not archive or k not in ("archiveSource","archiveHash")}!=style_payload(expected.style)
                 or tuple(geometry.decode(r["translation"]))!=expected.translation
                 or r["rotation"]!=expected.rotation
                 or (str(r["erased_by"]) if r["erased_by"] is not None else None)!=(archive[0] if archive else None)

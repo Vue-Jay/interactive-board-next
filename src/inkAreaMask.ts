@@ -1,7 +1,21 @@
 /** Exact swept-disc subtraction for a stroke: coordinates are in the same
  * raw coordinate system as its samples, with an unexpanded eraser radius. */
 export type InkMask=readonly [number,number,number,number,number];
-export const MAX_INK_MASKS=256;
+export const MAX_INK_MASKS=256, MASK_PATH_SEGMENTS=16;
+// One constant-radius path stores the initial position and exact vertices.
+// A jump, a radius change or the end of a bounded path starts a new mask.
+export function maskPathsFit(masks:readonly InkMask[]){
+  if(masks.length<=MAX_INK_MASKS)return true;
+  let paths=0,n=0,previous:InkMask|undefined;
+  for(const m of masks){
+    if(!previous||n===MASK_PATH_SEGMENTS||previous[2]!==m[0]||previous[3]!==m[1]||previous[4]!==m[4]){
+      if(++paths>MAX_INK_MASKS)return false;
+      n=0;
+    }
+    n++;previous=m;
+  }
+  return true;
+}
 export const sameMasks=(a:readonly InkMask[]|undefined,b:readonly InkMask[]|undefined)=>{
   const x=a??[],y=b??[];
   return x===y||(x.length===y.length&&x.every((m,i)=>m.every((v,k)=>v===y[i][k])));

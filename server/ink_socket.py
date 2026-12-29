@@ -158,6 +158,17 @@ def snapshot_packets(room, *, object_motion=False):
                                 **style_payload(stroke.style),
                                 "count":stroke.count,"finished":stroke.finished,
                                 "translation":stroke.translation,"rotation":stroke.rotation}
+            if start==0 and len(stroke.style.masks)>256:
+                # Preserve the snapshot frame budget. A truncated group cannot
+                # install, and older clients fail closed on missing points.
+                if records:
+                    yield prefix+','.join(records)+suffix
+                    records=[]
+                    used=base
+                masks=part["stroke"].pop("masks")
+                for i in range(0,len(masks),256):
+                    yield prefix+encode({"id":stroke.stroke_id,"maskOffset":i,"capsules":masks[i:i+256]})+suffix
+                part["stroke"]["maskCount"]=len(masks)
             encoded=encode(part)
             size=len(encoded.encode("utf-8"))
             if base+size>MAX_SNAPSHOT_FRAME:

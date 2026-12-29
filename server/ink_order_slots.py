@@ -154,7 +154,13 @@ async def advance_order(conn, board, *, old_head, old_membership, head, membersh
         revision = row["revision"] + int(append_only or order != prior)
         if revision > MAX_REVISION:
             return False
-    except (OrderSlotsError, json.JSONDecodeError):
+    except (OrderSlotsError, json.JSONDecodeError) as error:
+        # Capacity on a current automatic order must roll back the mutation.
+        # Committing the stroke without its slot leaves every peer waiting
+        # for an inventory that cannot be published.
+        if str(error)=="mixed_slots_capacity":
+            from ink_operations import InvalidInkOperation
+            raise InvalidInkOperation("mixed_slots_capacity") from error
         return False
     # The stream lock serializes order changes. For new strokes send only
     # their validated IDs back to PostgreSQL, preserving every prior slot.

@@ -220,6 +220,50 @@ export async function openInkOutbox(account:string,board:string,writer:string,
       throw error;
     }
   }
+  // An explicitly rejected resource-limited FIFO cannot be acknowledged
+  // or skipped. Freeze the entire incarnation (including independent suffix
+  // rows and original request IDs) before allowing a new writer incarnation.
+  // Non-JSON keys stay outside all legacy scope and epoch index ranges.
+  const parkedPrefix="paused/"+scope+"/",savedPrefix="saved/"+scope+"/";
+  async function park(memory:unknown){
+    return write(async(q,m)=>{
+      const rows=await request<QueuedInkBatch[]>(q.index("scope").getAll(IDBKeyRange.only(scope)));
+      const meta=await request<Meta|undefined>(m.get(scope));
+      if(!meta||!rows.length||meta.count!==rows.length||rows.reduce((n,r)=>n+r.bytes,0)!==meta.bytes)
+        throw Error("outbox_corrupt_meta");
+      checkedPrefix(meta);
+      const key=parkedPrefix+Date.now()+"-"+crypto.randomUUID();
+      await request(m.add({scope:key,meta,rows,memory}));
+      // A transaction abort restores the original FIFO byte for byte.
+      await Promise.all([...rows.map(r=>request(q.delete(r.key))),request(m.delete(scope))]);
+      return key;
+    });
+  }
+  async function parked(){
+    const tx=db.transaction("meta","readonly");
+    const keys=(prefix:string)=>request(tx.objectStore("meta").getAllKeys(IDBKeyRange.bound(prefix,prefix+"\uffff")));
+    const [paused,saved]=await Promise.all([keys(parkedPrefix),keys(savedPrefix)]);
+    return [...paused.map(key=>({key,paused:true})),...saved.map(key=>({key,paused:false}))];
+  }
+  async function readParked(key:IDBValidKey,resume=false){
+    if(typeof key!=="string"||(!key.startsWith(parkedPrefix)&&(resume||!key.startsWith(savedPrefix))))throw Error("outbox_scope_mismatch");
+    return write(async(q,m)=>{
+      const item=await request(m.get(key));
+      if(!item||item.meta?.scope!==scope||!item.rows.every((r:QueuedInkBatch)=>r.scope===scope))
+        throw Error("outbox_scope_mismatch");
+      if(resume){
+        if((await request(m.get(scope)))?.count||await request(q.index("scope").count(IDBKeyRange.only(scope))))
+          throw Error("outbox_busy");
+        checkedPrefix(item.meta);
+        await Promise.all([...item.rows.map((r:QueuedInkBatch)=>request(q.add(r))),request(m.put(item.meta))]);
+        // Keep the memory-only continuation available for explicit recovery.
+        await request(m.add({...item,scope:savedPrefix+key.slice(parkedPrefix.length)}));
+        await request(m.delete(key));
+      }
+      return {format:"lektrus-ink-blocked-recovery-v1",account,board,writer,epoch:epoch??null,
+        memory:item.memory,durable:{status:"read",data:{account,board,writer,epoch:epoch??null,batches:item.rows}}};
+    });
+  }
   async function peek(limit:number):Promise<readonly QueuedInkBatch[]>{
     if(!Number.isInteger(limit)||limit<1||limit>8)throw new Error("invalid_outbox_window");
     const tx=db.transaction("queue","readonly"),finished=done(tx);
@@ -318,7 +362,7 @@ export async function openInkOutbox(account:string,board:string,writer:string,
     });
   }
   return {
-    listRetained,readRetained,readCurrent:()=>recovery.readScope(epoch??null),
+    park,parked,readParked,listRetained,readRetained,readCurrent:()=>recovery.readScope(epoch??null),
     async enqueue(operations:readonly Record<string,unknown>[]){
       return persist(serializeOperations(operations));
     },

@@ -20,6 +20,21 @@ MAX_LIVE_STROKES = 10_000
 MAX_ARCHIVED_POINTS = 500_000
 MAX_FRAGMENTS = 32
 MAX_INK_MASKS = 256
+# One path is a connected, constant-radius strip of up to 16 exact capsules.
+# Isolated cuts still cost one mask each, including after a transform.
+MASK_PATH_SEGMENTS = 16
+
+
+def mask_paths(masks):
+    paths = []
+    for x,y,u,v,r in masks:
+        if (paths and len(paths[-1])<MASK_PATH_SEGMENTS+2 and paths[-1][0]==r
+                and paths[-1][-1]==(x,y)):
+            paths[-1].append((u,v))
+        else:
+            paths.append([r,(x,y),(u,v)])
+    return paths
+
 # A gesture shares the client's retained-identity budget across its roots.
 # This bound applies to each validated closure, independently of packet size.
 MAX_UNDO_TREE_NODES = 2048
@@ -72,7 +87,7 @@ class InkStyle:
 
     def __post_init__(self):
         raw=self.masks
-        if not isinstance(raw,(list,tuple)) or len(raw)>MAX_INK_MASKS:
+        if not isinstance(raw,(list,tuple)) or len(raw)>MAX_INK_MASKS*MASK_PATH_SEGMENTS:
             raise InvalidInkOperation("ink_mask_capacity")
         masks=[]
         for entry in raw:
@@ -81,12 +96,40 @@ class InkStyle:
                     or not _number(entry[4],0,10000) or entry[4]==0):
                 raise InvalidInkOperation("invalid_ink_mask")
             masks.append(tuple(entry))
+        if len(masks)>MAX_INK_MASKS and len(mask_paths(masks))>MAX_INK_MASKS:
+            raise InvalidInkOperation("ink_mask_capacity")
         object.__setattr__(self,"masks",tuple(masks))
 
 
 def style_payload(style: InkStyle) -> dict:
     return {"kind":style.kind,"color":style.color,"weight":style.weight,
             **({"masks":[list(m) for m in style.masks]} if style.masks else {})}
+
+
+def stored_style(style: InkStyle) -> dict:
+    """Pack shared endpoints once. The public style remains a flat list."""
+    if len(style.masks)<2:
+        return style_payload(style)
+    paths=mask_paths(style.masks)
+    if len(paths)==len(style.masks):
+        return style_payload(style)
+    return {"kind":style.kind,"color":style.color,"weight":style.weight,"maskPaths":paths}
+
+
+def unpack_style(data):
+    if "maskPaths" not in data:
+        return data
+    data=dict(data)
+    paths=data.pop("maskPaths")
+    if "masks" in data or not isinstance(paths,list) or not 1<=len(paths)<=MAX_INK_MASKS:
+        raise InvalidInkOperation("invalid_mask_paths")
+    masks=[]
+    for path in paths:
+        if (not isinstance(path,list) or not 3<=len(path)<=MASK_PATH_SEGMENTS+2 or
+                any(not isinstance(p,(tuple,list)) or len(p)!=2 for p in path[1:])):
+            raise InvalidInkOperation("invalid_mask_path")
+        masks.extend([*a,*b,path[0]] for a,b in zip(path[1:],path[2:]))
+    return {**data,"masks":masks}
 
 
 def _ink_style(kind, color, weight, masks=()) -> InkStyle:
@@ -114,6 +157,7 @@ class InkOperation:
     angle: int | None = None
     descendants: tuple[str, ...] = ()
     area: bool = False
+    via: tuple[Point,...] = ()
 
 
 def parse_ink_operation(frame: Any) -> InkOperation:
@@ -147,6 +191,12 @@ def parse_ink_operation(frame: Any) -> InkOperation:
     }.get(kind)
     optional = ({"area"} if kind=="cut_sweep" and "area" in frame else
                 {"masks"} if kind in ("begin","reshape") and "masks" in frame else set())
+    via=()
+    if "area" in optional and "via" in frame:
+        optional.add("via")
+        via=_points(frame["via"])
+        if len(via)>=MASK_PATH_SEGMENTS:
+            raise InvalidInkOperation("invalid_area_path")
     if extra is None or set(frame) != common | extra | optional:
         raise InvalidInkOperation("invalid_fields")
     if "area" in optional and frame["area"] is not True:
@@ -248,7 +298,7 @@ def parse_ink_operation(frame: Any) -> InkOperation:
                 raise InvalidInkOperation("invalid_undo_tree")
             descendants=tuple(raw)
     return InkOperation(frame["op_id"], frame["stroke_id"], frame["generation"],
-                        kind, offset, points, style, fragments, shift, radius, child_ids, sweep_end, angle, descendants, frame.get("area",False))
+                        kind, offset, points, style, fragments, shift, radius, child_ids, sweep_end, angle, descendants, frame.get("area",False), via)
 
 
 @dataclass(frozen=True, slots=True)
@@ -400,8 +450,12 @@ def transform_masks(style,shift,angle):
 def cut_style(style,translation,rotation,op,run):
     masks=transform_masks(style,translation,rotation)
     if op.area:
-        mask=(*op.shift,*op.sweep_end,op.radius)
-        if mask not in masks:
+        a=op.shift
+        for b in (*op.via,op.sweep_end):
+            mask=(*a,*b,op.radius)
+            a=b
+            if mask in masks:
+                continue
             last=masks[-1] if masks else None
             x,y,u,v,r=mask
             if last and last[4]==r and last[2:4]==(x,y):
@@ -427,8 +481,13 @@ def circle_children(world,style,op):
     assert op.shift is not None and op.radius is not None
     if op.area:
         assert op.sweep_end is not None
-        if not hits_capsule(world,op.shift,op.sweep_end,op.radius+style.weight/2):
-            raise InvalidInkOperation("empty_cut")
+        if op.via and (op.radius>style.weight/2 or len(world)>MAX_BOARD_POINTS//(1+len(op.via))):
+            raise InvalidInkOperation("invalid_area_path")
+        a=op.shift
+        for b in (*op.via,op.sweep_end):
+            if not hits_capsule(world,a,b,op.radius+style.weight/2):
+                raise InvalidInkOperation("empty_cut")
+            a=b
         # Only remove centreline intervals when the whole cross-section is
         # covered. Remaining fragments receive the exact capsule mask, including
         # asymmetric notches and round caps. Old journal records keep old rules.
@@ -474,7 +533,28 @@ class InkReplay:
         self._tombstones: dict[str, int] = {}
         self._archive: dict[str, tuple[str, InkStroke]] = {}
         self.archived_points = 0
+        self._shared_points = {}
         self._cut_children: dict[str, tuple[str,...]] = {}
+
+    def _retain(self,actor,stroke):
+        raw=tuple(stroke.raw_points())
+        entry=self._shared_points.get(raw)
+        if entry is None:
+            if self.archived_points+stroke.count>MAX_ARCHIVED_POINTS:
+                raise InvalidInkOperation("archive_capacity")
+            self.archived_points+=stroke.count
+            entry=self._shared_points[raw]=[stroke.tail,0]
+        entry[1]+=1
+        self._archive[stroke.stroke_id]=(actor,replace(stroke,tail=entry[0]))
+
+    def _release(self,key):
+        _,stroke=self._archive.pop(key)
+        raw=tuple(stroke.raw_points())
+        entry=self._shared_points[raw]
+        entry[1]-=1
+        if entry[1]==0:
+            del self._shared_points[raw]
+            self.archived_points-=stroke.count
 
     def get(self, stroke_id: str) -> InkStroke | None:
         return self._strokes.get(stroke_id)
@@ -502,8 +582,7 @@ class InkReplay:
             if (current is not None or archived is None or archived[0]!=actor
                     or self._tombstones.get(op.stroke_id)!=op.generation):
                 raise InvalidInkOperation("discard_not_allowed")
-            self.archived_points-=archived[1].count
-            del self._archive[op.stroke_id]
+            self._release(op.stroke_id)
             self._cut_children.pop(op.stroke_id,None)
         elif op.kind in ("restore","undo_cut","undo_cut_tree"):
             archived = self._archive.get(op.stroke_id)
@@ -551,16 +630,14 @@ class InkReplay:
                 self._tombstones[child.stroke_id]=child.generation
             self.point_count-=removed
             for key in consumed:
-                self.archived_points-=self._archive[key][1].count
-                del self._archive[key]
+                self._release(key)
                 del self._cut_children[key]
                 # Tombstone remains permanently: no old append/cut or
                 # duplicate begin can resurrect a consumed descendant.
             self._cut_children.pop(op.stroke_id,None)
             self._strokes[op.stroke_id] = replace(old,generation=op.generation,finished=True)
-            del self._archive[op.stroke_id]
+            self._release(op.stroke_id)
             del self._tombstones[op.stroke_id]
-            self.archived_points -= old.count
             self.point_count += old.count
         else:
             if current is None or current.generation != op.generation:
@@ -608,15 +685,12 @@ class InkReplay:
                 if (len(self._strokes)-1+len(fragments)>MAX_LIVE_STROKES
                         or self.point_count-current.count+sum(len(points) for _,points in fragments)>MAX_BOARD_POINTS):
                     raise InvalidInkOperation("ink_capacity")
-                if self.archived_points+current.count>MAX_ARCHIVED_POINTS:
-                    raise InvalidInkOperation("archive_capacity")
                 children=[InkStroke(key,1,current.author,cut_style(current.style,current.translation,current.rotation,op,points),point_chain(points),
                                     len(points),_bounds(tuple(points)),True) for key,points in fragments]
+                self._retain(actor,current)
                 del self._strokes[op.stroke_id]
                 self._tombstones[op.stroke_id]=current.generation
-                self._archive[op.stroke_id]=(actor,current)
                 self._cut_children[op.stroke_id]=op.child_ids
-                self.archived_points+=current.count
                 self.point_count-=current.count
                 for child in children:
                     self._strokes[child.stroke_id]=child
@@ -643,12 +717,9 @@ class InkReplay:
             elif op.kind == "erase":
                 # Cross-author erasure is possible only after the external
                 # admission layer checks existing board roles and object locks.
-                if self.archived_points + current.count > MAX_ARCHIVED_POINTS:
-                    raise InvalidInkOperation("archive_capacity")
+                self._retain(actor,current)
                 del self._strokes[op.stroke_id]
                 self._tombstones[op.stroke_id] = current.generation
-                self._archive[op.stroke_id] = (actor,current)
-                self.archived_points += current.count
                 self.point_count -= current.count
             else:
                 raise InvalidInkOperation("unsupported_operation")
@@ -722,13 +793,20 @@ class InkReplay:
                     or not isinstance(entry["stroke"],dict) or entry["stroke"].get("id")!=key
                     or entry["stroke"].get("generation")!=room._tombstones[key]):
                 raise InvalidInkOperation("invalid_archive")
-            saved = cls.from_snapshot({"sequence":room.sequence,"strokes":[entry["stroke"]],"tombstones":{}})
+            item=unpack_style(entry["stroke"])
+            if "pointSource" in item:
+                source=item["pointSource"]
+                if (not _identifier(source) or "points" in item or source not in archive
+                        or not isinstance(archive[source],dict) or not isinstance(archive[source].get("stroke"),dict)
+                        or "points" not in archive[source]["stroke"]):
+                    raise InvalidInkOperation("invalid_archive_reference")
+                item=dict(item)
+                del item["pointSource"]
+                item["points"]=archive[source]["stroke"]["points"]
+            saved = cls.from_snapshot({"sequence":room.sequence,"strokes":[item],"tombstones":{}})
             stroke = saved.get(key)
             assert stroke is not None
-            if room.archived_points+stroke.count > MAX_ARCHIVED_POINTS:
-                raise InvalidInkOperation("archive_capacity")
-            room._archive[key]=(entry["actor"],stroke)
-            room.archived_points+=stroke.count
+            room._retain(entry["actor"],stroke)
         lineage=snapshot.get("cut_children",{})
         if not isinstance(lineage,dict):
             raise InvalidInkOperation("invalid_cut_lineage")
@@ -744,20 +822,27 @@ class InkReplay:
         return room
 
     @staticmethod
-    def _snapshot_stroke(s: InkStroke) -> dict[str, Any]:
+    def _snapshot_stroke(s: InkStroke,*,archived=False) -> dict[str, Any]:
         return {"id":s.stroke_id,"generation":s.generation,"author":s.author,
-                **style_payload(s.style),
+                **(stored_style(s.style) if archived else style_payload(s.style)),
                 "points":s.raw_points(),"bounds":s.bounds,"finished":s.finished,
                 "translation":s.translation,"rotation":s.rotation}
 
     def snapshot(self) -> dict[str, Any]:
+        archive, owners = {}, {}
+        for key,(actor,stroke) in self._archive.items():
+            item=self._snapshot_stroke(stroke,archived=True)
+            owner=owners.setdefault(id(stroke.tail),key)
+            if owner!=key:
+                del item["points"]
+                item["pointSource"]=owner
+            archive[key]={"actor":actor,"stroke":item}
         return {
             **({"layout":self.layout} if self.layout else {}),
             "sequence":self.sequence,
             "strokes":[self._snapshot_stroke(s) for s in self._strokes.values()],
             "tombstones":dict(self._tombstones),
-            "archive":{key:{"actor":actor,"stroke":self._snapshot_stroke(stroke)}
-                       for key,(actor,stroke) in self._archive.items()},
+            "archive":archive,
             "cut_children":{key:list(children) for key,children in self._cut_children.items()},
         }
 

@@ -10833,6 +10833,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <button type="button" disabled={usePersonalUndo?!personalRedoAvailable():index.current===history.current.length-1} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");undo(1)}}><Icon name="redo" size={16}/><span>Повторить</span><b>Ctrl+Y</b></button></>}
               </div>
               <div className="topbar-menu-section">
+                {canEdit&&authorityEditor?.recoverPath&&<button type="button" onClick={e=>{
+                  e.currentTarget.closest("details")?.removeAttribute("open");
+                  const picker=document.createElement("input");picker.type="file";picker.accept=".json";
+                  picker.onchange=()=>{
+                    const file=picker.files?.[0];
+                    if(file)void authorityEditor.recoverPath?.(file).catch(()=>setNotice("Проверьте файл, аккаунт и исходный штрих. Дождитесь подтверждения очереди."));
+                  };
+                  picker.click();
+                }}><Icon name="open" size={16}/><span>Восстановить движения ластика</span></button>}
                 {importedAuthority&&<LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id} migration inline/>}
                 {(canEdit&&!demoMode||nativeImport)&&<button disabled={importBusy} onClick={()=>{finishEdit();fileInput.current?.click()}}><Icon name="open" size={16}/><span>Импорт доски</span></button>}
                 {canEdit&&previous&&<button onClick={()=>{if(window.confirm("Вернуть доску, сохранённую перед последним импортом? Текущие изменения заменятся.")){applyDocument(previous);setNotice("Доска до импорта восстановлена")}}}><Icon name="undo" size={16}/><span>Вернуть до импорта</span></button>}

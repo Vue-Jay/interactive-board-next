@@ -9,7 +9,7 @@ import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 import {matchesQueuedInkIntent} from "./inkVNextOutbox";
 import {clipInkArea,clipInkSweep,hitsInkSweep} from "./inkVNextClipping";
-import {MAX_INK_MASKS,addInkMask,filterInkMasks,transformMasks,sameMasks,type InkMask} from "./inkAreaMask";
+import {MASK_PATH_SEGMENTS,maskPathsFit,addInkMask,filterInkMasks,transformMasks,sameMasks,type InkMask} from "./inkAreaMask";
 import {createInkSpatialIndex} from "./inkVNextSpatial";
 import type {InkCutCommand,RetiredInkCut} from "./inkVNextCutHistory";
 import {createCutHistoryBudget,INK_BATCH_MAX} from "./inkVNextCutLimits";
@@ -250,7 +250,22 @@ export function createStreamingInkErase(options:Options){
         masks=next;
       }
       const trimmed=runs.map(run=>filterInkMasks(masks,run,target.weight));
-      if(trimmed.some(list=>list.length>MAX_INK_MASKS)){if(!preview)limit(g,"ink_mask_capacity");continue}
+      if(trimmed.some(list=>!maskPathsFit(list))){if(!preview)limit(g,"ink_mask_capacity");continue}
+      // Consecutive edge sweeps on an unchanged centreline can share one
+      // transaction identity. Never join separate gestures or a clipping
+      // operation. Preserve every vertex, including changes in direction.
+      const last=f.operations.at(-1),via=last?.via??[];
+      const prior=last&&f.cuts.get(last.stroke_id);
+      if(plan.startGesture===g&&options.areaErase&&g.mode==="partial"&&identity&&width<=target.weight/2&&
+         last?.area&&last.radius===width&&last.end_x===start[0]&&last.end_y===start[1]&&
+         last.children.length===1&&last.children[0]===target.id&&prior&&prior.source.tail===target.tail&&
+         via.length+1<MASK_PATH_SEGMENTS&&target.count*(via.length+2)<=POINT_BUDGET){
+        const child=fragment(target,target.id,path.points,trimmed[0],true);
+        geometry.set(child,path);
+        prior.children[0]=child;f.children.set(child.id,child);
+        f.operations[f.operations.length-1]=Object.freeze({...last,via:Object.freeze([...via,start]),end_x:end[0],end_y:end[1]});
+        continue;
+      }
       const children=runs.map((run,i)=>{
         const reuse=identity&&run.length===path.points.length&&run.every((p,j)=>p===path.points[j]);
         const child=fragment(target,nextId(plan),run,trimmed[i],reuse);
@@ -346,9 +361,9 @@ export function createStreamingInkErase(options:Options){
               mark(draft?.flight,dirty);
               draft=newPlan(next,g.flight);
             }
-            const previous=draft.flight.operations.length;
+            const previous=draft.flight.operations.at(-1);
             fillPreview(draft);
-            if(draft.flight.operations.length!==previous){
+            if(draft.flight.operations.at(-1)!==previous){
               mark(g.flight,dirty);mark(draft.flight,dirty);
             }
           }
@@ -425,6 +440,19 @@ export function createStreamingInkErase(options:Options){
     if(!g||queue[0]?.invalid||disposed||blocked)throw Error("stream_erase_not_active");
     g.ending=true;input=null;pump();
   }
+  function resumePath(id:string,sweeps:readonly Sweep[]){
+    const source=confirmed.get(id);
+    if(!canBegin()||queue.length||!source?.finished||source.generation!==1||
+        base.get(id)!==source||!options.canEdit(source)||!options.areaErase||!sweeps.length)
+      throw Error("Фрагмент изменён или исходный пакет ещё не подтверждён.");
+    const pending=sweeps.map(({start,end,radius})=>{
+      if(!Number.isFinite(radius)||radius<=0||radius>10000)throw Error("Некорректный радиус.");
+      return {source,sweep:Object.freeze({start:point(start),end:point(end),radius})};
+    });
+    queue.push({last:pending.at(-1)!.sweep.end,radius:pending[0].sweep.radius,mode:"partial",pending,
+      flight:null,ending:true,invalid:false,history:[],limited:false,budget:createCutHistoryBudget()});
+    pump();
+  }
   function removeSelection(ids:readonly string[]){
     if(!canBegin()||queue.length||!ids.length||ids.length>INK_BATCH_MAX)
       throw Error("Выберите от 1 до 32 штрихов для удаления.");
@@ -463,7 +491,7 @@ export function createStreamingInkErase(options:Options){
   function onBlocked(reason:string){blocked=true;if(queue.length)invalidate(queue[0],Error(reason))}
   return {get,getIds,getCutPreview,
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
-    canBegin,begin,update,updateMany,finish,removeSelection,appliedBatch,onBlocked,
+    canBegin,begin,update,updateMany,finish,resumePath,removeSelection,appliedBatch,onBlocked,
     cancel(){
       const g=queue[0];
       if(!g||g.flight)return false;

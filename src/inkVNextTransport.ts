@@ -554,7 +554,8 @@ export function createInkTransport(options:Options){
         // samples or committed prefix. Keep streaming failures fail-closed.
         if(policy?.atomicSelection&&error instanceof Error&&error.message==="outbox_batch_too_large")
           throw Error("Слишком большое выделение. Разделите его на части.");
-        block("outbox_storage_error");throw error;
+        block(error instanceof Error&&error.message==="outbox_capacity"?"outbox_capacity":"outbox_storage_error");
+        throw error;
       }
     },
     // Explicit recovery after credentials/permissions are fixed; no implicit

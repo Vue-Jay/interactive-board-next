@@ -36,8 +36,29 @@ export function createInkUnifiedHistory(options:Options){
   function notify(){if(!muted)try{options.onChange?.()}catch{/* observer only */}}
   function report(error:unknown){try{options.onError?.(error)}catch{/* observer only */}}
   function token(s:ConfirmedStroke){let t=revisions.get(s);if(!t){t={};revisions.set(s,t)}return t}
+  // Only release retired personal entries, in the same writer FIFO. Never
+  // infer abandonment from age, disconnect, disposal or a foreign change.
+  function release(rows:readonly {id:string;generation:number}[]){
+    for(let i=0;i<rows.length;i+=32){
+      const commands=rows.slice(i,i+32).map(({id,generation})=>({
+        type:"discard_undo",op_id:uid(),stroke_id:id,generation
+      }));
+      void options.enqueue(commands).catch(report);
+    }
+  }
   function recorded(kind:Kind){
-    undo.push(kind);if(undo.length>limit)undo.shift();
+    undo.push(kind);
+    if(undo.length>limit){
+      const expired=undo.shift()!;
+      // If the entire stack is one kind its local limit already evicted it.
+      // Otherwise remove the matching oldest entry from the other stack.
+      if(expired==="draw"){if(drawUndo.length>undo.filter(k=>k==="draw").length)drawUndo.shift()}
+      else{
+        const h=expired==="cut"?cut:expired==="move"?move:ordinary;
+        if(h.stats().undo>undo.filter(k=>k===expired).length)h.evictUndo();
+      }
+    }
+    release(drawRedo);
     redo.length=drawRedo.length=0;
     muted=true;
     try{move.clearRedo();cut.clearRedo();ordinary.clearRedo()}finally{muted=false}
@@ -46,8 +67,8 @@ export function createInkUnifiedHistory(options:Options){
   const common={store,enqueue:options.enqueue,newId:uid,limit,revisions,onChange:notify,onError:report,
     canRun:()=>!disposed&&!blocked&&options.canRun?.()!==false};
   const move=createInkMoveHistory({...common,canEdit:s=>options.canEdit(s,"move"),onRecorded:()=>recorded("move")});
-  const cut=createInkCutHistory({...common,canEdit:s=>options.canEdit(s,"cut"),onRecorded:()=>recorded("cut")});
-  const ordinary=createObjectMoveHistory({store,revisions,canEditInk:options.canEdit,enqueue:options.enqueue,newId:uid,limit,
+  const cut=createInkCutHistory({...common,release,canEdit:s=>options.canEdit(s,"cut"),onRecorded:()=>recorded("cut")});
+  const ordinary=createObjectMoveHistory({store,release,revisions,canEditInk:options.canEdit,enqueue:options.enqueue,newId:uid,limit,
     bounds:id=>options.objectBounds?.(id),canEdit:()=>options.canEditObject?.()===true,
     canRun:common.canRun,onChange:notify,onError:error=>{report(error);options.onObjectError?.(error)},onRecorded:()=>recorded("objectMove")});
   function assertRecord(){

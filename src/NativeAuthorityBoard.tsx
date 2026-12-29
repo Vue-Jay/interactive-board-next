@@ -10,7 +10,7 @@ import {getAccountAccess} from "./accountRoleStore";
 import {getBoardForUser} from "./boardStore";
 import {parseDocument,type Item} from "./boardModel";
 import {EraserLimit} from "./inkVNextStreamErase";
-import {openOwnedInkSession,createInkSession} from "./inkVNextSession";
+import {openOwnedInkSession,createInkSession,isResourceRefusal} from "./inkVNextSession";
 import {classifyApplicationEntry,controlledAdmissionUrl} from "./controlledWriterEntry";
 import {createMixedLiveOrder,type MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 import {previewCuts,splitLiveFrame} from "./boardLiveInkFrame";
@@ -33,6 +33,26 @@ function eraserNotice(error:EraserLimit){
   }
 }
 export default function NativeAuthorityBoard({config}:{config:Config}){
+  const [revision,restart]=useState(0);
+  const [paused,setPaused]=useState<{key:IDBValidKey;paused:boolean}[]>([]);
+  const [showPaused,setShowPaused]=useState(false);
+  function download(data:unknown){
+    const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
+    const link=document.createElement("a");link.href=url;link.download="lektrus-vnext-recovery.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  async function pausedAction(key:IDBValidKey,resume:boolean){
+    const active=presenceSession.current;
+    if(!active||!("readParked" in active))return;
+    if(!resume){download(await active.readParked(key));return}
+    if(!window.confirm("Повторить отправку сохранённой очереди? Это действие снова откроет доску. Движения вне очереди останутся в файле восстановления."))return;
+    try{await active.resumeParked(key)}
+    finally{
+      if(active.status().state==="closed"){
+        await active.close(true);
+        restart(v=>v+1);
+      }
+    }
+  }
   const [props,setProps]=useState<AuthorityEditorProps|null>(null);
   const [adminInvisible,changeAdminInvisible]=useAdminInvisiblePreference();
   const invisibleRef=useRef(adminInvisible);invisibleRef.current=adminInvisible;
@@ -49,7 +69,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
   },[limit]);
   const [recover,setRecover]=useState<(()=>Promise<void>)|null>(null);
   useEffect(()=>{
-    setProps(null);setRecover(null);setStatus("connecting");setError("");setLimit(null);setReady(false);setEditReady(false);
+    setPaused([]);setShowPaused(false);setProps(null);setRecover(null);setStatus("connecting");setError("");setLimit(null);setReady(false);setEditReady(false);
     let cancelled=false,session:Session|Owned|undefined,admitted=false,frameId=0;
     type Timing=import("./inkVNextTransport").InkTimingEvent&{atMs:number};
     const timing:Timing[]=[];
@@ -78,9 +98,20 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     let controls="",lastPainted:Item[]|undefined;
     let accepted:MixedOrderFrame|null=null,current:Item[]|null=null;
     const publish=()=>{for(const listener of listeners)listener()};
+    let pausing=false;
     function project(){
       if(cancelled||!session)return;
       const state=session.status();
+      if(state.state==="blocked"&&isResourceRefusal(state.blockedReason)&&"pauseRejected" in session){
+        if(pausing)return;
+        pausing=true;
+        const active=session;
+        void active.pauseRejected().then(async()=>{
+          await active.close(true);
+          if(!cancelled)restart(v=>v+1);
+        }).catch(()=>{if(!cancelled){setError("Не удалось сохранить отдельную копию очереди. Выгрузите изменения перед выходом.");setStatus("blocked")}});
+        return;
+      }
       setStatus(state.state);
       setReady(admitted&&state.state==="online"&&state.recovered&&(!config.canWrite||state.writable));
       setEditReady(admitted&&config.canWrite&&session.canStartGesture("move"));
@@ -240,11 +271,8 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       session=opened;presenceSession.current=opened;
       if(config.canWrite){
         const active=opened as Owned;
-        setRecover(()=>async()=>{
-          const data=await active.exportBlockedRecovery();
-          const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
-          const link=document.createElement("a");link.href=url;link.download="lektrus-vnext-recovery.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-        });
+        void active.parked().then(keys=>{if(!cancelled)setPaused(keys)}).catch(report);
+        setRecover(()=>async()=>download(await active.exportBlockedRecovery()));
       }
       const changed=(keys:ReadonlySet<string>,snapshot:boolean)=>{projection.change(keys,snapshot);schedule()};
       // Imported arrows may depend on finished ink as well as ordinary
@@ -292,6 +320,14 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
             if(!cancelled&&!document.hidden)trace({phase:"next_frame",sequence,elapsedMs:performance.now()-started});
           });
         },
+        async recoverPath(file){
+          if(!config.canWrite||!config.pilotEpoch||file.size>8*1024*1024)throw Error("Проверьте размер файла и доступ к доске.");
+          const {readRecoveryPath}=await import("./inkVNextRecoveryPath");
+          const path=readRecoveryPath(await file.text(),config.author,config.board,config.writer,config.pilotEpoch);
+          if(cancelled||!admitted||!opened.status().writable)throw Error("Дождитесь подключения к доске.");
+          if(window.confirm("Применить движения ластика ("+path.sweeps.length+") только к оставшемуся фрагменту? Другие штрихи не будут затронуты."))
+            opened.resumePath(path.id,path.sweeps);
+        },
         readTiming:()=>({timeOrigin:performance.timeOrigin,events:timing.length<timingCapacity?timing.slice():
           [...timing.slice(timingIndex),...timing.slice(0,timingIndex)]}),
         focus:{available:opened.canFocus,send:opened.sendFocus,subscribe:opened.subscribeFocus},
@@ -318,7 +354,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       opened.start();schedule();
     }catch(e){report(e);setStatus("blocked")}})();
     return()=>{cancelled=true;if(presenceSession.current===session)presenceSession.current=undefined;disposeAssets();if(frameId)cancelAnimationFrame(frameId);stop();listeners.clear();void session?.close(true).catch(()=>{})};
-  },[config]);
+  },[config,revision]);
   // Session readiness changes on every pen down/up. Keep that status local
   // to the host. BoardApp subscribes to document and command changes itself.
   const editor=useMemo(()=>props?<Board {...props} editor={{...props.editor,adminInvisible}}/>:null,[props,adminInvisible]);
@@ -328,6 +364,14 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     {/* Only the normal board loader before the editor mounts. Reconnection
         and diagnostics must not insert boxes ahead of the full-screen app. */}
     {status!=="blocked"&&!props&&<BoardLoadingScreen/>}
+    {paused.length>0&&status==="online"&&<div className="board-authority-error" role="status" style={{maxHeight:"35vh",overflow:"auto",pointerEvents:"auto"}}>
+      <button onClick={()=>setShowPaused(v=>!v)}>{paused.some(row=>row.paused)?"Отложенные изменения":"Копии восстановления"} ({paused.length})</button>
+      {showPaused&&<><p>Копии сохранены в этом браузере. {paused.some(row=>row.paused)&&"Достигнут предел ресурсов. Повторите отправку после освобождения места."}</p>
+        {paused.map(({key,paused:canResume},i)=><div key={String(key)}>
+          <button onClick={()=>void pausedAction(key,false).catch(e=>setError(String(e)))}>Выгрузить копию {i+1}</button>
+          {canResume&&<button disabled={!editReady} onClick={()=>void pausedAction(key,true).catch(e=>setError(String(e)))}>Повторить отправку</button>}
+        </div>)}</>}
+    </div>}
     {limit&&!error&&status!=="blocked"&&<div className="board-authority-error" role="status" style={{pointerEvents:"none"}}>{eraserNotice(limit)}</div>}
     {error&&status!=="blocked"&&<div className="board-authority-error" role="alert">{error}</div>}
     {status==="blocked"&&<div className="board-server-overlay board-recovery-overlay"><section className="board-server-card board-recovery-card" role="alertdialog" aria-modal="true" aria-label="Не удалось подключиться к доске">

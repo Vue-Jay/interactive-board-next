@@ -4,7 +4,7 @@
  * on append. A renderer may subscribe to one stroke and to membership only.
  */
 import {emptyLayout,readLayout,type BoardLayout} from "./inkVNextLayout";
-import {MAX_INK_MASKS,sameMasks,type InkMask} from "./inkAreaMask";
+import {MAX_INK_MASKS,MASK_PATH_SEGMENTS,maskPathsFit,sameMasks,type InkMask} from "./inkAreaMask";
 import {pilotStickerPointCount} from "./inkPilotSourcePartition";
 import {validInkEffectBatchTypes,INK_BATCH_MAX,INK_CUT_HISTORY_MAX} from "./inkVNextCutLimits";
 export const INK_PROTOCOL="lektrus-ink-v1";
@@ -53,12 +53,13 @@ function style(raw:Json){
   requireInk(weight>0,"invalid_weight");
   let masks:readonly InkMask[]|undefined;
   if(raw.masks!==undefined){
-    requireInk(Array.isArray(raw.masks)&&raw.masks.length<=MAX_INK_MASKS,"invalid_ink_mask");
+    requireInk(Array.isArray(raw.masks)&&raw.masks.length<=MAX_INK_MASKS*MASK_PATH_SEGMENTS,"invalid_ink_mask");
     masks=Object.freeze(raw.masks.map(entry=>{
       requireInk(Array.isArray(entry)&&entry.length===5,"invalid_ink_mask");
       const a=pair(entry.slice(0,2),3*MAX_COORD),b=pair(entry.slice(2,4),3*MAX_COORD),r=number(entry[4],0,10000);
       requireInk(r>0,"invalid_ink_mask");return Object.freeze([a[0],a[1],b[0],b[1],r] as InkMask);
     }));
+    requireInk(maskPathsFit(masks),"invalid_ink_mask");
   }
   return {kind:raw.kind,color:raw.color,weight,...(masks?.length?{masks}:{})} as const;
 }
@@ -294,7 +295,7 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
   return Object.freeze({...(body?{body}:{}),id:id(raw.id),generation:integer(raw.generation,1,sequence),
     x:number(raw.x,-MAX_COORD,MAX_COORD),y:number(raw.y,-MAX_COORD,MAX_COORD)});
 }
-type StagedSnapshot={layout:BoardLayout;sequence:number;expected:number;total:number;items:Map<string,ConfirmedStroke>;counts:Map<string,number>;
+type StagedSnapshot={maskParts?:{key:string;capsules:unknown[]};layout:BoardLayout;sequence:number;expected:number;total:number;items:Map<string,ConfirmedStroke>;counts:Map<string,number>;
   expectedObjects:number;nested:number;poses:Map<string,ConfirmedObjectPose>};
 export type InkApplyResult=Readonly<{sequence:number;ownOperations:readonly string[];snapshotInstalled:boolean}>;
 /** Preserve a reference only for an identical snapshot at the exact same
@@ -362,13 +363,26 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
       // A damaged snapshot is never visible. Any error discards staging.
       try{
         for(const value of frame.records){
-          const part=object(value),key=id(part.id),p=points(part.points);
+          const part=object(value),key=id(part.id);
+          if(part.maskOffset!==undefined){
+            const parts=current.maskParts??={key,capsules:[]};
+            requireInk(key===parts.key&&part.maskOffset===parts.capsules.length&&Array.isArray(part.capsules)&&
+              part.capsules.length>0&&part.capsules.length<=256&&
+              parts.capsules.length+part.capsules.length<=MAX_INK_MASKS*MASK_PATH_SEGMENTS,"invalid_mask_parts");
+            parts.capsules.push(...part.capsules);continue;
+          }
+          const p=points(part.points);
           const offset=integer(part.offset,0,MAX_POINTS-1);
           const old=current.items.get(key);
           let next:ConfirmedStroke;
           if(offset===0){
             requireInk(!old&&!current.poses.has(key)&&current.items.size<current.expected,"duplicate_snapshot_stroke");
-            const raw=object(part.stroke);
+            let raw=object(part.stroke);
+            if(current.maskParts||raw.maskCount!==undefined){
+              requireInk(current.maskParts?.key===key&&raw.masks===undefined&&
+                raw.maskCount===current.maskParts.capsules.length,"snapshot_mask_gap");
+              raw={...raw,masks:current.maskParts.capsules};current.maskParts=undefined;
+            }
             requireInk(typeof raw.finished==="boolean","invalid_finished");
             const count=integer(raw.count,1,MAX_POINTS);
             const translation=pair(raw.translation,3*MAX_COORD);
@@ -412,7 +426,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
     if(frame.type==="snapshot_end"){
       const current=stage;
       stage=null;
-      requireInk(current&&frame.sequence===current.sequence&&current.items.size===current.expected,"incomplete_snapshot");
+      requireInk(current&&!current.maskParts&&frame.sequence===current.sequence&&current.items.size===current.expected,"incomplete_snapshot");
       for(const [key,s] of current.items)requireInk(s.count===current.counts.get(key),"snapshot_point_gap");
       requireInk(current.poses.size===current.expectedObjects&&
         (!initialized||poseIds.every(key=>current.poses.has(key))),"incomplete_object_snapshot");
@@ -520,6 +534,17 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
             const child=object(value),childId=id(child.id);
             requireInk(!seen.has(childId)&&!get(childId)&&child.author===old.author&&child.generation===1&&child.finished===true,"fragment_conflict");
             seen.add(childId);
+            if(child.samePoints===true){
+              requireInk(effect.children.length===1&&child.points===undefined&&child.pointRuns===undefined&&
+                old.rotation===0&&!old.translation[0]&&!old.translation[1]&&old.masks&&
+                Array.isArray(child.maskTail)&&child.maskTail.length<=MAX_INK_MASKS*MASK_PATH_SEGMENTS,"invalid_mask_delta");
+              const prefix=integer(child.maskPrefix,1,old.masks.length);
+              const suffix=style({kind:old.kind,color:old.color,weight:old.weight,masks:child.maskTail}).masks??[];
+              const masks=Object.freeze([...old.masks.slice(0,prefix),...suffix]);
+              requireInk(maskPathsFit(masks),"invalid_mask_delta");
+              put(childId,Object.freeze({...old,id:childId,generation:1,finished:true,masks}));
+              continue;
+            }
             put(childId,stroke(child,childId,fragmentPoints(child,old,()=>sourcePoints??=rawInkPoints(old),fence),true));
           }
           continue;
