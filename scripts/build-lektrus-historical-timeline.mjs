@@ -9,6 +9,8 @@ import {gzipSync} from 'node:zlib';
 import polygonClipping from 'polygon-clipping';
 import {capitalInsideCountry} from './atlas-2026-capitals.mjs';
 import {modernStatusRulesFor,modernStatusAt} from './atlas-modern-political-status.mjs';
+import {easternGeorgiaCuts,easternGeorgiaReview} from './atlas-russia-eastern-georgia.mjs';
+import {kazakhChronologyCuts,kazakhChronologyReview} from './atlas-russia-kazakh-chronology.mjs';
 import {referenceAdmissionWarnings} from './audit-lektrus-atlas-annual.mjs';
 import {HISTORY_SCHEMA, HISTORY_FIRST_YEAR, HISTORY_LAST_YEAR, historicalYearOrdinal, historicalYearFromOrdinal, validateHistoricalManifest, validateHistoricalPack} from '../src/lektrusHistoricalTimeline.ts';
 
@@ -581,47 +583,6 @@ export const russianAnnexationRoutes=[
   ]
  },
  {
-  "source": 11882,
-  "target": 11915,
-  "witness": 11955,
-  "from": 1876,
-  "to": 1876,
-  "names": [
-   "Empire of Japan",
-   "Russian Empire",
-   "Russian Empire"
-  ],
-  "hashes": [
-   "f6c37bff455995cb38d66d22088816d0241c7a6c59690131d936c42a06ba6039",
-   "86356eec0059b0bad75312c9e3522956f2a00e0bc26650c6b50f1eccedc2cfd6",
-   "78c80f0ccb81fbb7f2b4a4fa4cc35cea26ff58f603820494fc63adabd3a864f4"
-  ],
-  "box": [
-   141.5,
-   45.7,
-   145.1,
-   50.7
-  ],
-  "blockedAnchors": [
-   [
-    147.7,
-    45
-   ],
-   [
-    145.9,
-    44.1
-   ]
-  ],
-  "sources": [
-   "https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html"
-  ],
-  "reasonRu": "По договору 1875 г. права Японии на Сахалин перешли России. В 1876 г. перенос допустим только для целого компонента Южного Сахалина; Курильские острова не включаются.",
-  "requiredAnchor": [
-   142.738,
-   46.959
-  ]
- },
- {
   "source": 7517,
   "target": 7533,
   "witness": 7571,
@@ -684,6 +645,80 @@ export const russianAnnexationRoutes=[
   "reasonRu": "Василий III овладел Смоленском в 1514 г. В 1515 г. рассматривается перенос только исходного компонента, содержащего Смоленск, не содержащего Вильну и Минск и полностью подтверждённого последующим московским контуром."
  }
 ];
+// First complete calendar year after the bilateral 1875 treaty. Both raw
+// source rows retained the pre-treaty attribution for 1876. Do not generalize
+// this island-specific witness rule to mainland/frontier transfers, and do not
+// extrapolate the source's coarse cells into modern territorial claims.
+const sakhalinExchangeEvidence=Object.freeze({
+ year:1876,
+ sources:['https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html',
+  'https://www.prlib.ru/history/619225','https://www.prlib.ru/item/1695808'],
+ records:[
+  [11882,'Empire of Japan',1870,1876,'f6c37bff455995cb38d66d22088816d0241c7a6c59690131d936c42a06ba6039'],
+  [11915,'Russian Empire',1873,1876,'86356eec0059b0bad75312c9e3522956f2a00e0bc26650c6b50f1eccedc2cfd6'],
+  [11955,'Russian Empire',1877,1879,'78c80f0ccb81fbb7f2b4a4fa4cc35cea26ff58f603820494fc63adabd3a864f4'],
+  [11959,'Empire of Japan',1877,1879,'2d0dcfc6a6b97925b4352df8b183440dbc4355eb09ab1302eb3fa309fa81e6f3']
+ ]
+});
+export function deriveSakhalinExchange1876(features,existingExclusions=[]){
+ const {year,sources,records}=sakhalinExchangeEvidence;
+ const fail=reason=>({exclusions:[],transfers:[],checks:[{year,status:'no-safe-bilateral-exchange',reason}]});
+ const [japan,russia,afterRussia,afterJapan]=records.map(([index])=>features[index]);
+ if(!records.every(([index,name,from,to,hash])=>{
+  const f=features[index];return f?.properties?.Type==='POLITY'&&f.properties.Name===name&&f.properties.FromYear===from&&f.properties.ToYear===to&&sha256(JSON.stringify(f.geometry))===hash;
+ }))return fail('source-mismatch');
+ const area=g=>g.reduce((n,p)=>n+p.reduce((a,r,i)=>a+(i===0?1:-1)*Math.abs(r.slice(1).reduce((sum,q,j)=>sum+r[j][0]*q[1]-q[0]*r[j][1],0))/2,0),0);
+ const bbox=p=>p[0].reduce(([x,y,X,Y],[a,b])=>[Math.min(x,a),Math.min(y,b),Math.max(X,a),Math.max(Y,b)],[Infinity,Infinity,-Infinity,-Infinity]);
+ const overlapBox=(a,b)=>a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3];
+ const excluded=(index,part)=>exclusionsFor(index,year,existingExclusions).some(e=>e[3].includes(part));
+ const jp=rawParts(japan),ru=rawParts(russia),nextRu=rawParts(afterRussia),nextJp=rawParts(afterJapan);
+ const eps=1e-8;
+ try{
+  const south=jp[19],north=ru[20],later=nextRu[16];
+  // The actual island is bounded by the straits. Two contemporary pieces
+  // must meet along their interior seam and together reproduce the entire
+  // *same island* in the subsequent record. The original component, not
+  // the subsequent coastline, is transferred. Source-specific digitization
+  // discrepancy is <0.081 square degrees and <0.75% of the same island.
+  const covers=(p,point)=>capitalInsideCountry(point,{type:'Polygon',coordinates:p});
+  const southPoints=[[142.733,46.965],[142.767,46.634]],northPoints=[[142.153,50.897],[142.963,53.589]];
+  if(!withinBox(south,[141.5,45.7,144.5,50.2])||!withinBox(north,[141.4,50,144.1,54.6])||
+    !southPoints.every(p=>covers(south,p)&&covers(later,p))||!northPoints.every(p=>covers(north,p)&&covers(later,p))||
+    excluded(11915,20))return fail('island-anchors-or-northern-witness');
+  const united=polygonClipping.union(south,north);
+  if(united.length!==1||area(polygonClipping.intersection(south,north))>eps)return fail('not-one-contiguous-island');
+  const difference=area(polygonClipping.difference(united,later))+area(polygonClipping.difference(later,...united));
+  if(difference>Math.min(0.081,area(united)*0.0075))return fail('whole-island-temporal-witness');
+  // Four source cells represent the ceded Kuril chain in this coarse atlas;
+  // each is an exact component match, not a reconstruction of 18 islands.
+  if(![16,17,18,19].every(part=>withinBox(ru[part],[149.3,45.5,156.6,51])&&componentHash(ru[part])===componentHash(nextJp[part+3])))return fail('kuril-component-witness');
+  const moved=[{source:11882,target:11915,part:19,polygon:south},...[16,17,18,19].map(part=>({source:11915,target:11882,part,polygon:ru[part]}))];
+  // Refuse the entire exchange rather than one half when any component is
+  // already excluded, already owned in part, or overlaps a third polity.
+  for(const move of moved){
+   if(excluded(move.source,move.part))return fail('previously-excluded-component');
+   const b=bbox(move.polygon);
+   for(const [index,f] of features.entries()){
+    if(index===move.source||f?.properties?.Type!=='POLITY'||f.properties.Name.startsWith('(')||f.properties.FromYear>year||f.properties.ToYear<year)continue;
+    if(rawParts(f).some((p,part)=>!excluded(index,part)&&overlapBox(b,bbox(p))&&area(polygonClipping.intersection(move.polygon,p))>eps))return fail('recipient-or-third-polity-overlap:'+index);
+   }
+  }
+  // A detached source cell east of Sakhalin (JP part 20) remains
+  // unresolved; its footprint does not contain the historical Robben islet.
+  // No assumption about an unidentified feature is hidden in the exchange.
+  const decisions={
+   11882:{group:'Россия — датированная передача',allowSourceOverlap:false,sources,
+    reason:'Article I of the signed 1875 treaty transferred Japan’s Sakhalin rights to Russia. In 1876 transfer only the pinned main-island southern source component. The combined contemporary north and south match the subsequent whole-island outline within the explicitly bounded coastline discrepancy. A detached uncertain source cell remains unreviewed.',
+    reasonRu:'По статье I договора 25 апреля / 7 мая 1875 г. права Японии на Сахалин перешли России. В карте 1876 г. перенесён только закреплённый южный компонент основного острова; совокупный северный и южный контуры согласуются со следующим цельным контуром в пределах ограниченного различия оцифровки берега. Отдельная неопознанная ячейка не проверена.'},
+   11915:{group:'Россия — датированная передача',allowSourceOverlap:false,sources,
+    reason:'Article II of the signed 1875 treaty transferred the 18 enumerated Kuril islands from Urup to Shumshu to Japan. In 1876 transfer only four existing source components exactly matching the successor 1877–79 Japanese outline; these coarse cells do not reconstruct every island or any present-day border.',
+    reasonRu:'По статье II договора 25 апреля / 7 мая 1875 г. Россия уступила Японии 18 перечисленных Курильских островов от Урупа до Шумшу. В карте 1876 г. перенесены только четыре исходных компонента, точно совпадающие с японским контуром 1877–1879 гг.; это не реконструкция каждого острова и не вывод о современных границах.'}
+  };
+  return {exclusions:moved.map(m=>[m.source,m.source===11882?jp.length:ru.length,year,[m.part],decisions[m.source].reason,decisions[m.source].reasonRu,sources[0],year]),
+   transfers:moved.map(({polygon,...m})=>({...m,from:year,to:year,decision:decisions[m.source]})),
+   checks:moved.map(({polygon,...m})=>({...m,from:year,to:year,status:'transfer',witness:m.source===11882?11955:11959,...(m.source===11882?{islandSymmetricDifferenceSquareDegrees:difference,islandSymmetricDifferenceFraction:difference/area(united)}:{exactSuccessorComponent:m.part+3})}))};
+ }catch(error){return fail('geometry-unverified:'+String(error));}
+}
 export function deriveRussianAnnexationTransfers(features,existingExclusions=[],routes=russianAnnexationRoutes){
  const exclusions=[],transfers=[],checks=[];
  const isPolity=f=>f?.properties?.Type==='POLITY'&&!f.properties.Name.startsWith('(');
@@ -868,6 +903,11 @@ export const historicalTitleCorrections=[
  ["Union of Myanmar","Q836",1974,1987,"Socialist Republic of the Union of Burma","Социалистическая Республика Бирманский Союз","https://press-files.anu.edu.au/downloads/press/n7424/html/protocols_politics.xhtml","The 1974 socialist constitutional title predates the 1988 coup.","Социалистическая республика 1974 года не называлась Union of Myanmar."],
  ["Union of Myanmar","Q836",1988,1988,"Union of Burma","Бирманский Союз","https://press-files.anu.edu.au/downloads/press/n7424/html/protocols_politics.xhtml","The interim English name reverted to Union of Burma in 1988.","В 1988 году название на английском было возвращено к Union of Burma."],
  ["Republic of the Union of Myanmar","Q836",1989,2010,"Union of Myanmar","Союз Мьянма","https://www.un.org/en/about-us/member-states/myanmar","Republic of the Union of Myanmar was adopted only in 2011.","Republic of the Union of Myanmar принято только 30 марта 2011 года."],
+ // The conventional 1136 turning point is not an instantaneous constitutional
+ // foundation. Give the earlier Novgorod source rows a neutral dated label,
+ // and distinguish the attested change of princes in the transition year.
+ ['Novgorod Republic','Q151536',1056,1135,'Novgorod Land (formation of republican institutions)','Новгородская земля (становление республиканского строя)','https://publications.hse.ru/articles/811778062','Republican institutions in Novgorod developed gradually before and after the conventional turning point of 1136. The earlier source outline is labelled as the Novgorod land, not as proof of a fully established republic or exact medieval borders.','Республиканские институты Новгорода складывались постепенно, до и после условного рубежа 1136 г. Ранний контур обозначен как Новгородская земля; он не доказывает ни завершённое республиканское устройство, ни точные средневековые границы.'],
+ ['Novgorod Republic','Q151536',1136,1136,'Novgorod Land (1136 change of princes)','Новгородская земля (смена князя в 1136 г.)','https://chronicles.spbiiran.ru/?keys=&mode=1&tags=1136','The Novgorod First Chronicle records Vsevolod Mstislavich detained on 28 May, released from the city on 15 July, and Sviatoslav Olgovich arriving on 19 July 1136. This is a conventional milestone in the formation of the republic, not proof of an instantaneous constitutional or territorial change.','Новгородская первая летопись сообщает о заключении Всеволода Мстиславича 28 мая, отпуске из города 15 июля и прибытии Святослава Ольговича 19 июля 1136 г. Это условная веха становления республики, а не доказательство одномоментного изменения государственного устройства или границ.'],
  ['Kingdom of Italy','Q172579',568,773,'Kingdom of the Lombards','Лангобардское королевство','https://www.treccani.it/enciclopedia/longobardi_%28Enciclopedia-machiavelliana%29/','The pre-774 polity is the Lombard kingdom; Charlemagne conquered it in 774. The shared source identifier also occurs for later medieval Italy, which is not renamed.','До завоевания Карлом Великим в 774 году это Лангобардское королевство. Более поздние записи Итальянского королевства не переименованы.'],
  ['Antigua and Barbuda','Q781',1967,1980,'Antigua (associated state)','Антигуа (ассоциированное государство)','https://www.legislation.gov.uk/ukpga/1967/4','Antigua was an associated state of the United Kingdom; independent Antigua and Barbuda dates from 1981.','Антигуа имела статус ассоциированного с Великобританией государства; независимое государство Антигуа и Барбуда образовано в 1981 году.'],
  ['Sri Lanka','Q854',1948,1971,'Ceylon','Цейлон',COUNTRY_NAMES,'Sri Lanka replaced Ceylon in 1972.','Название Шри-Ланка принято в 1972 году.'],
@@ -884,11 +924,26 @@ export const historicalTitleCorrections=[
  ['Papua New Guinea','Q691',1949,1971,'Territory of Papua and New Guinea (Australian administration)','Территория Папуа и Новая Гвинея (австралийское управление)','https://www.awm.gov.au/collection/PL384','The combined territory formed in 1949 under Australian administration, not as an independent country.','Объединённая территория образована в 1949 году под управлением Австралии, а не как независимое государство.'],
  ['Papua New Guinea','Q691',1972,1972,'Papua New Guinea (Australian administration)','Папуа — Новая Гвинея (австралийское управление)','https://www.dfat.gov.au/geo/papua-new-guinea/papua-new-guinea-country-brief','The territory was renamed Papua New Guinea in 1972; self-government followed in 1973.','В 1972 году территория переименована в Папуа — Новая Гвинея; самоуправление получено в 1973 году.'],
  ['Papua New Guinea','Q691',1973,1974,'Papua New Guinea (self-governing territory)','Папуа — Новая Гвинея (самоуправляемая территория)','https://www.naa.gov.au/help-your-research/fact-sheets/independence-papua-new-guinea','Self-government began on 1 December 1973; independence followed on 16 September 1975.','Самоуправление получено 1 декабря 1973 года, независимость — 16 сентября 1975 года.'],
+ // Russia and the adjacent Eurasian/world chronology: only verified names; source geometry remains candidate.
+ ["Serbia-Montenegro","Q37024",1992,2002,"Federal Republic of Yugoslavia","Союзная Республика Югославия","https://unterm.un.org/unterm2/en/view/unhq/0b3c64ba-d186-4140-be0d-bea8bf803d76","The two-member federation was founded in 1992 and took the name Serbia and Montenegro on 4 February 2003. The 1992 annual outline does not reconstruct the preceding dissolution or certify its frontiers.","Союзная Республика Югославия образовалась в 1992 г.; название «Сербия и Черногория» принято 4 февраля 2003 г. Годовой контур 1992 г. не восстанавливает предшествовавший распад СФРЮ и не удостоверяет границы."],
+ ["Czech Republic","Q213",1992,1992,"Czech Republic (constituent republic of Czechoslovakia)","Чешская Республика (в составе ЧСФР)","https://www.psp.cz/docs/laws/1992/542.html","Constitutional Act No. 542/1992 terminated the Czech and Slovak Federal Republic at the end of 31 December 1992. The separate source outline is a constituent republic, not evidence that the federal state had already dissolved.","По конституционному закону № 542/1992 ЧСФР прекратила существование по окончании 31 декабря 1992 г. Отдельный контур источника относится к республике в составе федерации, а не свидетельствует о досрочном распаде."],
+ ["Slovakia","Q33946",1992,1992,"Slovak Republic (constituent republic of Czechoslovakia)","Словацкая Республика (в составе ЧСФР)","https://www.slov-lex.sk/ezbierky/pravne-predpisy/SK/ZZ/1992/542/","Constitutional Act No. 542/1992 terminated the federation at the end of 31 December 1992. This label does not promote the separate source outline to an independent state before 1993.","Конституционный закон № 542/1992 прекратил существование ЧСФР по окончании 31 декабря 1992 г. Отдельный исходный контур не означает существование независимого государства до 1993 г."],
+ ["Turkish Republic of Northern Cyprus","Q23681",1976,1982,"Turkish Federated State of Cyprus (declared administration)","Турецкое федеративное государство Кипра (самопровозглашённая администрация)","https://digitallibrary.un.org/record/93485/files/S_RES_367%281975%29-EN.pdf","The Turkish Cypriot administration declared a federated state in 1975. The separate declaration in the name of the Turkish Republic of Northern Cyprus dates to 15 November 1983 (Security Council resolution 541). This name correction does not recognize sovereignty or define the ceasefire line.","Турко-кипрская администрация объявила федеративное государство в 1975 г. Декларация под названием «Турецкая Республика Северного Кипра» датируется 15 ноября 1983 г. (резолюция СБ ООН 541). Правка названия не означает признания суверенитета и не восстанавливает линию прекращения огня."],
+ ["Islamic Republic of Pakistan","Q843",1962,1963,"Republic of Pakistan","Республика Пакистан","https://molaw.gov.pk/SiteImage/Misc/files/Collections/1964.pdf#page=3","The 1962 constitution used Republic of Pakistan. First Amendment Act, despite its 1963 short title, received assent on 10 January 1964 and restored Islamic Republic of Pakistan immediately. The 1962 label refers to the constitution of that year, not a reconstruction of transitional government.","Конституция 1962 г. установила название «Республика Пакистан». Первая поправка, несмотря на 1963 г. в её названии, получила санкцию 10 января 1964 г. и сразу восстановила название «Исламская Республика Пакистан». Подпись 1962 г. отражает новую конституцию, не реконструкцию переходной власти."],
+ ["Islamic Republic of Pakistan","Q843",1947,1955,"Pakistan (independent dominion)","Пакистан (независимый доминион)","https://www.legislation.gov.uk/ukpga/Geo6/10-11/30/section/1/enacted","The Indian Independence Act established separate independent dominions in 1947; the first Pakistani constitution established the Islamic Republic in 1956. The 1947 outline does not reconstruct the partition as it developed during that year.","Акт о независимости Индии 1947 г. учредил два независимых доминиона; первая конституция Пакистана закрепила название Исламской Республики в 1956 г. Контур 1947 г. не восстанавливает все этапы раздела в этом году."],
+ ["Republic of India","Q668",1947,1949,"India (independent dominion)","Индия (независимый доминион)","https://www.legislation.gov.uk/ukpga/Geo6/10-11/30/section/1/enacted","India became an independent dominion in 1947 and a republic when its new constitution took effect on 26 January 1950. These annual source outlines are not a certification of the partition or the accession of princely states.","В 1947 г. Индия стала независимым доминионом, а республикой — после вступления в силу Конституции 26 января 1950 г. Исходные контуры не удостоверяют ход раздела и присоединения княжеств."],
+ ["Kingdom of Romania","Q203493",1947,1947,"Romania (transition to the People's Republic on 30 December)","Румыния (переход к народной республике 30 декабря)","https://mfinante.gov.ro/static/10/Mfp/prezentare/Albumministridefinante1859-2023_iunie2023.pdf#page=160","The monarchy was abolished on 30 December 1947. The annual map cannot determine the day of its territorial snapshot; the label distinguishes the late-year constitutional transition, not monarchy or republic throughout the entire year.","Монархия упразднена 30 декабря 1947 г. День исходного годового территориального среза неизвестен; подпись фиксирует переход в конце года, не объявляя всю Румынию республикой либо монархией на протяжении всего 1947 г."],
+ ["Hungarian Republic","Q28",1920,1943,"Kingdom of Hungary (regency)","Венгерское королевство (регентство)","https://net.jogtar.hu/ezer-ev-torveny?docid=92000001.TV","Act I of 1920 restored constitutional government; Miklós Horthy was elected Regent on 1 March 1920. The crown remained without a reigning monarch. The 1920 annual label identifies the restored kingdom; neither its exact borders nor the earlier revolutionary regimes are reconstructed.","Закон I 1920 г. восстановил конституционный строй; 1 марта 1920 г. Миклош Хорти избран регентом. Королевство существовало без правящего монарха. Подпись годовой карты 1920 г. относится к восстановленному королевству, не восстанавливает его точных границ и предшествующих революционных режимов."],
+ ["Pahlavi Dynasty","Q207991",1924,1924,"Qajar Iran (Reza Khan as prime minister)","Каджарский Иран (Реза-хан — глава правительства)","https://www.iranicaonline.org/articles/ahmad-shah-qajar-1909-1925-the-seventh-and-last-ruler-of-the-qajar-dynasty/","Ahmad Shah was the Qajar sovereign until deposition in 1925, although Reza Khan already headed the government. This 1924 label does not change the outline or deny Reza Khan's political dominance.","Ахмад-шах оставался каджарским монархом до низложения в 1925 г., хотя правительство уже возглавлял Реза-хан. Исправление названия в 1924 г. не меняет контур и не отрицает политического преобладания Реза-хана."],
+ ["Republics of the Soviet Union","Q236036",1920,1921,"Soviet republics before the formation of the USSR (source aggregate)","Советские республики до образования СССР (сводный контур источника)","https://www.prlib.ru/node/1417130","The Declaration and Treaty establishing the USSR were adopted on 30 December 1922. The earlier combined source polygon is not proof of a single union state, its membership, or the territorial reach of Soviet governments.","Декларация и Договор об образовании СССР приняты 30 декабря 1922 г. Более ранний сводный контур источника не доказывает существование единого союзного государства, его состав или пределы власти советских правительств."],
+ ["Kingdom of Lithuania","Q1656775",1920,1939,"Republic of Lithuania","Литовская Республика","https://www.lrs.lt/sip/portal.show?p_k=2&p_r=35549","The Constituent Seimas proclaimed a democratic republic on 15 May 1920. The source polity continues on the map under the title of the republic, not a kingdom; the outline and any contested territorial changes remain unverified.","Учредительный сейм провозгласил демократическую республику 15 мая 1920 г. Исходной политии дана республиканская подпись вместо королевской; контур и отдельные спорные территориальные изменения этой правкой не удостоверены."],
+ ["Kingdom of Lithuania","Q1656775",1919,1919,"Lithuanian State (provisional institutions)","Литовское государство (временное устройство)","https://www6.lrs.lt/kronikos/pdf/j52c-51as-uijrF31754Lithuanian_Parliamentary_Mirror_No%204.pdf#page=10","The Council withdrew its July 1918 resolution on monarchy on 2 November 1918; the future constitutional form was left to the Constituent Seimas. The 1919 source polygon is not assigned to a kingdom or used to certify control in the independence wars.","Государственный совет отменил июльское решение о монархии 2 ноября 1918 г.; окончательное устройство предстояло определить Учредительному сейму. Исходный контур 1919 г. не объявляется королевством или доказательством контроля во время войн за независимость."],
+ ["German Empire","Q43287",1919,1919,"German Republic (Weimar period)","Германская республика (Веймарский период)","https://www.bundestag.de/en/parliament/history/parliamentarism/empire","The monarchy fell in November 1918 and Germany was a republic in 1919. The source identifier and polygon are retained, and this name correction does not establish the postwar frontier date.","Монархия пала в ноябре 1918 г., и в 1919 г. Германия была республикой. Исходный идентификатор и контур сохраняются; правка названия не определяет дату послевоенной границы."],
 ];
 // Annual labels use the successor in the transition year; no new cartographic
 // boundary is inferred from a dynastic succession. All raw fields survive.
 const delhiTransitions=[{old:'Mamluk Dynasty',next:'Khalji Dynasty',qid:'Q919071',ru:'Династия Хильджи',from:1290,to:1293},{old:'Khalji Dynasty',next:'Tughlaq Dynasty',qid:'Q1124402',ru:'Династия Туглаков',from:1320,to:1325},{old:'Tughlaq Dynasty',next:'Sayyid Dynasty',qid:'Q1331421',ru:'Династия Сайидов',from:1414,to:1450},{old:'Sayyid Dynasty',next:'Lodi Dynasty',qid:'Q11709',ru:'Династия Лоди',from:1451,to:1452}];
-function editorialSegments(base,derived=[]){
+export function editorialSegments(base,derived=[]){
  const out=[];
  // Split only at an applicable correction boundary, never drop original years.
  const cuts=new Set([base.from,base.to+1]);
@@ -897,6 +952,8 @@ function editorialSegments(base,derived=[]){
  const spring=chinaGroupTransition.has(base.sourceIndex)&&base.memberOf.includes('(Spring and Autumn States)')&&base.from<=-480&&base.to>=-480;
  if(spring)cuts.add(-480);
  const cut=year=>{if(year===0)year=1;if(base.from<year&&year<=base.to)cuts.add(year)};
+ for(const year of easternGeorgiaCuts(base))cut(year);
+ for(const year of kazakhChronologyCuts(base))cut(year);
  for(const rule of [...componentExclusions,...derived])if(rule[0]===base.sourceIndex){cut(rule[2]);if(rule[7]!==undefined)cut(rule[7]+1)}
  if([9410,9438,9441,9450].includes(base.sourceIndex))cut(1707);
  if([4739,4734].includes(base.sourceIndex)){cut(1111);cut(1144)}
@@ -979,6 +1036,7 @@ function editorialSegments(base,derived=[]){
  if(base.sourceIndex===13306)cut(1970);
  if(base.sourceIndex===13371)cut(1990);
  // Regional review: preserve source identity and isolate historical transitions.
+ if(sakhalinExchangeEvidence.records.slice(0,2).some(([index,name,f,t,hash])=>base.sourceIndex===index&&base.sourceName===name&&base.geometryId===hash)&&base.role==='polity'){cut(1875);cut(1876);}
  if(base.role==='polity'){
   if(base.sourceIndex===7499&&base.sourceName==='Novgorod Republic'){cut(1478);cut(1479);}
   if(base.sourceIndex===7517&&base.sourceName==='Tver'){cut(1485);cut(1486);}
@@ -1003,6 +1061,16 @@ function editorialSegments(base,derived=[]){
   const reasons=[],reasonsRu=[],sources=new Set();
   const note=(reason,urls,ru)=>{reasons.push(reason);if(ru)reasonsRu.push(ru);for(const url of urls)sources.add(url)};
   const rename=(name,nameRu,url,reason,reasonRu)=>{r={...r,name,nameRu,nameStatus:'reviewed'};note(reason,[url],reasonRu);};
+  const eastGeorgia=easternGeorgiaReview(base,from,to);
+  if(eastGeorgia){
+   r={...r,name:eastGeorgia.name,nameRu:eastGeorgia.nameRu,entityId:eastGeorgia.entityId,nameStatus:'reviewed'};
+   note(eastGeorgia.reason,eastGeorgia.sources,eastGeorgia.reasonRu);
+  }
+  const kazakhReview=kazakhChronologyReview(base,from,to);
+  if(kazakhReview){
+   r={...r,name:kazakhReview.name,nameRu:kazakhReview.nameRu,nameStatus:'reviewed'};
+   note(kazakhReview.reason,kazakhReview.sources,kazakhReview.reasonRu);
+  }
   if(base.role==='polity'&&base.sourceName==='Qatar Protectorate'&&base.sourceWikidata==='Q944391'&&
      [13047,13143].includes(base.sourceIndex)&&base.geometryId===muscatWitnessHash){
    r={...r,entityId:identity('source-polity','Sultanate of Muscat and Oman','Q157734')};
@@ -1015,6 +1083,10 @@ function editorialSegments(base,derived=[]){
    note('The imported footprint wrongly includes Warsaw and other Polish cities in 1945–1952. The 1945 frontier treaty entered into force in 1946; a separate exchange took place in 1951. The source fill is not evidence of Soviet sovereignty in Poland.',
     [polishFrontierTreaty,polishExchangeTreaty],
     'Исходный советский контур ошибочно включает Варшаву и другие польские города. Договор 1945 г. вступил в силу в 1946 г., а в 1951 г. состоялся отдельный обмен участками. Исходная заливка не означает принадлежности этих городов СССР.');
+  }
+  if(from===1875&&to===1875&&base.role==='polity'&&sakhalinExchangeEvidence.records.slice(0,2).some(([index,name,f,t,hash])=>base.sourceIndex===index&&base.sourceName===name&&base.geometryId===hash)){
+   note('The Treaty of Saint Petersburg was signed on 25 April / 7 May 1875. Articles I and II exchanged Japanese rights on Sakhalin for the enumerated Kuril islands. This source is not day-dated; its outline is retained as a transitional 1875 source, not a map of the full year or a treaty demarcation.',sakhalinExchangeEvidence.sources,
+    'Петербургский договор подписан 25 апреля / 7 мая 1875 г. Статьи I и II закрепили отказ Японии от прав на Сахалин в обмен на перечисленные Курильские острова. День исходного годового среза неизвестен; контур 1875 г. сохранён как переходный, не отражающий неизменную принадлежность в течение года или точное межевание.');
   }
   // Historical legal scope warnings. Keep the immutable source polygon:
   // these independent treaties are not digital cadastral boundary datasets.
@@ -3166,6 +3238,9 @@ export function normalizeHistoricalSource(source) {
    restoreSchoolMixedRegions(batch,source.features);
    const russian=deriveRussianAnnexationTransfers(source.features,[...derivedExclusions,...batch.exclusions]);
    batch.exclusions.push(...russian.exclusions);batch.transfers.push(...russian.transfers);
+   const sakhalin=deriveSakhalinExchange1876(source.features,[...derivedExclusions,...batch.exclusions]);
+   batch.exclusions.push(...sakhalin.exclusions);batch.transfers.push(...sakhalin.transfers);
+   console.log('RUSSIA_SAKHALIN_EXCHANGE_1876 '+JSON.stringify(sakhalin.checks));
    // The identical pinned Tver cell is already painted over by the Moscow
    // source during 1482–1484. Before annexation the Tver cell takes precedence;
    // from the year-end 1485 slice keep Moscow and reject the Tver duplicate.

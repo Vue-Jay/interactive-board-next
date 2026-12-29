@@ -1,0 +1,399 @@
+{
+  "schemaVersion": 1,
+  "baseCommit": "88b052ae3504232e3a966de3819aa613ec06efb5",
+  "patchParent": "eastern-georgia.patch (applied to base in private copy); integration allowlist exact and opt-in",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "patchSha256": "be028e0bb262bd68e32c04fbb9ee3b5e823abd6c832ff51f1c932043efdeb5ae",
+  "status": "candidate-title-and-administration-review; geography-open; full-generated-and-browser-acceptance-pending",
+  "counts": {
+    "annualCardsReviewedLocally": 117,
+    "sourceRecords": 19,
+    "unchangedBefore1731AnnualContent": 10,
+    "cityLocatorYearsGeographicallyOpen": 66,
+    "historicalFindingClosed": 0,
+    "territorialFindingClosed": 0,
+    "geometryModified": 0
+  },
+  "records": [
+    {
+      "sourceIndex": 9597,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1721,
+      "sourceTo": 1737,
+      "geometryId": "836cbc1a7a10b9950efb81e12d99fe213560bc32340c3c71d7fc19ccef47447f",
+      "from": 1731,
+      "to": 1737,
+      "baselineRevision": "03f00be0478f9cb98e02a09eb837f8eb7e4820126fed49133e12ea84db8596df",
+      "discoveryFinding": "a649141475b8fcfd1b3a",
+      "annualCards": 7,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 9720,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1738,
+      "sourceTo": 1743,
+      "geometryId": "7cc9f0c807b6fab76f9bc740df25b318433ccc825a01861282bd8daa3e4cb2ae",
+      "from": 1738,
+      "to": 1743,
+      "baselineRevision": "df96ad791f38057a760da5587aad5dc17007cb5853da88a2a66658ed7efeecff",
+      "discoveryFinding": "97396d193c35fdb47caf",
+      "annualCards": 6,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 9794,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1744,
+      "sourceTo": 1747,
+      "geometryId": "57aeea5a8c5441dc55f7a92c956cdfbd31a38bca4e74e0bbe35abf45f6248e82",
+      "from": 1744,
+      "to": 1747,
+      "baselineRevision": "8605621bd3cfc7680e3b9f696d59c578594ff477ca343e40aff57659893e3b2b",
+      "discoveryFinding": "27f919c62b5460672378",
+      "annualCards": 4,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 9842,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1748,
+      "sourceTo": 1751,
+      "geometryId": "cc2cd3f44f59b976795d8b0ac7848f86210c137172342a1fa7f37eaf2f845aab",
+      "from": 1748,
+      "to": 1751,
+      "baselineRevision": "3b41eaef756f6e8e298cebc53cef489917b8f9a8309752e70fb1c13ba446d274",
+      "discoveryFinding": "e11951b5fa48e8668a51",
+      "annualCards": 4,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 9889,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1752,
+      "sourceTo": 1756,
+      "geometryId": "f019a7135aaed06c8138a2c39faa89e54c561aa8a7e580417b154d46fd83daa7",
+      "from": 1752,
+      "to": 1756,
+      "baselineRevision": "cf3ac6ae4c84caac4726d03c5bcd49c37ad732ef821d2bdb0fd90746daf386ab",
+      "discoveryFinding": "66ae09f55757b0b7a846",
+      "annualCards": 5,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 9908,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1757,
+      "sourceTo": 1761,
+      "geometryId": "5877ad023fb6a02d08d02903c85ae94abc2a73f723c14dcbf3943c77c57aad93",
+      "from": 1757,
+      "to": 1761,
+      "baselineRevision": "d889fe43ee1cde044bddc8a32128f247be9bcd5a17c37247ba9c085f702bbef1",
+      "discoveryFinding": "3028f571db4c127c5cae",
+      "annualCards": 5,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 9968,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1762,
+      "sourceTo": 1762,
+      "geometryId": "d6173d8c50e15a4fec136ced2eb5a246a1f1158e90b6c997b8897312b9bb33e9",
+      "from": 1762,
+      "to": 1762,
+      "baselineRevision": "ccc59c8835e8a0c3d5157a17af85d4e550af8ff0969701c4e5e191fdf4868952",
+      "discoveryFinding": "19f8d5b97d14798032fe",
+      "annualCards": 1,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 10001,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1763,
+      "sourceTo": 1768,
+      "geometryId": "07c3b19f06aa3347e3bb697d58fed39518c8a805cdb7d9ed38a7ad8c67012d43",
+      "from": 1763,
+      "to": 1768,
+      "baselineRevision": "d44095aa8696c6f87b6f549dc53215f4242eed0030cc7392c72a20f8ce33f0dd",
+      "discoveryFinding": "a10102b251c01eaf6c44",
+      "annualCards": 6,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 10055,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1769,
+      "sourceTo": 1771,
+      "geometryId": "5980f310e69844c9ef48a821e15809b75244c0d23d6281e83ff5febe4494ffd6",
+      "from": 1769,
+      "to": 1771,
+      "baselineRevision": "a5571b1b1c40c37b2113fd4d53a2cfc67da7f378768e448f5a9709ca3dc03a3b",
+      "discoveryFinding": "ac864ecf7b8b58add30a",
+      "annualCards": 3,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 10109,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1772,
+      "sourceTo": 1782,
+      "geometryId": "423e3b18529c9c0b19fb28cd69bd4e712b8abd29a0446a87b5205bbdf9eaf9bc",
+      "from": 1772,
+      "to": 1782,
+      "baselineRevision": "e9019ded5989eb6a01952677ea46545b2482a05cc2bff2176428c4203e041b17",
+      "discoveryFinding": "ed2a2885902e7b21221f",
+      "annualCards": 11,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 10250,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1783,
+      "sourceTo": 1787,
+      "geometryId": "5980f310e69844c9ef48a821e15809b75244c0d23d6281e83ff5febe4494ffd6",
+      "from": 1783,
+      "to": 1787,
+      "baselineRevision": "15f221ee8d39dd5d57db1f56d274ab37bd5610fe038888c9f4a19e29e07248cb",
+      "discoveryFinding": "42d56d57cc9e1537308e",
+      "annualCards": 5,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 10282,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1788,
+      "sourceTo": 1790,
+      "geometryId": "c0782d88c9c64226b315cda1923ba961b6dc65c6c6f019aefbb62635be62afd3",
+      "from": 1788,
+      "to": 1790,
+      "baselineRevision": "f9194e32d8578dc15a17dd2aeb96d427294baedaa2c09ca2657fd0679e1ecb57",
+      "discoveryFinding": "cd1fcf9400b29b2c1c5f",
+      "annualCards": 3,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 10324,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1791,
+      "sourceTo": 1795,
+      "geometryId": "9c445d945a3ab5bacc5a683d9727705954c86cee800b8c9a2e3f3d42bdc57355",
+      "from": 1791,
+      "to": 1795,
+      "baselineRevision": "305c3ce8c7bc35e19428f6f8148ba7fedf1bbd1d98744ede3781f47ccb198203",
+      "discoveryFinding": "27dcaaa6911347bdec34",
+      "annualCards": 5,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 10430,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1796,
+      "sourceTo": 1802,
+      "geometryId": "39fce98b61e9f4403dfd9f2c9f5466c8680ac469477fe648f69f5ab2efd137c5",
+      "from": 1796,
+      "to": 1802,
+      "baselineRevision": "5412782508c2a05f17cac5ea52f7fe8852a098d5cdc8fba912abc95123614569",
+      "discoveryFinding": "0371e74e499a7d61991a",
+      "annualCards": 7,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 10602,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1803,
+      "sourceTo": 1804,
+      "geometryId": "682cd665e86ff78ee9b618d6e7454c7d0257c82dcb570780e4d993a95e0dc4ff",
+      "from": 1803,
+      "to": 1804,
+      "baselineRevision": "e2a678e860534c85266fe25dc561e1ba61d9d3c6453bede69a007214b5f493f2",
+      "discoveryFinding": "81a5ee040ffe83c0490b",
+      "annualCards": 2,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 10649,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1805,
+      "sourceTo": 1808,
+      "geometryId": "39fce98b61e9f4403dfd9f2c9f5466c8680ac469477fe648f69f5ab2efd137c5",
+      "from": 1805,
+      "to": 1808,
+      "baselineRevision": "f3ecdb24ddf09fa301ccecaf59f5c4d94389c865ce39d35c04366b533eef1e2f",
+      "discoveryFinding": "7ac33901e9a9224fef14",
+      "annualCards": 4,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 10795,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1809,
+      "sourceTo": 1821,
+      "geometryId": "2c0ccd4d9792d08a83415e71f28df8bec9d0870be332f2da22e19c02af62462b",
+      "from": 1809,
+      "to": 1821,
+      "baselineRevision": "5a92fe196ba17130956e2bb341fd68c3d97ce37fa0425800cb8140166a5259e3",
+      "discoveryFinding": "c2d834bfd17fee21903b",
+      "annualCards": 13,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 11100,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1822,
+      "sourceTo": 1845,
+      "geometryId": "6de316ef951a05d7a5b3ae5c38873c0d80b66cb0bace9fb9a5fc14124441e222",
+      "from": 1822,
+      "to": 1845,
+      "baselineRevision": "b5b286ec70e188e12eacaedfb68d027f61d150278764eaedf19509630513ad29",
+      "discoveryFinding": "7bf027852ef6c2eb64de",
+      "annualCards": 24,
+      "discoveryFindingRemainsOpen": true
+    },
+    {
+      "sourceIndex": 11440,
+      "sourceName": "Kazakh Khanate",
+      "sourceWikidata": "Q1433867",
+      "sourceFrom": 1846,
+      "sourceTo": 1847,
+      "geometryId": "6de316ef951a05d7a5b3ae5c38873c0d80b66cb0bace9fb9a5fc14124441e222",
+      "from": 1846,
+      "to": 1847,
+      "baselineRevision": "1bf0cb8b3009e9fc992fcb2abb7a7b278ee958751d726d9a5c458cbad080b2b8",
+      "discoveryFinding": "278d727c261f0267e5c1",
+      "annualCards": 2,
+      "discoveryFindingRemainsOpen": true
+    }
+  ],
+  "chronologyEvidence": {
+    "1731": [
+      {
+        "url": "https://www.vostlit.info/Texts/Dokumenty/M.Asien/XVI/1580-1600/Kazach_rus_16_18/21-40/28.htm",
+        "kind": "primary document, published archival transcription",
+        "fact": "Anna Ioannovna charter 19 Feb 1731 to Abulkhair and his following; no exact boundary or universal accession."
+      },
+      {
+        "url": "https://www.prlib.ru/history/619652",
+        "kind": "Presidential Library chronology",
+        "fact": "Abulkhair and elders oath 10 (21) Oct 1731; gradual incorporation."
+      }
+    ],
+    "1740": [
+      {
+        "url": "https://www.vostlit.info/Texts/Dokumenty/M.Asien/XVI/1580-1600/Kazach_rus_16_18/61-80/71.htm",
+        "kind": "primary document, archival transcription/translation",
+        "fact": "Oath of Middle Zhuz Khan Abulmambet, AVPR f122 1740 d3 l76, printed 1960."
+      }
+    ],
+    "1822": [
+      {
+        "url": "https://lk.iaoo.ru/archive1/unit/1023415",
+        "kind": "primary-source archival catalogue, not a fully inspected scan",
+        "fact": "1822 Charter on the Siberian Kirghiz."
+      },
+      {
+        "url": "https://rusneb.ru/catalog/000200_000018_v19_rc_1319706/",
+        "kind": "printed law collection catalogue",
+        "fact": "Complete Collection of Laws I volume 38, No. 29127."
+      }
+    ],
+    "1824": [
+      {
+        "url": "https://vestospu.ru/archive/2016/articles/Izbasarova4-20.html",
+        "kind": "historical research, Orenburg State Pedagogical University",
+        "fact": "Approved opinion of Asian Affairs Committee 31 Jan 1824; Junior Zhuz administrative reform."
+      },
+      {
+        "url": "https://eo.iea.ras.ru/wp-content/uploads/2006/03/eoarchive_2006_3_127_bykov.pdf#page=15",
+        "kind": "Institute of Ethnology RAS historical research",
+        "fact": "Imperial recognized khan office abolished; not every traditional title, power or autonomous formation."
+      }
+    ],
+    "1837–1847": [
+      {
+        "url": "https://e-history.kz/ru/history-of-kazakhstan/show/9190",
+        "kind": "national history portal historical synthesis",
+        "fact": "Resistance movement 1837–1847; election of Kenesary in 1841 by participating zhuz representatives."
+      },
+      {
+        "url": "https://e-history.kz/ru/e-resources/show/13132",
+        "kind": "primary-letter catalogue, Feb 22 1841",
+        "fact": "Kenesary correspondence; no exact territorial boundary."
+      },
+      {
+        "url": "https://e-history.kz/media/scorm/423/text/text.htm",
+        "kind": "national history educational resource",
+        "fact": "Death of Kenesary in 1847 ends movement, not an instantaneous universal territorial annexation."
+      }
+    ],
+    "1776/1782/1783 Semipalatinsk": [
+      {
+        "url": "https://archportal.nso.ru/kartograficheskie-materialy/svodnyy-katalog-rukopisnykh-kart-sibiri-i-dalnego-vostoka-xvii-nachala-xx-v/opisaniya-rukopisnykh-kart/1594/",
+        "kind": "archive catalogue for 1734 old fort plan",
+        "fact": "1718 old fortress, 1776 relocation at the site from which the modern city grew; not exact surveyed new boundary."
+      },
+      {
+        "url": "https://olketanu.pushkinlibrary.kz/kz/tarih-betterinde/%D0%BC%D0%B0%D2%A3%D1%8B%D0%B7%D0%B4%D1%8B-%D0%BE%D2%9B%D0%B8%D2%93%D0%B0%D0%BB%D0%B0%D1%80/9-uncategorised/355-listaya-stranitsy-istorii-goroda-semej.html",
+        "kind": "East Kazakhstan regional Pushkin Library source-based history",
+        "fact": "18 May 1776 new fort; 20 Oct 1782 district town, name Semipalatinsk assigned by decree 27 Oct 1783."
+      },
+      {
+        "url": "https://e-history.kz/ru/calendar/show/27224",
+        "kind": "national history portal chronology",
+        "fact": "1782 city status corroboration."
+      }
+    ]
+  },
+  "geography": {
+    "anchor": "semey",
+    "coordinate": [
+      80.25,
+      50.41
+    ],
+    "existingApproximateModernCityAnchor": true,
+    "from": 1782,
+    "to": 1847,
+    "expectedOwnerPattern": "^Russian Empire$",
+    "baseline": "All 66 annual point checks covered by pinned Kazakh aggregate, no exact Russian Empire polygon owner.",
+    "action": "Dated informational locator and discovery expected-owner window; no polygon transfer, inferred boundary or closure.",
+    "limits": "Source proves district town and fort history, not camp/fort extent; not claiming all steppe under empire."
+  },
+  "validation": {
+    "local": [
+      "ACTUAL editorialSegments on complete source records, map-facing adapter and real annual baseline geometry: PASS",
+      "Exact pin rejection on wrong QID/hash/source date; prior 1721–1730 metadata identical except revision ID from necessary annual split; 1848 no new label; 66 locator years proved against baseline: PASS",
+      "Georgia 60-card comparator with exact gate rejects unsafe 1802 transfer: PASS",
+      "Patch dry apply over exact Georgia base: PASS"
+    ],
+    "fullGenerated": "pending",
+    "browser": "pending",
+    "commands": [
+      "node scripts/test-lektrus-russia-kazakh-chronology.mjs BASELINE_ATLAS UPDATED_ATLAS --combined-eastern-georgia-kazakh",
+      "node scripts/test-lektrus-russia-eastern-georgia.mjs BASELINE_ATLAS UPDATED_ATLAS --combined-eastern-georgia-kazakh"
+    ],
+    "combinedAllowlist": "scripts/atlas-russia-combined-allowlist.mjs; exact opposite sourceIndex/window only; separate tests validate all permitted changes, unaffected records compared exactly. Without flag no companion exceptions. No broad exceptions for unrelated clusters."
+  }
+}

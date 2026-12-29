@@ -1050,6 +1050,37 @@
       "Republic of Turkey": "Турецкая Республика",
       "Iraqi Republic": "Иракская республика"
     },
-    "expectedUpdatedFindings": 60
+    "expectedUpdatedFindings": 60,
+    "splitRevisionSuccessors": {
+      "f2f4e66465a82ad7f5a3": {
+        "findingId": "61735f9d6e5a1868cae6",
+        "revisionId": "a5f1e5c1f3f842b472eebf09c72440054265b604556c87b54e89932bb7a2b599",
+        "sourceIndex": 13513,
+        "sourceWikidata": "Q213",
+        "sourceFrom": 1992,
+        "sourceTo": 1995,
+        "entityId": "068fe6d4130e6a4a8310ba2fb3e2f9d79f850275a8407b4b3ada8f5f9681bb22",
+        "geometryId": "6cf49e576663f48626ab06e8db8e9a0025b594f686b91f71e0dcc09c36b33b88",
+        "archivedFrom": 1992,
+        "archivedTo": 1995,
+        "from": 1993,
+        "to": 1995
+      },
+      "515f29f6556cb0bbe384": {
+        "findingId": "bdf78165ac7480fef76b",
+        "revisionId": "5e0b626e196d5ec4ff4c03b6a08f874df67fc8045fd965536f0a28e452d8d59a",
+        "sourceIndex": 13509,
+        "sourceWikidata": "Q33946",
+        "sourceFrom": 1992,
+        "sourceTo": 2023,
+        "entityId": "d366c75bf9cb6c01b9eb34898a603b1def286df412bdc5db81bb82e4d3412bf5",
+        "geometryId": "4f9c533d1975c965789560af90e51fcc4a5763769a5fdc0bc44c06661cd84613",
+        "archivedFrom": 1992,
+        "archivedTo": 2023,
+        "from": 1993,
+        "to": 2023
+      }
+    },
+    "splitRevisionNotice": "Исходные 2 наблюдения сохраняются. Подтверждён только точный дочерний диапазон 1993–1995 / 1993–2023 той же исходной строки, геометрии и сущности после отделения 1992 г.; старые ID не удаляются, никакая геометрия не закрывается."
   }
 }

@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "88b052ae3504232e3a966de3819aa613ec06efb5",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "artifactId": 15630449969,
+  "mode": "dated-label-candidate-only",
+  "counts": {
+    "findingIds": 4,
+    "sourceRows": 4,
+    "annualLabelClarifications": 81,
+    "closedTerritorialCandidates": 0,
+    "closedDiscoveryFindings": 0
+  },
+  "period": {
+    "from": 1056,
+    "to": 1136,
+    "unchangedControlYears": [
+      1055,
+      1137,
+      1138,
+      1139,
+      1140
+    ]
+  },
+  "baselineBlocks": [
+    {
+      "from": 1001,
+      "to": 1100,
+      "file": "packs/1e42851e84eb9cd5e6a88367eb1b026e4cf6902867606bf5812c5652f84b4d5d.json",
+      "sha256": "1e42851e84eb9cd5e6a88367eb1b026e4cf6902867606bf5812c5652f84b4d5d"
+    },
+    {
+      "from": 1101,
+      "to": 1200,
+      "file": "packs/0d3fced3c9fb061ccf8bb253489c0ffcd14b7022599ef98e9c2e71b680f0ab2c.json",
+      "sha256": "0d3fced3c9fb061ccf8bb253489c0ffcd14b7022599ef98e9c2e71b680f0ab2c"
+    }
+  ],
+  "records": [
+    {
+      "findingId": "3bbaebe7d6d991a55262",
+      "findingStatus": "open-candidate",
+      "previousRevisionId": "0340e4b3132e81c0c0ff8e23ece6d273dec5c6eda8eda1b640e125a558fd6641",
+      "sourceIndex": 4512,
+      "sourceName": "Novgorod Republic",
+      "sourceWikidata": "Q151536",
+      "sourceFrom": 1056,
+      "sourceTo": 1084,
+      "entityId": "7361a9f8531276db742242e02681d123b7fdb5acc91c598c1c433eb64ea9ec51",
+      "geometryId": "5f939abceff3086a638bc96471890692ff38745d4877be257b596041905abda9",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "ranges": [
+        {
+          "from": 1056,
+          "to": 1084,
+          "labelRu": "Новгородская земля (становление республиканского строя)",
+          "nameReview": "candidate-label-clarification"
+        }
+      ]
+    },
+    {
+      "findingId": "2255d634865462a627d1",
+      "findingStatus": "open-candidate",
+      "previousRevisionId": "a4a844b6dd73132935ec5624af165acefabe3ef29be880e477aa7b5505e6359c",
+      "sourceIndex": 4634,
+      "sourceName": "Novgorod Republic",
+      "sourceWikidata": "Q151536",
+      "sourceFrom": 1085,
+      "sourceTo": 1110,
+      "entityId": "7361a9f8531276db742242e02681d123b7fdb5acc91c598c1c433eb64ea9ec51",
+      "geometryId": "d8fd30ab2848b55eac2a10c6a0022dceb585aed625ab09e703c732b680937c16",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "ranges": [
+        {
+          "from": 1085,
+          "to": 1110,
+          "labelRu": "Новгородская земля (становление республиканского строя)",
+          "nameReview": "candidate-label-clarification"
+        }
+      ]
+    },
+    {
+      "findingId": "f6cb4373bb17c3a17a6f",
+      "findingStatus": "open-candidate",
+      "previousRevisionId": "22f2f7690781dc17523a83c77cc490070148b5e608524c994e5df7e3315eb0e5",
+      "sourceIndex": 4787,
+      "sourceName": "Novgorod Republic",
+      "sourceWikidata": "Q151536",
+      "sourceFrom": 1111,
+      "sourceTo": 1125,
+      "entityId": "7361a9f8531276db742242e02681d123b7fdb5acc91c598c1c433eb64ea9ec51",
+      "geometryId": "697e7d7c8d6ad468578246e143bd24ba4ebbaa9d80acda23d183cae3f260df79",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "ranges": [
+        {
+          "from": 1111,
+          "to": 1125,
+          "labelRu": "Новгородская земля (становление республиканского строя)",
+          "nameReview": "candidate-label-clarification"
+        }
+      ]
+    },
+    {
+      "findingId": "d96faf93d46beb37703c",
+      "findingStatus": "open-candidate",
+      "previousRevisionId": "de3e0c676627166d62e15e19b14101397317a094a380b4f3232d938fce23a9cf",
+      "sourceIndex": 4800,
+      "sourceName": "Novgorod Republic",
+      "sourceWikidata": "Q151536",
+      "sourceFrom": 1126,
+      "sourceTo": 1138,
+      "entityId": "7361a9f8531276db742242e02681d123b7fdb5acc91c598c1c433eb64ea9ec51",
+      "geometryId": "04ffd84abd30ad402043b97d700753f3b4d0128803105d9bd7def74226da9580",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "ranges": [
+        {
+          "from": 1126,
+          "to": 1135,
+          "labelRu": "Новгородская земля (становление республиканского строя)",
+          "nameReview": "candidate-label-clarification"
+        },
+        {
+          "from": 1136,
+          "to": 1136,
+          "labelRu": "Новгородская земля (смена князя в 1136 г.)",
+          "nameReview": "candidate-label-clarification"
+        },
+        {
+          "from": 1137,
+          "to": 1138,
+          "labelRu": "Новгородская республика",
+          "nameReview": "unchanged-existing-fallback"
+        }
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://chronicles.spbiiran.ru/?keys=&mode=1&tags=1136",
+      "kind": "primary chronicle text",
+      "institution": "Санкт-Петербургский институт истории РАН",
+      "supports": "Новгородская первая летопись за 1136 г.: заключение Всеволода 28 мая, отпуск из города 15 июля, прибытие Святослава Ольговича 19 июля."
+    },
+    {
+      "url": "https://publications.hse.ru/articles/811778062",
+      "kind": "scholarly study",
+      "citation": "П. С. Стефанович. Летописное сообщение 1136 г. и становление новгородской независимости. Slovĕne, 2022, т. 11, № 2, с. 28–52. DOI 10.31168/2305-6754.2021.11.2.2.",
+      "supports": "Перемена князей 1136 г. — существенный этап развития республиканского строя; отделение от Киева было сложным процессом."
+    },
+    {
+      "url": "https://www.cambridge.org/core/books/abs/imagined-communities-on-the-baltic-rim/urban-community-and-consensus-brotherhood-and-communalism-in-medieval-novgorod/BDFEE4E52B76D74DE33DC150690290B6",
+      "kind": "scholarly study",
+      "citation": "Pavel V. Lukin, Urban Community and Consensus: Brotherhood and Communalism in Medieval Novgorod, in Imagined Communities on the Baltic Rim (2016).",
+      "supports": "Формирование автономного политического устройства и республиканских институтов происходило постепенно до и после условного рубежа 1136 г."
+    }
+  ],
+  "caveats": [
+    "В прежнем medieval-name-review запись d96faf93d46beb37703c явно отложена для проверки перехода. Остальные три ID не закрыты. Исходные ID сохранены как ссылки на диагностический реестр.",
+    "Уточняются только исторические названия и годовой переход. Республиканские институты не возникли одномоментно в 1136 году; не утверждается отсутствие ранней автономии.",
+    "Исходная политическая роль и геометрии сохранены. Источник не доказывает точную границу, полноту власти, независимость до или после конкретной даты. Территориальная и независимая историко-картографическая приёмка остаются открыты.",
+    "Для 1136 г. точный календарный день среза неизвестен. Подпись обозначает событие года, а не утверждает статус на любой день.",
+    "1137–1138 оставлены с прежним названием; поздний исходный республиканский ряд не переименован. При разделении ревизии 4800 вычисляемые ID сегментов изменяются; источник, entityId и geometryId сохраняются.",
+    "Полный годовой генератор, Chromium и CI в этом независимом проходе не запускались. Проверка целевого редакционного преобразования на двух закреплённых пакетах и карта-адаптер — отдельная локальная регрессия."
+  ]
+}

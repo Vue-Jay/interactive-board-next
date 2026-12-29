@@ -308,6 +308,11 @@ const datedGapTransitions=[
 // Dated city/settlement evidence from Russia discovery artifact 15630449969.
 // These locators flag contradictions and source gaps; they never replace polygons.
 const russianDatedCenters=[
+ {id:'rus-semipalatinsk-city-gap',from:1782,to:1847,lon:80.25,lat:50.41,
+  title:'Семипалатинск — уездный город Российской империи',
+  group:'История России — уточнение исторической принадлежности',
+  description:'Новая Семипалатная крепость заложена в 1776 г.; с 1782 г. Семипалатинск — уездный город (название Семипалатинск закреплено в 1783 г.). В эти годы исходная карта заливает район города контуром Казахского ханства. Это точка современного городского ориентира, не точная граница крепости или всего казахского приграничья.',
+  sources:['https://olketanu.pushkinlibrary.kz/kz/tarih-betterinde/%D0%BC%D0%B0%D2%A3%D1%8B%D0%B7%D0%B4%D1%8B-%D0%BE%D2%9B%D0%B8%D2%93%D0%B0%D0%BB%D0%B0%D1%80/9-uncategorised/355-listaya-stranitsy-istorii-goroda-semej.html','https://archportal.nso.ru/kartograficheskie-materialy/svodnyy-katalog-rukopisnykh-kart-sibiri-i-dalnego-vostoka-xvii-nachala-xx-v/opisaniya-rukopisnykh-kart/1594/']},
  {id:'postwar-warsaw-source-gap',from:1945,to:1950,lon:21.0122,lat:52.2297,
   title:'Варшава — столица Польши',
   group:'Польша — послевоенная граница',

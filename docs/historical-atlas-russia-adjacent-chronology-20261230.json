@@ -1,0 +1,517 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-30",
+  "mode": "chronology-label-candidate",
+  "baselineCommit": "88b052ae3504232e3a966de3819aa613ec06efb5",
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "counts": {
+    "rules": 14,
+    "sourceNames": 12,
+    "annualLabels": 84,
+    "uniqueSourceRows": 26,
+    "closedTerritorialCandidates": 0
+  },
+  "notice": "Only the visible historical name or constitutional-context label is revised; source identity, exact boundaries, sovereignty/recognition, symbols and geometry remain separate research matters. Source intervals are retained. Modern geography is not back-projected.",
+  "groups": [
+    {
+      "sourceName": "Serbia-Montenegro",
+      "sourceWikidata": "Q37024",
+      "fromYear": 1992,
+      "toYear": 2002,
+      "correctedName": "Federal Republic of Yugoslavia",
+      "correctedNameRu": "Союзная Республика Югославия",
+      "scope": "eurasian-neighbours-and-soviet-era",
+      "source": "https://unterm.un.org/unterm2/en/view/unhq/0b3c64ba-d186-4140-be0d-bea8bf803d76",
+      "additionalSources": [
+        "https://www.un.org/en/node/123222",
+        "https://digitallibrary.un.org/record/878250?ln=en"
+      ],
+      "explanation": "Союзная Республика Югославия образовалась в 1992 г.; название «Сербия и Черногория» принято 4 февраля 2003 г. Годовой контур 1992 г. не восстанавливает предшествовавший распад СФРЮ и не удостоверяет границы.",
+      "rawSourceRows": [
+        {
+          "sourceIndex": 13496,
+          "sourceFrom": 1992,
+          "sourceTo": 1995,
+          "fromYear": 1992,
+          "toYear": 1995
+        },
+        {
+          "sourceIndex": 13539,
+          "sourceFrom": 1996,
+          "sourceTo": 1999,
+          "fromYear": 1996,
+          "toYear": 1999
+        },
+        {
+          "sourceIndex": 13565,
+          "sourceFrom": 2000,
+          "sourceTo": 2005,
+          "fromYear": 2000,
+          "toYear": 2002
+        }
+      ]
+    },
+    {
+      "sourceName": "Czech Republic",
+      "sourceWikidata": "Q213",
+      "fromYear": 1992,
+      "toYear": 1992,
+      "correctedName": "Czech Republic (constituent republic of Czechoslovakia)",
+      "correctedNameRu": "Чешская Республика (в составе ЧСФР)",
+      "scope": "eurasian-neighbours-and-soviet-era",
+      "source": "https://www.psp.cz/docs/laws/1992/542.html",
+      "additionalSources": [
+        "https://www.slov-lex.sk/ezbierky/pravne-predpisy/SK/ZZ/1992/542/",
+        "https://treaties.un.org/pages/HistoricalInfo.aspx"
+      ],
+      "explanation": "По конституционному закону № 542/1992 ЧСФР прекратила существование по окончании 31 декабря 1992 г. Отдельный контур источника относится к республике в составе федерации, а не свидетельствует о досрочном распаде.",
+      "rawSourceRows": [
+        {
+          "sourceIndex": 13513,
+          "sourceFrom": 1992,
+          "sourceTo": 1995,
+          "fromYear": 1992,
+          "toYear": 1992
+        }
+      ]
+    },
+    {
+      "sourceName": "Slovakia",
+      "sourceWikidata": "Q33946",
+      "fromYear": 1992,
+      "toYear": 1992,
+      "correctedName": "Slovak Republic (constituent republic of Czechoslovakia)",
+      "correctedNameRu": "Словацкая Республика (в составе ЧСФР)",
+      "scope": "eurasian-neighbours-and-soviet-era",
+      "source": "https://www.slov-lex.sk/ezbierky/pravne-predpisy/SK/ZZ/1992/542/",
+      "additionalSources": [
+        "https://www.psp.cz/docs/laws/1992/542.html",
+        "https://treaties.un.org/pages/HistoricalInfo.aspx"
+      ],
+      "explanation": "Конституционный закон № 542/1992 прекратил существование ЧСФР по окончании 31 декабря 1992 г. Отдельный исходный контур не означает существование независимого государства до 1993 г.",
+      "rawSourceRows": [
+        {
+          "sourceIndex": 13509,
+          "sourceFrom": 1992,
+          "sourceTo": 2023,
+          "fromYear": 1992,
+          "toYear": 1992
+        }
+      ]
+    },
+    {
+      "sourceName": "Turkish Republic of Northern Cyprus",
+      "sourceWikidata": "Q23681",
+      "fromYear": 1976,
+      "toYear": 1982,
+      "correctedName": "Turkish Federated State of Cyprus (declared administration)",
+      "correctedNameRu": "Турецкое федеративное государство Кипра (самопровозглашённая администрация)",
+      "scope": "supplementary-world",
+      "source": "https://digitallibrary.un.org/record/93485/files/S_RES_367%281975%29-EN.pdf",
+      "additionalSources": [
+        "https://digitallibrary.un.org/record/58970",
+        "https://digitallibrary.un.org/record/15897/files/S_SUPP_1978_4--%5EOR_SC_1978_IV%5E-EN.pdf#page=52"
+      ],
+      "explanation": "Турко-кипрская администрация объявила федеративное государство в 1975 г. Декларация под названием «Турецкая Республика Северного Кипра» датируется 15 ноября 1983 г. (резолюция СБ ООН 541). Правка названия не означает признания суверенитета и не восстанавливает линию прекращения огня.",
+      "rawSourceRows": [
+        {
+          "sourceIndex": 13362,
+          "sourceFrom": 1976,
+          "sourceTo": 2023,
+          "fromYear": 1976,
+          "toYear": 1982
+        }
+      ]
+    },
+    {
+      "sourceName": "Islamic Republic of Pakistan",
+      "sourceWikidata": "Q843",
+      "fromYear": 1962,
+      "toYear": 1963,
+      "correctedName": "Republic of Pakistan",
+      "correctedNameRu": "Республика Пакистан",
+      "scope": "supplementary-world",
+      "source": "https://molaw.gov.pk/SiteImage/Misc/files/Collections/1964.pdf#page=3",
+      "additionalSources": [
+        "https://www.cci.gov.pk/SiteImage/Misc/files/Constitutions%20of%20Pakistan/Constitution_of_Pakistan_1956.pdf",
+        "https://cci.gov.pk/SiteImage/Misc/files/Constitutions%20of%20Pakistan/Constitution_of_Pakistan_1962.pdf",
+        "https://molaw.gov.pk/SiteImage/Misc/files/Collections/1964.pdf#page=3"
+      ],
+      "explanation": "Конституция 1962 г. установила название «Республика Пакистан». Первая поправка, несмотря на 1963 г. в её названии, получила санкцию 10 января 1964 г. и сразу восстановила название «Исламская Республика Пакистан». Подпись 1962 г. отражает новую конституцию, не реконструкцию переходной власти.",
+      "rawSourceRows": [
+        {
+          "sourceIndex": 13055,
+          "sourceFrom": 1948,
+          "sourceTo": 1962,
+          "fromYear": 1962,
+          "toYear": 1962
+        },
+        {
+          "sourceIndex": 13259,
+          "sourceFrom": 1963,
+          "sourceTo": 1972,
+          "fromYear": 1963,
+          "toYear": 1963
+        }
+      ]
+    },
+    {
+      "sourceName": "Islamic Republic of Pakistan",
+      "sourceWikidata": "Q843",
+      "fromYear": 1947,
+      "toYear": 1955,
+      "correctedName": "Pakistan (independent dominion)",
+      "correctedNameRu": "Пакистан (независимый доминион)",
+      "scope": "supplementary-world",
+      "source": "https://www.legislation.gov.uk/ukpga/Geo6/10-11/30/section/1/enacted",
+      "additionalSources": [
+        "https://www.cci.gov.pk/SiteImage/Misc/files/Constitutions%20of%20Pakistan/Constitution_of_Pakistan_1956.pdf",
+        "https://cci.gov.pk/SiteImage/Misc/files/Constitutions%20of%20Pakistan/Constitution_of_Pakistan_1962.pdf",
+        "https://molaw.gov.pk/SiteImage/Misc/files/Collections/1964.pdf#page=3"
+      ],
+      "explanation": "Акт о независимости Индии 1947 г. учредил два независимых доминиона; первая конституция Пакистана закрепила название Исламской Республики в 1956 г. Контур 1947 г. не восстанавливает все этапы раздела в этом году.",
+      "rawSourceRows": [
+        {
+          "sourceIndex": 13044,
+          "sourceFrom": 1947,
+          "sourceTo": 1947,
+          "fromYear": 1947,
+          "toYear": 1947
+        },
+        {
+          "sourceIndex": 13055,
+          "sourceFrom": 1948,
+          "sourceTo": 1962,
+          "fromYear": 1948,
+          "toYear": 1955
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of India",
+      "sourceWikidata": "Q668",
+      "fromYear": 1947,
+      "toYear": 1949,
+      "correctedName": "India (independent dominion)",
+      "correctedNameRu": "Индия (независимый доминион)",
+      "scope": "supplementary-world",
+      "source": "https://www.legislation.gov.uk/ukpga/Geo6/10-11/30/section/1/enacted",
+      "additionalSources": [
+        "https://www.india.gov.in/explore-india/facts-of-india/republic-day"
+      ],
+      "explanation": "В 1947 г. Индия стала независимым доминионом, а республикой — после вступления в силу Конституции 26 января 1950 г. Исходные контуры не удостоверяют ход раздела и присоединения княжеств.",
+      "rawSourceRows": [
+        {
+          "sourceIndex": 13025,
+          "sourceFrom": 1947,
+          "sourceTo": 1947,
+          "fromYear": 1947,
+          "toYear": 1947
+        },
+        {
+          "sourceIndex": 13069,
+          "sourceFrom": 1948,
+          "sourceTo": 1952,
+          "fromYear": 1948,
+          "toYear": 1949
+        }
+      ]
+    },
+    {
+      "sourceName": "Kingdom of Romania",
+      "sourceWikidata": "Q203493",
+      "fromYear": 1947,
+      "toYear": 1947,
+      "correctedName": "Romania (transition to the People's Republic on 30 December)",
+      "correctedNameRu": "Румыния (переход к народной республике 30 декабря)",
+      "scope": "eurasian-neighbours-and-soviet-era",
+      "source": "https://mfinante.gov.ro/static/10/Mfp/prezentare/Albumministridefinante1859-2023_iunie2023.pdf#page=160",
+      "additionalSources": [
+        "https://history.state.gov/historicaldocuments/frus1948v04/d269"
+      ],
+      "explanation": "Монархия упразднена 30 декабря 1947 г. День исходного годового территориального среза неизвестен; подпись фиксирует переход в конце года, не объявляя всю Румынию республикой либо монархией на протяжении всего 1947 г.",
+      "rawSourceRows": [
+        {
+          "sourceIndex": 13049,
+          "sourceFrom": 1947,
+          "sourceTo": 1947,
+          "fromYear": 1947,
+          "toYear": 1947
+        }
+      ]
+    },
+    {
+      "sourceName": "Hungarian Republic",
+      "sourceWikidata": "Q28",
+      "fromYear": 1920,
+      "toYear": 1943,
+      "correctedName": "Kingdom of Hungary (regency)",
+      "correctedNameRu": "Венгерское королевство (регентство)",
+      "scope": "eurasian-neighbours-and-soviet-era",
+      "source": "https://net.jogtar.hu/ezer-ev-torveny?docid=92000001.TV",
+      "additionalSources": [
+        "https://mnl.gov.hu/mnl/ol/hirek/horthy_miklos_kormanyzova_valasztasa",
+        "https://net.jogtar.hu/ezer-ev-torveny?docid=92000001.TVI"
+      ],
+      "explanation": "Закон I 1920 г. восстановил конституционный строй; 1 марта 1920 г. Миклош Хорти избран регентом. Королевство существовало без правящего монарха. Подпись годовой карты 1920 г. относится к восстановленному королевству, не восстанавливает его точных границ и предшествующих революционных режимов.",
+      "rawSourceRows": [
+        {
+          "sourceIndex": 12519,
+          "sourceFrom": 1920,
+          "sourceTo": 1937,
+          "fromYear": 1920,
+          "toYear": 1937
+        },
+        {
+          "sourceIndex": 12785,
+          "sourceFrom": 1938,
+          "sourceTo": 1938,
+          "fromYear": 1938,
+          "toYear": 1938
+        },
+        {
+          "sourceIndex": 12809,
+          "sourceFrom": 1939,
+          "sourceTo": 1939,
+          "fromYear": 1939,
+          "toYear": 1939
+        },
+        {
+          "sourceIndex": 12844,
+          "sourceFrom": 1940,
+          "sourceTo": 1940,
+          "fromYear": 1940,
+          "toYear": 1940
+        },
+        {
+          "sourceIndex": 12874,
+          "sourceFrom": 1941,
+          "sourceTo": 1942,
+          "fromYear": 1941,
+          "toYear": 1942
+        },
+        {
+          "sourceIndex": 12905,
+          "sourceFrom": 1943,
+          "sourceTo": 1943,
+          "fromYear": 1943,
+          "toYear": 1943
+        }
+      ]
+    },
+    {
+      "sourceName": "Pahlavi Dynasty",
+      "sourceWikidata": "Q207991",
+      "fromYear": 1924,
+      "toYear": 1924,
+      "correctedName": "Qajar Iran (Reza Khan as prime minister)",
+      "correctedNameRu": "Каджарский Иран (Реза-хан — глава правительства)",
+      "scope": "eurasian-neighbours-and-soviet-era",
+      "source": "https://www.iranicaonline.org/articles/ahmad-shah-qajar-1909-1925-the-seventh-and-last-ruler-of-the-qajar-dynasty/",
+      "additionalSources": [
+        "https://www.iranicaonline.org/articles/chronology-of-iranian-history-part-2/",
+        "https://www.iranicaonline.org/articles/amir-tahmasebi-1/"
+      ],
+      "explanation": "Ахмад-шах оставался каджарским монархом до низложения в 1925 г., хотя правительство уже возглавлял Реза-хан. Исправление названия в 1924 г. не меняет контур и не отрицает политического преобладания Реза-хана.",
+      "rawSourceRows": [
+        {
+          "sourceIndex": 12606,
+          "sourceFrom": 1924,
+          "sourceTo": 1925,
+          "fromYear": 1924,
+          "toYear": 1924
+        }
+      ]
+    },
+    {
+      "sourceName": "Republics of the Soviet Union",
+      "sourceWikidata": "Q236036",
+      "fromYear": 1920,
+      "toYear": 1921,
+      "correctedName": "Soviet republics before the formation of the USSR (source aggregate)",
+      "correctedNameRu": "Советские республики до образования СССР (сводный контур источника)",
+      "scope": "russia-core",
+      "source": "https://www.prlib.ru/node/1417130",
+      "additionalSources": [
+        "https://www.prlib.ru/node/619858",
+        "https://www.prlib.ru/section/1732909"
+      ],
+      "explanation": "Декларация и Договор об образовании СССР приняты 30 декабря 1922 г. Более ранний сводный контур источника не доказывает существование единого союзного государства, его состав или пределы власти советских правительств.",
+      "rawSourceRows": [
+        {
+          "sourceIndex": 12535,
+          "sourceFrom": 1920,
+          "sourceTo": 1921,
+          "fromYear": 1920,
+          "toYear": 1921
+        }
+      ]
+    },
+    {
+      "sourceName": "Kingdom of Lithuania",
+      "sourceWikidata": "Q1656775",
+      "fromYear": 1920,
+      "toYear": 1939,
+      "correctedName": "Republic of Lithuania",
+      "correctedNameRu": "Литовская Республика",
+      "scope": "eurasian-neighbours-and-soviet-era",
+      "source": "https://www.lrs.lt/sip/portal.show?p_k=2&p_r=35549",
+      "additionalSources": [
+        "https://www6.lrs.lt/kronikos/pdf/j52c-51as-uijrF31754Lithuanian_Parliamentary_Mirror_No%204.pdf#page=10",
+        "https://www.lrs.lt/sip/portal.show?p_k=2&p_r=35549",
+        "https://cris.mruni.eu/cris/bitstreams/6cb84dec-d745-4640-a1d4-70524abe8bc1/download"
+      ],
+      "explanation": "Учредительный сейм провозгласил демократическую республику 15 мая 1920 г. Исходной политии дана республиканская подпись вместо королевской; контур и отдельные спорные территориальные изменения этой правкой не удостоверены.",
+      "rawSourceRows": [
+        {
+          "sourceIndex": 12525,
+          "sourceFrom": 1920,
+          "sourceTo": 1923,
+          "fromYear": 1920,
+          "toYear": 1923
+        },
+        {
+          "sourceIndex": 12610,
+          "sourceFrom": 1924,
+          "sourceTo": 1935,
+          "fromYear": 1924,
+          "toYear": 1935
+        },
+        {
+          "sourceIndex": 12779,
+          "sourceFrom": 1936,
+          "sourceTo": 1938,
+          "fromYear": 1936,
+          "toYear": 1938
+        },
+        {
+          "sourceIndex": 12814,
+          "sourceFrom": 1939,
+          "sourceTo": 1939,
+          "fromYear": 1939,
+          "toYear": 1939
+        }
+      ]
+    },
+    {
+      "sourceName": "Kingdom of Lithuania",
+      "sourceWikidata": "Q1656775",
+      "fromYear": 1919,
+      "toYear": 1919,
+      "correctedName": "Lithuanian State (provisional institutions)",
+      "correctedNameRu": "Литовское государство (временное устройство)",
+      "scope": "eurasian-neighbours-and-soviet-era",
+      "source": "https://www6.lrs.lt/kronikos/pdf/j52c-51as-uijrF31754Lithuanian_Parliamentary_Mirror_No%204.pdf#page=10",
+      "additionalSources": [
+        "https://www6.lrs.lt/kronikos/pdf/j52c-51as-uijrF31754Lithuanian_Parliamentary_Mirror_No%204.pdf#page=10",
+        "https://www.lrs.lt/sip/portal.show?p_k=2&p_r=35549",
+        "https://cris.mruni.eu/cris/bitstreams/6cb84dec-d745-4640-a1d4-70524abe8bc1/download"
+      ],
+      "explanation": "Государственный совет отменил июльское решение о монархии 2 ноября 1918 г.; окончательное устройство предстояло определить Учредительному сейму. Исходный контур 1919 г. не объявляется королевством или доказательством контроля во время войн за независимость.",
+      "rawSourceRows": [
+        {
+          "sourceIndex": 12482,
+          "sourceFrom": 1919,
+          "sourceTo": 1919,
+          "fromYear": 1919,
+          "toYear": 1919
+        }
+      ]
+    },
+    {
+      "sourceName": "German Empire",
+      "sourceWikidata": "Q43287",
+      "fromYear": 1919,
+      "toYear": 1919,
+      "correctedName": "German Republic (Weimar period)",
+      "correctedNameRu": "Германская республика (Веймарский период)",
+      "scope": "eurasian-neighbours-and-soviet-era",
+      "source": "https://www.bundestag.de/en/parliament/history/parliamentarism/empire",
+      "additionalSources": [
+        "https://www.bundestag.de/besuche/ausstellungen/verfassung/tafel17/tafel17-199752",
+        "https://www.bundestag.de/resource/blob/503968/exhibition_dome_accessible.pdf#page=3"
+      ],
+      "explanation": "Монархия пала в ноябре 1918 г., и в 1919 г. Германия была республикой. Исходный идентификатор и контур сохраняются; правка названия не определяет дату послевоенной границы.",
+      "rawSourceRows": [
+        {
+          "sourceIndex": 12487,
+          "sourceFrom": 1919,
+          "sourceTo": 1919,
+          "fromYear": 1919,
+          "toYear": 1919
+        }
+      ]
+    }
+  ],
+  "remaining": [
+    {
+      "sourceName": "Great Mongol State",
+      "sourceIndex": 12601,
+      "fromYear": 1924,
+      "toYear": 1925,
+      "reason": "Source Wikidata Q7313 points to Yuan dynasty; its outline must be compared to the dated Mongolian People's Republic and neighbouring polygons. Do not repair by name alone."
+    },
+    {
+      "sourceName": "German Empire",
+      "sourceIndex": 12446,
+      "fromYear": 1918,
+      "toYear": 1918,
+      "reason": "Regime transition in November; precise day of annual source outline unknown, monarchy title valid for the earlier part of that year. 1919 corrected."
+    },
+    {
+      "sourceName": "Hungarian Republic",
+      "sourceIndex": 12478,
+      "fromYear": 1919,
+      "toYear": 1919,
+      "reason": "Several revolutionary and interim regimes in the same year; separate transition/geometry review needed. 1920 onward corrected."
+    },
+    {
+      "sourceName": "Pahlavi Dynasty",
+      "sourceIndex": 12606,
+      "fromYear": 1925,
+      "toYear": 1925,
+      "reason": "Deposition of Qajars and formal establishment of Pahlavi dynasty in late 1925. The source name can apply at the end of the year; exact snapshot and territorial control remain unverified."
+    }
+  ],
+  "verification": {
+    "scope": "Local full pinned-source generation and annual map adapter checks. No independent geometric acceptance, Chromium, CI or production deployment.",
+    "baselineManifestSha256": "a35a58631d7bc3ca845e4d4338f01a98f69b34184f4b70dc92e1d4aec75afec8",
+    "candidateManifestSha256": "c41503e69f1bd67b9a67d62ecf4da25b1342e924816834365078e847b9e18a87",
+    "yearRange": [
+      -3400,
+      2024
+    ],
+    "annualYearsGenerated": 5424,
+    "annualStateComparison": {
+      "from": 1918,
+      "to": 2024,
+      "years": 107,
+      "correctedLabels": 84,
+      "unchangedRecordYearComparisons": 15367,
+      "geometryIdentityAllComparedYears": "identical"
+    },
+    "unchangedCounts": {
+      "sourcePolities": 12064,
+      "sourceComposites": 1348,
+      "sourceRelations": 385,
+      "uniqueGeometries": 11811,
+      "rejectedRevisions": 87
+    },
+    "packs": {
+      "total": 79,
+      "changed": 13,
+      "byteIdentical": 66
+    },
+    "archivedNameReview": {
+      "groups": 42,
+      "findings": 111,
+      "previouslyMissingRussianLabelsNowPresent": 60,
+      "partialObservations": 15,
+      "explicitSplitSuccessors": 2,
+      "closed": 0,
+      "negativeIdentityTest": "wrong geometryId correctly rejected"
+    },
+    "physicalBrowserExecuted": false,
+    "ciExecuted": false
+  }
+}

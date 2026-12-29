@@ -3497,6 +3497,14 @@
       "note": "Post-occupation control and legal sovereignty. Separate from 1812 wartime layer."
     },
     {
+      "anchor": "semey",
+      "from": 1782,
+      "to": 1847,
+      "pattern": "^Russian Empire$",
+      "source": "https://e-history.kz/ru/calendar/show/27224",
+      "note": "Semipalatinsk was a Russian district town from 1782. The point is a modern city screening anchor; the separate Kazakh regional contour and exact boundaries remain unresolved. Do not match the word Russian inside a mixed-administration title."
+    },
+    {
       "anchor": "kodiak",
       "from": 1805,
       "to": 1866,

@@ -1,0 +1,210 @@
+{
+  "schemaVersion": 1,
+  "mode": "candidate-source-component-reattribution",
+  "baseCommit": "88b052ae3504232e3a966de3819aa613ec06efb5",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "reviewGroup": "sakhalin-kuril-exchange-1875-1876",
+  "historicalEvidence": [
+    {
+      "url": "https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html",
+      "kind": "signed-treaty-article-and-ratification-date-in-joint-foreign-ministry-document-collection",
+      "supports": "Article II enumerates 18 ceded islands from Urup to Shumshu, and refers to the cession of Japanese Sakhalin rights under Article I. Signature 7 May 1875; ratification and exchange of instruments 22 August 1875 (Gregorian dates)."
+    },
+    {
+      "url": "https://www.prlib.ru/history/619225",
+      "kind": "Russian Presidential Library historical account",
+      "supports": "Signature 25 April Julian / 7 May Gregorian 1875; Sakhalin fully transferred to the Russian Empire in exchange for the enumerated Kuril islands."
+    },
+    {
+      "url": "https://www.prlib.ru/item/1695808",
+      "kind": "archival-file-catalogue",
+      "supports": "Archival case of the Ministry of Foreign Affairs concerning delivery of the Kuril islands to Japan and receipt of Sakhalin in 1876. Catalogue metadata only, not a digitized boundary survey."
+    },
+    {
+      "url": "https://www.prlib.ru/history/619012",
+      "kind": "Russian Presidential Library account of the 1855 treaty",
+      "supports": "Earlier Sakhalin was undivided; retaining the candidate source polygons before 1876 does not endorse a precise prior partition."
+    },
+    {
+      "url": "https://cultsakhalin.ru/places/705/ostrov-tyulenii",
+      "kind": "regional cultural catalogue of Robben (Tyuleniy) islet",
+      "supports": "Modern geographical point approximately 144.629639 E, 48.502528 N; tiny islet 636 metres long. It does not lie within the detached Cliopatria source polygon east of Sakhalin. Do not equate that oversized, offset cell with the named islet."
+    }
+  ],
+  "chronology": {
+    "signed": "1875-05-07",
+    "ratifiedAndExchanged": "1875-08-22",
+    "transitionYear": 1875,
+    "firstFullCalendarYearAfterTreaty": 1876,
+    "rule": "1875 source geometry unchanged, with explicit transitional annotation in both cards; 1876 is the only year altered. 1877–1879 already supplies the subsequent source witnesses. No claim about present-day territorial disputes or exact implementation date of each island administration."
+  },
+  "pinnedSourceRecords": [
+    {
+      "sourceIndex": 11882,
+      "name": "Empire of Japan",
+      "from": 1870,
+      "to": 1876,
+      "geometrySha256": "f6c37bff455995cb38d66d22088816d0241c7a6c59690131d936c42a06ba6039"
+    },
+    {
+      "sourceIndex": 11915,
+      "name": "Russian Empire",
+      "from": 1873,
+      "to": 1876,
+      "geometrySha256": "86356eec0059b0bad75312c9e3522956f2a00e0bc26650c6b50f1eccedc2cfd6"
+    },
+    {
+      "sourceIndex": 11955,
+      "name": "Russian Empire",
+      "from": 1877,
+      "to": 1879,
+      "geometrySha256": "78c80f0ccb81fbb7f2b4a4fa4cc35cea26ff58f603820494fc63adabd3a864f4"
+    },
+    {
+      "sourceIndex": 11959,
+      "name": "Empire of Japan",
+      "from": 1877,
+      "to": 1879,
+      "geometrySha256": "2d0dcfc6a6b97925b4352df8b183440dbc4355eb09ab1302eb3fa309fa81e6f3"
+    }
+  ],
+  "moves": [
+    {
+      "year": 1876,
+      "sourceIndex": 11882,
+      "sourcePart": 19,
+      "targetIndex": 11915,
+      "kind": "whole-original-southern-main-island-component",
+      "witnessIndex": 11955,
+      "witnessPart": 16,
+      "northernContemporarySourceIndex": 11915,
+      "northernContemporaryPart": 20
+    },
+    {
+      "year": 1876,
+      "sourceIndex": 11915,
+      "sourcePart": 16,
+      "targetIndex": 11882,
+      "kind": "exact-successor-component",
+      "witnessIndex": 11959,
+      "witnessPart": 19
+    },
+    {
+      "year": 1876,
+      "sourceIndex": 11915,
+      "sourcePart": 17,
+      "targetIndex": 11882,
+      "kind": "exact-successor-component",
+      "witnessIndex": 11959,
+      "witnessPart": 20
+    },
+    {
+      "year": 1876,
+      "sourceIndex": 11915,
+      "sourcePart": 18,
+      "targetIndex": 11882,
+      "kind": "exact-successor-component",
+      "witnessIndex": 11959,
+      "witnessPart": 21
+    },
+    {
+      "year": 1876,
+      "sourceIndex": 11915,
+      "sourcePart": 19,
+      "targetIndex": 11882,
+      "kind": "exact-successor-component",
+      "witnessIndex": 11959,
+      "witnessPart": 22
+    }
+  ],
+  "geometricEvidence": {
+    "metric": "planar longitude-latitude coordinate area, not km2 or historical land area",
+    "contemporaryNorthernAndSouthernPartsUnion": 10.912937711225823,
+    "laterWholeIslandArea": 10.9212643703504,
+    "contemporaryPartsSharedBoundaryLengthDegrees": 1.9442611767981837,
+    "wholeIslandSymmetricDifferenceSquareDegreesGEOS": 0.0805598613115205,
+    "wholeIslandSymmetricDifferenceFractionGEOS": 0.0073820508687272085,
+    "wholeIslandSymmetricDifferenceSquareDegreesPolygonClipping": 0.08055986131194004,
+    "wholeIslandSymmetricDifferenceFractionPolygonClipping": 0.0073820508687656525,
+    "maxPermittedDifferenceSquareDegrees": 0.081,
+    "maxPermittedDifferenceFraction": 0.0075,
+    "interpretation": "Source-specific witness that the connected contemporary north/south parts are the same main island; no propagation of later coastline. Both raw parts retained. Four remaining Kuril component pairs are exact normalized ring hashes. This is not a date-resolved surveyed coastline. The whole corrective exchange is atomic and refuses altered source records, previously excluded components or positive-area overlap with a recipient or third polity. Existing general transfer tolerances unchanged."
+  },
+  "counts": {
+    "calendarYearsOfGeometryAttributionCorrection": 1,
+    "annualPoliticalCardsWithChangedGeometry": 2,
+    "originalComponentsTransferred": 5,
+    "annualTransitionCardsWithAnnotation": 2,
+    "territorialRegistryItemsClosed": 0
+  },
+  "retainedOpen": [
+    {
+      "id": "561799941969921af845",
+      "note": "Southern Sakhalin owner point corrected in candidate; physical browser and independent historical/cartographic acceptance still open."
+    },
+    {
+      "sourceIndex": 11882,
+      "sourcePart": 20,
+      "note": "Detached uncertain eastern cell does not contain Robben/Tyuleniy geographical point; do not identify or transfer it by proximity. Its source attribution retained pending distinct correction. No reconstruction of missing minor Kuril islands."
+    },
+    {
+      "from": 1870,
+      "to": 1875,
+      "note": "Before exchange, exact Sakhalin partition is not warranted by the undivided treaty status. Do not carry nineteenth-century source partition backward or use it for the present day."
+    },
+    {
+      "from": 1922,
+      "to": 1943,
+      "note": "Independent Tuvan polity missing from pinned source; Kyzyl point lies within USSR in every year reviewed, no independent dated outline accepted. Do not cut a modern Tuva administrative outline without cartographic evidence."
+    },
+    {
+      "from": 1942,
+      "to": 1942,
+      "note": "Kalinin liberation 16 December 1941: city point remains in a huge German control polygon 12882 part 60. No independently surveyed front line accepted, and no whole polygon transfer by one city point."
+    }
+  ],
+  "acceptance": {
+    "physicalBrowser": false,
+    "independentHistoricalCartographicReview": false,
+    "ci": false
+  },
+  "verification": {
+    "sourceGate": "All five component transfers accepted against every active 1876 raw polity. Test rejects changed pinned witness, previous exclusion of one Kuril component, and third-polity overlap; all fail atomically without moving anything.",
+    "fullAnnualBuild": {
+      "states": 5424,
+      "packs": 79,
+      "identicalBaselinePacks": 77,
+      "sourcePolities": 12064,
+      "sourceComposites": 1348,
+      "sourceRelations": 385,
+      "rejectedRevisions": 87,
+      "uniqueGeometries": 11813,
+      "baselineManifestSha256": "a35a58631d7bc3ca845e4d4338f01a98f69b34184f4b70dc92e1d4aec75afec8",
+      "candidateManifestSha256": "b156cec0cd338fd274db51afbee16ad38eda75f7f156cdf277014f132e78622b"
+    },
+    "adapterTest": {
+      "command": "node scripts/test-lektrus-sakhalin-exchange-1876.mjs SOURCE.geojson AFTER BASELINE",
+      "annualStates1870Through1880": 11,
+      "only1876GeometryChanged": true,
+      "onlySourcesChanged": [
+        11882,
+        11915
+      ],
+      "negativeCasesPassed": 3
+    },
+    "independentGEOS": {
+      "bothNewGeometriesValid": true,
+      "symmetricDifferenceOfCombinedOldAndNewTerritory": 0.0,
+      "intersectionBetweenRussianAndJapaneseCandidatesAfter": 0.0,
+      "updatedGeometryIds": {
+        "11882": "3cad32aff97dc6ffa0075bbcb94797f6a9be529aea41013e5256fb2a2a5d5e2c",
+        "11915": "da8481ecebf0be38754d6c6ff27acb6efa222232236dcc5395d3211082cea371"
+      }
+    },
+    "finalGuardTightening": "After starting the standalone full generator the transfer decision was tightened to allowSourceOverlap:false; exact component intersection checks all returned empty, and focused regression passed with this final code over the generated packs. Integrated full build should run once on final combined tree. No geometry change expected."
+  }
+}

@@ -1,0 +1,199 @@
+{
+  "schemaVersion": 1,
+  "baseCommit": "88b052ae3504232e3a966de3819aa613ec06efb5",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "status": "candidate-title-and-jurisdiction-review; geometry-open; full-generated-and-browser-acceptance-pending",
+  "counts": {
+    "annualCardsReviewedLocally": 60,
+    "sourceRecords": 7,
+    "historicalFindingClosed": 0,
+    "territorialFindingClosed": 0,
+    "geometryModified": 0
+  },
+  "records": [
+    {
+      "sourceIndex": 9799,
+      "sourceName": "Kingdom of Georgia",
+      "sourceWikidata": "Q154667",
+      "from": 1744,
+      "to": 1762,
+      "geometryId": "068ac2a4dd0fa1e497c37d5c36a89514733c42c2f48aa543c8fa000433475f61",
+      "baselineRevision": "307291ad9c5372933bb5dacae56873caa190cc131e78f1733e927c803a014f18",
+      "discoveryFinding": "c4e6a1eb6beb28f7dffc",
+      "annualCards": 19
+    },
+    {
+      "sourceIndex": 9989,
+      "sourceName": "Kingdom of Kakheti",
+      "sourceWikidata": "Q1209822",
+      "from": 1762,
+      "to": 1762,
+      "geometryId": "cef7bb47abbb8e7201c1e92e8684efefabd8b1b6b042b4f811f068657db849f9",
+      "baselineRevision": "1fbbff3bce1a767e673e407c5ba28082e2724499ff0e1b9e42f093cc2e18926d",
+      "discoveryFinding": "53d7958a138ce9bf9a83",
+      "annualCards": 1
+    },
+    {
+      "sourceIndex": 10014,
+      "sourceName": "Kingdom of Georgia",
+      "sourceWikidata": "Q154667",
+      "from": 1763,
+      "to": 1774,
+      "geometryId": "86f31521111b034d3e71a747a6798056f59038421a4a37e0988e4ce6c207c9ea",
+      "baselineRevision": "1bd55ba94a82807e251adbc0ce21ea763ad13d6246df7231a7978c302ae5fba5",
+      "discoveryFinding": "fdaefe27f8cd4c5c5999",
+      "annualCards": 12
+    },
+    {
+      "sourceIndex": 10150,
+      "sourceName": "Kingdom of Georgia",
+      "sourceWikidata": "Q154667",
+      "from": 1775,
+      "to": 1795,
+      "geometryId": "40032bd0c3c7480e168f0cbec0a9a400d855ef6a8cf67c22e9c3954fcf338251",
+      "baselineRevision": "ea14ee1ba5c49fcac41002070d4c5050a237b607d5156c38a19554cce83eb069",
+      "discoveryFinding": "99d809316ed376594f6a",
+      "annualCards": 21
+    },
+    {
+      "sourceIndex": 10439,
+      "sourceName": "Kingdom of Georgia",
+      "sourceWikidata": "Q154667",
+      "from": 1796,
+      "to": 1796,
+      "geometryId": "50e2e81b46e213f57719ace79861773d56537bdec73c8208ce168a6db01efd6b",
+      "baselineRevision": "606deffd10a0151d45ef1f2b4aa5a5c83d4e121cd0822523ecd4fb941bdfbce9",
+      "discoveryFinding": "450ae0e1a755d82309b1",
+      "annualCards": 1
+    },
+    {
+      "sourceIndex": 10467,
+      "sourceName": "Kingdom of Georgia",
+      "sourceWikidata": "Q154667",
+      "from": 1797,
+      "to": 1799,
+      "geometryId": "40032bd0c3c7480e168f0cbec0a9a400d855ef6a8cf67c22e9c3954fcf338251",
+      "baselineRevision": "bd938a728c6228b3d1f302f459d63e18d877aa5b95f78b5369b558f72c332cb3",
+      "discoveryFinding": "20f421c47a7b55ad8cc3",
+      "annualCards": 3
+    },
+    {
+      "sourceIndex": 10523,
+      "sourceName": "Kingdom of Georgia",
+      "sourceWikidata": "Q154667",
+      "from": 1800,
+      "to": 1802,
+      "geometryId": "40032bd0c3c7480e168f0cbec0a9a400d855ef6a8cf67c22e9c3954fcf338251",
+      "baselineRevision": "8e7437eea0aa7e5531557e4c4bc17b046bd07b94f74b7ecbcc1f523457784d43",
+      "discoveryFinding": "2445bc2f2c83a822cb46",
+      "annualCards": 3
+    }
+  ],
+  "chronology": [
+    {
+      "from": 1744,
+      "to": 1761,
+      "fact": "Картли отдельно от Кахетии при Теймуразе II и Ираклии II"
+    },
+    {
+      "from": 1762,
+      "to": 1762,
+      "fact": "Ираклий II объединил престолы; два исходных контура сохраняются как переходные"
+    },
+    {
+      "from": 1763,
+      "to": 1782,
+      "fact": "Картли-Кахетинское царство, Имеретия отдельно"
+    },
+    {
+      "from": 1783,
+      "to": 1783,
+      "fact": "Георгиевский трактат 24 июля / 4 августа; покровительство, не губерния"
+    },
+    {
+      "from": 1784,
+      "to": 1800,
+      "fact": "Царство под российским покровительством; не карта фактического контроля. В 1795 г. персидские войска заняли Тифлис"
+    },
+    {
+      "from": 1801,
+      "to": 1801,
+      "fact": "Переходный год; манифест 18/30 января и указ 12/24 сентября"
+    },
+    {
+      "from": 1802,
+      "to": 1802,
+      "fact": "Бывшее царство под имперским управлением; оставлен прежний приблизительный региональный контур без геометрического переноса"
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://www.georgianencyclopedia.ge/ka/form_eng/768",
+      "kind": "National Academy of Sciences of Georgia",
+      "fact": "1744–1762, 1762 union, 1783 treaty and 1795 military event"
+    },
+    {
+      "url": "https://www.iranicaonline.org/articles/erekle-ii/",
+      "kind": "academic reference",
+      "fact": "independent corroboration of 1762, 1783, 1795"
+    },
+    {
+      "url": "https://www.prlib.ru/item/810789",
+      "kind": "primary document catalogue, 1784 Russian/Georgian treaty edition",
+      "fact": "Georgievsk Treaty 24 July 1783 (Old Style)"
+    },
+    {
+      "url": "https://base.garant.ru/58101064/",
+      "kind": "primary text of Senate decree and proclamation, 12 September 1801",
+      "fact": "imperial administration"
+    },
+    {
+      "url": "https://www.prlib.ru/history/618993",
+      "kind": "Presidential Library chronology",
+      "fact": "1801 manifests, administrative transition, distinct later accession of Imereti"
+    }
+  ],
+  "geometryEvidence": {
+    "units": "square degrees in candidate WGS84 coordinate plane, not km2",
+    "anchorPoints": {
+      "Tiflis": [
+        44.8015,
+        41.6938
+      ],
+      "Gori": [
+        44.114,
+        41.982
+      ],
+      "Telavi": [
+        45.473,
+        41.918
+      ],
+      "Kutaisi": [
+        42.696,
+        42.266
+      ]
+    },
+    "donor": 10523,
+    "target1802": 10509,
+    "witness1803": 10581,
+    "donorArea": 5.917982994127669,
+    "witnessCoveredFraction": 0.998686270416872,
+    "residualArea": 0.007774629331834149,
+    "existingExactGateEpsilon": 1e-08,
+    "gateResult": "no-safe-component",
+    "transferApplied": false,
+    "note": "No earlier Russian witness for an accession; the restitution-specific edge tolerance is not applicable."
+  },
+  "test": {
+    "command": "node scripts/test-lektrus-russia-eastern-georgia.mjs BASELINE_ATLAS [UPDATED_ATLAS]",
+    "localResult": "actual editorialSegments of all 7 pinned records, all 60 annual map-facing cards, exact original geometry, primary links, transition boundaries, stable entities, no-safe-component; PASS",
+    "fullGeneration": "not run here; pass updated pack directory to test for end-to-end comparison",
+    "browser": "not run; remains a separate acceptance gate"
+  }
+}
