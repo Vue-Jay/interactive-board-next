@@ -1706,6 +1706,16 @@ console.log("Durable ink pipeline: three unacknowledged frames when alone, one d
    await settle();
    assert.equal(env.sockets.length,before+1,"Confirmed network restoration releases one scheduled retry");
    assert.ok(!timers.has(offlineRetry[0]),"Old scheduled reconnect cancelled");
+   // OS may announce online just before the origin becomes reachable.
+   env.sockets.at(-1).reject(1006);await settle();
+   const quickRetry=[...timers].find(([,v])=>v.delay>=480&&v.delay<=600);
+   assert.ok(quickRetry,"Exactly one short retry after real network restoration");
+   for(let i=0;i<30;i++)env.listeners.get("online")?.();
+   await settle();assert.ok(timers.has(quickRetry[0]));
+   timers.delete(quickRetry[0]);quickRetry[1].fn();await settle();
+   assert.equal(env.sockets.length,before+2);
+   env.sockets.at(-1).reject(1006);await settle();
+   assert.ok([...timers.values()].some(v=>v.delay>=6400&&v.delay<=8000),"Persistent outage must return to bounded backoff");
  }finally{stop();await Promise.resolve();}
  console.log("Reconnect storm regression: bounded jitter, rapid ready/close, premature idle close and duplicate lifecycle events passed.");
 }

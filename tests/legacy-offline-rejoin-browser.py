@@ -30,9 +30,9 @@ with httpx.Client(base_url=r.API,headers=r.headers("owner")) as client:
       }
     };
   })()""")
-  def draw(page,y):
-   page.locator('[data-interface-control="pen"]:visible').first.click()
-   page.locator('.lektrus-ink-width-button[title="12 px"]:visible').first.click()
+  def draw(page,y,tool="pen",width=12):
+   page.locator(f'[data-interface-control="{tool}"]:visible').first.click()
+   page.locator(f'.lektrus-ink-width-button[title="{width} px"]:visible').first.click()
    def screen(x):
     return page.evaluate("({x,y})=>{const w=document.querySelector('.world'),r=w.getBoundingClientRect(),s=new DOMMatrix(getComputedStyle(w).transform).a;return [r.left+x*s,r.top+y*s]}",{"x":x,"y":y})
    page.mouse.move(*screen(300));page.mouse.down();page.mouse.move(*screen(500),steps=30);page.mouse.up()
@@ -49,14 +49,17 @@ with httpx.Client(base_url=r.API,headers=r.headers("owner")) as client:
    bc.set_offline(True);b.wait_for_function("navigator.onLine===false")
    offline_at=time.monotonic()
    print("guest offline",flush=True)
-   draw(a,300);draw(b,390)
-   print("both local gestures completed",flush=True)
+   draw(a,300);draw(b,390,"marker",28)
+   print("both local gestures completed, pixel masks",r.ink_pixels(a,points),r.ink_pixels(b,points),flush=True)
    b.wait_for_timeout(max(1,8000-int((time.monotonic()-offline_at)*1000)))
    assert r.ink_pixels(a,points)==[True,False] and r.ink_pixels(b,points)==[False,True],"offline did not isolate local marks"
    attempts=b.evaluate("qaAttempts");assert attempts>=2,attempts
-   b.evaluate("qaBlocked=false")
    start=time.monotonic();bc.set_offline(False)
    b.wait_for_function("navigator.onLine===true")
+   # Force the first post-online attempt to fail, as when an OS announces
+   # connectivity before DNS/origin is ready. Then allow real sockets.
+   b.wait_for_function("n=>qaAttempts>n",arg=attempts,timeout=2000)
+   b.evaluate("qaBlocked=false")
    deadline=start+10;arrivals={}
    socket_ms=None
    while time.monotonic()<deadline:

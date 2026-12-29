@@ -1281,6 +1281,7 @@ function connectSelfhostBoard(
 ):SelfhostBoardChannel{
   let stopped=false,generation=0,attempt=0;
   let networkWasOffline=typeof navigator!=="undefined"&&navigator.onLine===false;
+  let recoveryRetry=false;
   let socket:WebSocket|null=null;
   let retry:ReturnType<typeof setTimeout>|undefined;
   let heartbeat:ReturnType<typeof setInterval>|undefined;
@@ -1503,7 +1504,14 @@ function connectSelfhostBoard(
     onStatus("reconnecting");
     if(immediate){attempt=0;void connect();return;}
     const maxDelay=typeof document!=="undefined"&&document.hidden?30000:8000;
-    const base=Math.min(maxDelay,300*2**Math.min(attempt++,6));
+    let base=Math.min(maxDelay,300*2**Math.min(attempt++,6));
+    // OS connectivity can recover slightly before the origin is reachable.
+    // Grant one short retry after the confirmed network edge, not a reset
+    // of the failure counter for a persistently failing server.
+    if(recoveryRetry){
+      recoveryRetry=false;
+      if(navigator.onLine!==false)base=Math.min(base,600);
+    }
     // Dephase a whole classroom reconnecting after the same server outage.
     // Keep the original maximum delay and avoid synchronized retry bursts.
     retry=setTimeout(()=>{retry=undefined;void connect()},Math.round(base*(.8+.2*Math.random())));
@@ -1549,6 +1557,7 @@ function connectSelfhostBoard(
       };
       const confirmReady=()=>{
         if(!ready||!presenceReady)return;
+        recoveryRetry=false;
         healthySince??=journalClock();
         clearTimeout(responseDeadline);responseDeadline=undefined;
         onStatus("online");
@@ -1813,10 +1822,11 @@ function connectSelfhostBoard(
       if(!recovered)return;
       clearTimeout(retry);retry=undefined;
     }
+    if(recovered)recoveryRetry=true;
     void connect();
   };
   const networkOffline=()=>{
-    if(navigator.onLine===false)networkWasOffline=true;
+    if(navigator.onLine===false){networkWasOffline=true;recoveryRetry=false;}
     // Do not break a working socket because the OS misreported connectivity.
     if(!stopped&&!ready&&retry===undefined&&responseDeadline===undefined&&socket===null)reconnect();
   };
