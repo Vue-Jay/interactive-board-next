@@ -1,1 +1,0 @@
-export const AI_SUBJECT_MODEL_VERSION = "1c806d545e977c04";
