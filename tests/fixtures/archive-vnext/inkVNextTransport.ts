@@ -4,9 +4,9 @@
  */
 import {INK_PROTOCOL,createConfirmedInkStore} from "./inkVNextStore";
 import type {ConfirmedInkStore} from "./inkVNextStore";
-import type {RemoteCursor} from "./boardBroadcast";
+import type {RemoteCursor} from "../../../src/boardBroadcast";
 import type {InkOutbox,QueuedInkBatch} from "./inkVNextOutbox";
-import {isPhysicalSample,type PhysicalSample} from "./inkPhysicalPreview";
+import {isPhysicalSample,type PhysicalSample} from "../../../src/inkPhysicalPreview";
 import {canBindInkEdit} from "./inkVNextOutbox";
 import {createInkGuardSync} from "./inkVNextGuards";
 import {createInkMixedOrderSync} from "./inkVNextMixedWire";

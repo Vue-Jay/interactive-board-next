@@ -4,8 +4,8 @@
  */
 import {useEffect,useRef,useState} from "react";
 import {controlledAdmissionUrl} from "./controlledWriterEntry";
-import {openOwnedInkSession} from "../../../src/inkVNextSession";
-import type {InkCredentialLease} from "../../../src/inkVNextTransport";
+import {openOwnedInkSession} from "./inkVNextSession";
+import type {InkCredentialLease} from "./inkVNextTransport";
 import BoardInkObserverApp from "./BoardInkObserverApp";
 import {mountBoardInkPilotSurface} from "./BoardInkPilotSurface";
 import {prepareBoardInkLegacy,prepareBoardInkPdfPreviewLegacy,renderBoardInkLegacy,visiblePilotRasterIds} from "./BoardInkLegacyVisuals";
@@ -13,10 +13,10 @@ import {createPilotPdfConnection} from "./inkPilotPdfConnection";
 import type {PilotRasterGrant} from "./inkPilotRasterAssets";
 import {createPilotRasterConnection} from "./inkPilotRasterConnection";
 import {mountInkPilotCamera,readInkPilotControls} from "./inkPilotCamera";
-import {inkPilotMountKey} from "../../../src/inkPilotBoardScope";
+import {inkPilotMountKey} from "./inkPilotBoardScope";
 import type {InkSurfaceTool} from "./inkVNextSurface";
-import type {StreamingEraserMode} from "../../../src/inkVNextStreamErase";
-import type {RetainedInkOutbox} from "../../../src/inkVNextOutbox";
+import type {StreamingEraserMode} from "./inkVNextStreamErase";
+import type {RetainedInkOutbox} from "./inkVNextOutbox";
 import {inkStrokeStyle,readInkPreferences,withInkSetting,writeInkPreferences,type InkTool,type InkToolSettings,
   DEFAULT_ERASER_DIAMETER,PILOT_ERASER_DIAMETERS,eraserWorldRadius} from "../../../src/inkPreferences";
 import "../../../src/App.css";

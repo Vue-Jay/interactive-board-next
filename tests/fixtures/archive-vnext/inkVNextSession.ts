@@ -9,9 +9,9 @@ import {createStreamingObjectMove} from "./inkVNextObjectMove";
 import {createConfirmedInkStore} from "./inkVNextStore";
 import type {ConfirmedStroke,InkPoint,ConfirmedInkStore} from "./inkVNextStore";
 import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
-import type {RemoteCursor} from "./boardBroadcast";
+import type {RemoteCursor} from "../../../src/boardBroadcast";
 import type {InkFocusCommand} from "./inkVNextTransport";
-import {createPhysicalPreviews} from "./inkPhysicalPreview";
+import {createPhysicalPreviews} from "../../../src/inkPhysicalPreview";
 import {createInkTransport} from "./inkVNextTransport";
 import type {InkConnectionState,InkConnectionAdmission,InkCredentialLease,InkTimingEvent} from "./inkVNextTransport";
 import {matchesQueuedInkIntent,openInkOutbox} from "./inkVNextOutbox";
@@ -299,7 +299,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     try{await local.finish(id)}catch(error){fail("draw_storage_failed");throw error}
     finally{notify()}
   }
-  function insertInk(copies:readonly {kind:"pen"|"marker";color:string;weight:number;points:readonly InkPoint[];masks?:readonly import("./inkAreaMask").InkMask[]}[]){
+  function insertInk(copies:readonly {kind:"pen"|"marker";color:string;weight:number;points:readonly InkPoint[];masks?:readonly import("../../../src/inkAreaMask").InkMask[]}[]){
     admit("draw");
     const strokes=copies.map(({points,...style})=>{
       const id=uid();

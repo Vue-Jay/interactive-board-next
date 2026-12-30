@@ -1,6 +1,6 @@
-import {createConfirmedInkStore} from "/src/inkVNextStore.ts";
+import {createConfirmedInkStore} from "/tests/fixtures/archive-vnext/inkVNextStore.ts";
 import {mountMixedInkRenderer} from "/tests/fixtures/archive-vnext/inkVNextMixedRenderer.ts";
-import {createInkMixedOrderSync} from "/src/inkVNextMixedWire.ts";
+import {createInkMixedOrderSync} from "/tests/fixtures/archive-vnext/inkVNextMixedWire.ts";
 
 export function runMixedStreamingRegression(world){
   const check=(ok,message)=>{if(!ok)throw Error(message)};

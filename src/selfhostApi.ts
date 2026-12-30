@@ -1142,10 +1142,6 @@ export type SelfhostAttachmentResultEvent=Extract<SelfhostLiveEvent,{type:"attac
 export const selfhostListAttachmentApprovals=(boardId:string,signal?:AbortSignal)=>
   selfhostRequest<{requests:SelfhostAttachmentRequestEvent[];results:SelfhostAttachmentResultEvent[]}>(
     "/api/v1/boards/"+encodeURIComponent(boardId)+"/attachment-requests",{signal});
-export const selfhostRegisterNativeAttachment=(boardId:string,payload:Record<string,unknown>,signal?:AbortSignal)=>
-  selfhostRequest<SelfhostAttachmentRequestEvent|SelfhostAttachmentResultEvent>(
-    "/api/v1/boards/"+encodeURIComponent(boardId)+"/attachment-requests",
-    {method:"POST",body:JSON.stringify(payload),signal});
 export const selfhostDecideAttachment=(boardId:string,requestId:string,approved:boolean,position?:{x:number;y:number})=>
   selfhostRequest<{result:SelfhostAttachmentResultEvent;inserted_item?:Record<string,unknown>;version?:number}>(
     "/api/v1/boards/"+encodeURIComponent(boardId)+"/attachment-requests/"+encodeURIComponent(requestId)+"/decision",
@@ -1217,7 +1213,6 @@ export const selfhostAdminSetSubscription=(userId:string,plan:"free"|"pro",until
 export const selfhostAdminBoards=()=>selfhostRequest<SelfhostAdminBoard[]>("/api/v1/admin/boards");
 export type AdminBoardPresence=Record<string,SelfhostPresenceUser[]>;
 export const selfhostAdminBoardPresence=()=>selfhostRequest<AdminBoardPresence>("/api/v1/admin/board-presence");
-export const selfhostVNextBoardPresence=(boardId:string)=>selfhostRequest<SelfhostPresenceUser[]>("/api/v1/boards/"+encodeURIComponent(boardId)+"/ink-vnext/presence");
 export const selfhostAdminUserWorkspace=(userId:string)=>selfhostRequest<SelfhostAdminBoard[]>(
   "/api/v1/admin/users/"+encodeURIComponent(userId)+"/boards"
 );
@@ -2830,15 +2825,3 @@ export const selfhostFinishLesson=(lessonId:string,result:string,homework:string
   selfhostRequest<{ok:boolean;minutes:number}>("/api/v1/lessons/"+encodeURIComponent(lessonId)+"/finish",{
     method:"POST",body:JSON.stringify({result,homework}),
   });
-
-export type VNextBoardMetadata={revision:number;title:string;subject:string;background:import("./boardModel").BoardBackground;backgroundShared:boolean};
-export type VNextMetadataPatch=Partial<Pick<VNextBoardMetadata,"title"|"subject"|"backgroundShared">>&{background?:Partial<VNextBoardMetadata["background"]>};
-export const selfhostVNextMetadata=(boardId:string,epoch:number,patch?:VNextMetadataPatch)=>selfhostRequest<VNextBoardMetadata>(`/api/v1/boards/${encodeURIComponent(boardId)}/ink-vnext/metadata?epoch=${epoch}`,patch?{method:"PATCH",body:JSON.stringify(patch)}:{});
-
-export function replaceNativeDocument(board:string,document:import("./boardModel").DocumentData,
-  expected:{epoch:number;head:number;revision:number;initial?:boolean}){
-  const params=new URLSearchParams(Object.entries(expected).map(([k,v])=>[k,String(v)]));
-  return selfhostRequest<{backup:{id:string;title:string}|null;sequence:number;metadata:VNextBoardMetadata}>(
-    `/api/v1/boards/${encodeURIComponent(board)}/ink-vnext/replace?${params}`,
-    {method:"POST",body:JSON.stringify(document)},120000);
-}

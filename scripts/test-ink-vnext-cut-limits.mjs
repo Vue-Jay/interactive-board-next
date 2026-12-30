@@ -3,7 +3,7 @@ import {readFileSync} from "node:fs";
 import ts from "typescript";
 import vm from "node:vm";
 const exports={};
-vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkVNextCutLimits.ts",import.meta.url),"utf8"),
+vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../tests/fixtures/archive-vnext/inkVNextCutLimits.ts",import.meta.url),"utf8"),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports});
 const {validInkBatchTypes,validInkEffectBatchTypes,cutHistoryFits}=exports;
 const list=(n,type)=>Array(n).fill(type);

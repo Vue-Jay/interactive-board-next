@@ -3,9 +3,9 @@
 <style>body{margin:0}svg{display:block;background:white}</style></head>
 <body><svg id="surface" width="600" height="400" viewBox="0 0 600 400"><g id="world"></g></svg>
 <script type="module">
-import {openOwnedInkSession} from "/src/inkVNextSession.ts";
+import {openOwnedInkSession} from "/tests/fixtures/archive-vnext/inkVNextSession.ts";
 import {mountInkSurface} from "/tests/fixtures/archive-vnext/inkVNextSurface.ts";
-import {rawInkPoints} from "/src/inkVNextStore.ts";
+import {rawInkPoints} from "/tests/fixtures/archive-vnext/inkVNextStore.ts";
 const errors=[],pending=[],archive=new Map(),live=new Map();
 let seq=0,ws,mode="draw",selected=[];
 const author="a0000000-0000-4000-8000-000000000001",board="b0000000-0000-4000-8000-000000000001";

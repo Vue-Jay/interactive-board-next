@@ -277,23 +277,17 @@ assert.match(app,/const merged=mergeEditedValue\(base,diagram,before.schoolDiagr
 assert.match(app,/const canChangeBoardMetadata=canChangeSharedBoardMetadata\(/,
  "shared metadata permission must be independent of assignment authoring and ownership-only membership management");
 const sharedMetadata=api.canChangeSharedBoardMetadata;
-const baseMetadata={boardRole:"owner",participantRole:"owner",authority:false,applicationServices:false,
- metadataReady:false,canEdit:true,isStudent:false,isGuest:false,showAdminControls:false,adminMaintenance:false};
+const baseMetadata={boardRole:"owner",participantRole:"owner",canEdit:true,isStudent:false,isGuest:false,showAdminControls:false,adminMaintenance:false};
 assert.equal(sharedMetadata(baseMetadata),true,"legacy owner");
-assert.equal(sharedMetadata({...baseMetadata,isGuest:true}),true,"legacy guest owner / isolated public demo retains editable title");
-assert.equal(sharedMetadata({...baseMetadata,isGuest:true,boardRole:"editor",participantRole:"student",isStudent:true}),false,"legacy guest participant cannot edit metadata");
-assert.equal(sharedMetadata({...baseMetadata,isGuest:true,planReadOnly:true}),false,"legacy guest owner remains read-only on a read-only board");
-assert.equal(sharedMetadata({...baseMetadata,canEdit:false}),false,"legacy read-only context");
-assert.equal(sharedMetadata({...baseMetadata,isStudent:true}),false,"legacy student preview");
-const nativeMetadata={...baseMetadata,authority:true,applicationServices:true,metadataReady:true};
-assert.equal(sharedMetadata(nativeMetadata),true,"real vNext owner");
-assert.equal(sharedMetadata({...nativeMetadata,boardRole:"editor",participantRole:"co_teacher"}),true);
-assert.equal(sharedMetadata({...nativeMetadata,boardRole:"editor",participantRole:"student"}),false);
-assert.equal(sharedMetadata({...nativeMetadata,boardRole:"viewer",participantRole:"observer",canEdit:false}),false);
-assert.equal(sharedMetadata({...nativeMetadata,boardRole:"viewer",participantRole:"observer",canEdit:false,showAdminControls:true}),true);
-for(const patch of [{planReadOnly:true},{isGuest:true},{applicationServices:false},{metadataReady:false}]){
- assert.equal(sharedMetadata({...nativeMetadata,...patch}),false,"fail closed for unavailable or unauthorized metadata");
-}
+assert.equal(sharedMetadata({...baseMetadata,isGuest:true}),true,"isolated public demo retains editable title");
+assert.equal(sharedMetadata({...baseMetadata,isGuest:true,boardRole:"editor",participantRole:"student",isStudent:true}),false);
+assert.equal(sharedMetadata({...baseMetadata,isGuest:true,planReadOnly:true}),false);
+assert.equal(sharedMetadata({...baseMetadata,canEdit:false}),false);
+assert.equal(sharedMetadata({...baseMetadata,isStudent:true}),false);
+assert.equal(sharedMetadata({...baseMetadata,boardRole:"editor",participantRole:"co_teacher"}),true);
+assert.equal(sharedMetadata({...baseMetadata,boardRole:"editor",participantRole:"student"}),false);
+assert.equal(sharedMetadata({...baseMetadata,boardRole:"viewer",participantRole:"observer",canEdit:false}),false);
+assert.equal(sharedMetadata({...baseMetadata,boardRole:"viewer",participantRole:"observer",canEdit:true,showAdminControls:true,adminMaintenance:true}),true);
 assert.match(app,/const changeBoardSubject=\(subject:string\)=>\{\s*if\(!canChangeBoardMetadata\)return;/);
 assert.match(app,/\{canChangeBoardMetadata\?<input\s+aria-label="Название доски"/);
 assert.match(app,/<h1 className="lektrus-board-title-static" title=\{title\}>\{title\}<\/h1>/);
@@ -301,11 +295,11 @@ assert.match(app,/\{canChangeBoardMetadata&&<LektrusSubjectPicker/);
 assert.match(app,/<div className="lektrus-board-identity">\s*<h1 className="lektrus-board-title-static"[^\n]+\n\s*<div className="lektrus-board-subject-static"/);
 assert.doesNotMatch(app,/readOnly=\{!canChangeBoardMetadata\}|disabled=\{!canChangeBoardMetadata\}/);
 assert.match(app,/canChangeSubject=\{canChangeBoardMetadata\}/);
-assert.match(app,/const nativeAssignments=applicationServices&&!!authorityEditor\?\.nativeObjects&&canEditChecklist;/);
-assert.match(app,/const canEditChecklist=canCreateAssignments\|\|!!authorityEditor\?\.nativeObjects&&canEdit&&roleCapabilities\.canCreateAssignments;/);
-assert.equal((app.match(/if\(!canCreateAssignments&&!nativeAssignments\)\{setNotice\("Создавать задания может только преподаватель/g)??[]).length,2,
- "students cannot generate or insert assignments in either editor");
-assert.match(app,/const canUseMathSubjects=canCreateAssignments\|\|!!authorityEditor\?\.nativeObjects&&canEdit&&roleCapabilities\.canCreateAssignments;/,"native subject tools require an editable teaching role");
+assert.doesNotMatch(app,/nativeAssignments|authorityEditor/);
+assert.match(app,/const canEditChecklist=canCreateAssignments;/);
+assert.equal((app.match(/if\(!canCreateAssignments\)\{setNotice\("Создавать задания может только преподаватель/g)??[]).length,2,
+ "students cannot generate or insert assignments");
+assert.match(app,/const canUseMathSubjects=canCreateAssignments;/,"subject tools require an editable teaching role");
 for(const trigger of ["lektrus-mobile-subject-trigger","lektrus-desktop-subject-trigger"]){
  assert.match(app,new RegExp('\\{canUseMathSubjects&&<button[^\\n]*'+trigger),
   "only editable teachers see the subject tools trigger: "+trigger);

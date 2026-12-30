@@ -1,4 +1,4 @@
-import type {Item} from "./boardModel";
+import type {Item} from "../../../src/boardModel";
 
 export type LayerData=Readonly<{
   order:readonly string[];

@@ -16,7 +16,7 @@ const make=(source=afterSource,{slow=[],size=123,raw=null}={})=>{
  }finally{activeLoads--;}};
  const createImageBitmap=blob=>{decodes.push(blob.id??'original');active++;peak=Math.max(peak,active);return new Promise(resolve=>decodeGates.push(()=>resolve({width:2000,height:1000,close(){active--;closed++;}})));};
  class Canvas{getContext(){return {drawImage(){}}}async convertToBlob(){return {type:'image/webp',size};}}
- const exports={};vm.runInNewContext(compiled(tail(source)),{exports,getAsset,createImageBitmap,OffscreenCanvas:Canvas,isDemoBoard:()=>false});
+ const exports={};vm.runInNewContext(compiled(tail(source)),{exports,getAsset,createImageBitmap,OffscreenCanvas:Canvas,isDemoBoard:()=>false,assetPath:(board,id)=>board+"/"+id,usesSelfhostAssets:()=>false});
  return {get:exports.getDisplayAsset,calls,decodes,network,decodeGates,stats:()=>({peak,closed,peakLoads}),releaseAll:async()=>{let idle=0;while(idle<3){const pending=decodeGates.splice(0);if(!pending.length)idle++;else idle=0;for(const release of pending)release();await tick();}}};
 };
 // Cold network I/O must not monopolize decode slots.

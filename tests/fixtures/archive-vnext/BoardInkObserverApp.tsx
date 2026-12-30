@@ -3,8 +3,8 @@
  * and epoch checks remain mandatory on the existing experimental socket. */
 import {useEffect,useRef,useState} from "react";
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
-import {createInkTransport} from "../../../src/inkVNextTransport";
-import {createConfirmedInkStore} from "../../../src/inkVNextStore";
+import {createInkTransport} from "./inkVNextTransport";
+import {createConfirmedInkStore} from "./inkVNextStore";
 import {mountMixedInkRenderer} from "./inkVNextMixedRenderer";
 import {prepareBoardInkLegacy,prepareBoardInkPdfPreviewLegacy,renderBoardInkLegacy,visiblePilotRasterIds} from "./BoardInkLegacyVisuals";
 import {createPilotPdfConnection} from "./inkPilotPdfConnection";

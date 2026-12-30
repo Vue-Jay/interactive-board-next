@@ -3,7 +3,7 @@ import {readFileSync} from "node:fs";
 import ts from "typescript";
 import vm from "node:vm";
 const exports={};
-vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkVNextMixedLiveOrder.ts",import.meta.url),"utf8"),
+vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../tests/fixtures/archive-vnext/inkVNextMixedLiveOrder.ts",import.meta.url),"utf8"),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports});
 const {createMixedLiveOrder}=exports;
 const item=(id,layer)=>({id,layer});

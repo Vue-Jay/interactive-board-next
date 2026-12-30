@@ -93,7 +93,7 @@ console.log("Actual App reopen: missing target text archived BEFORE replacing ca
 // helper storage and state handling. No fake merge; no browser yet.
 const board=read("BoardApp.tsx"),part=(a,b)=>{const i=board.indexOf(a),j=board.indexOf(b,i+a.length);assert.ok(i>=0&&j>i);return board.slice(i,j);};
 const remember=part("  const rememberStudyConflicts=","  const downloadStudyRecovery=");
-const receiver=part("        if(!authorityEditor){\n          const study=collectStudyEditorConflicts(","        const mergedItems=expandDocumentInk(merged);");
+const receiver=part("        {\n          const study=collectStudyEditorConflicts(","        const mergedItems=expandDocumentInk(merged);");
 const receiveCode=remember+receiver+"\nreturn merged;";
 function receive(example,unavailable){
  cache.clear();quota=unavailable;let panel=[],blocked=false;

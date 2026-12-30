@@ -2,7 +2,7 @@
 import {controlledAdmissionUrl} from "./controlledWriterEntry";
 import {createPilotMixedAssets} from "./inkPilotMixedAssets";
 import {createPilotPreviewSlotResources} from "./inkPilotPreviewSlotResources";
-import {openPilotPdfPreview} from "../../../src/pdfPagination";
+import {openPilotPdfPreview} from "./pilotPdfBackend";
 type PdfConnectionConfig={board:string;author:string;url:string;applicationOrigin?:string;legacyVersion:number;legacyDocument:unknown;importedInkIds?:readonly string[];sourceDigest?:string;rasterGrant?:unknown;pdfAttachmentGrant?:unknown;pilotEpoch:number;canWrite:boolean;objectMotion?:boolean};
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 // Preserve array order, but do not depend on JSON object key order across the wire.

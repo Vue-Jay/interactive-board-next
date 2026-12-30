@@ -88,9 +88,9 @@ for(const options of [{permission:false},{membership:false},{resume:true},{decli
  if(options.permission!==false)assert.equal(w.closes.length,0);
 }
 w=wire(b);await w.cb(a.imageCrop,origin);assert.equal(w.commits.length,1);assertPose(w.itemsRef.current[0],cropped(b,a.imageCrop),"actual edited crop on current peer geometry");assert.equal(w.closes[0],null);
-// The vNext callback keeps its old behavior; this is a Legacy-only guard.
-w=wire(b,{authority:{}});await w.cb(base.imageCrop,origin);assert.equal(w.commits.length,1);assert.deepEqual(w.itemsRef.current[0].imageCrop,base.imageCrop);
+// The retired authority path cannot bypass the current-image crop fence.
+assert.doesNotMatch(app,/authorityEditor/);
 assert.match(app,/const origin=useRef<CropOrigin>\(\{assetId:item.assetId,crop:\{\.\.\.original\}\}\)/);
 assert.match(app,/onApply\(crop,origin.current\)/);
 assert.equal(ts.createSourceFile('BoardApp.tsx',app,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX).parseDiagnostics.length,0);
-console.log('Actual UI callback: untouched peer crop, replacement source, permission/membership/resume/declined commit preserved; intentional crop applies current pose. Native path unchanged.');
+console.log('Actual UI callback: untouched peer crop, replacement source, permission/membership/resume/declined commit preserved; intentional crop applies current pose. Retired authority path absent.');

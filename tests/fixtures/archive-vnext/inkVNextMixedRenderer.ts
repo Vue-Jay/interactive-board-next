@@ -3,10 +3,10 @@
  * second writer or per-packet inventory scan. Optional local freehand nodes
  * retain the same identity and are adopted by the committed slot.
  */
-import type {ConfirmedInkStore,ConfirmedStroke,ConfirmedObjectPose} from "../../../src/inkVNextStore";
+import type {ConfirmedInkStore,ConfirmedStroke,ConfirmedObjectPose} from "./inkVNextStore";
 import {createStreamingInkNode} from "./inkVNextRenderer";
 import {mountMixedSlots,type MixedSlotBody} from "./inkVNextMixedSlots";
-import type {MixedOrderFrame} from "../../../src/inkVNextMixedLiveOrder";
+import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 
 type LegacyBody=Readonly<{id:string}>;
 type LegacyProjection=Readonly<{version:number;items:ReadonlyMap<string,MixedSlotBody>}>;

@@ -696,7 +696,7 @@ assert.match(coldBoard,/event:"board_first_frame"/);
   getContext(){return {drawImage(){}}}
   async convertToBlob(){return {size:123,type:"image/webp"}}
  }
- vm.runInNewContext(compiled,{exports,getAsset,createImageBitmap,OffscreenCanvas:Canvas,isDemoBoard:()=>false});
+ vm.runInNewContext(compiled,{exports,getAsset,createImageBitmap,OffscreenCanvas:Canvas,isDemoBoard:()=>false,assetPath:(board,id)=>board+"/"+id,usesSelfhostAssets:()=>false});
  const jobs=Array.from({length:20},(_,i)=>exports.getDisplayAsset("image-"+i,"board"));
  const again=exports.getDisplayAsset("image-0","board");
  assert.equal(again,jobs[0],"Pending thumbnail must remain joinable beyond LRU capacity");
@@ -800,11 +800,12 @@ await import("./test-lektrus-asset-preview-queue.mjs");
  assert.match(app,/useLayoutEffect\(\(\) => \{\s*const keyDown = \(e: KeyboardEvent\)/);
 }
 
-// Native application preferences are local only and must not enable Legacy writes.
+// Normal viewer preferences are local only and do not enable document writes.
 assert.match(app,/const documentSyncEnabled=!demoMode&&\(remoteEnabled\|\|selfhostMode\)/);
-assert.match(app,/const lectrisToolbarKey=sharedToolbarKey\+\(applicationServices\?"\.vnext":""\)/);
-assert.match(app,/localStorage.getItem\(lectrisToolbarKey\)\?\?\(applicationServices\?localStorage.getItem\(sharedToolbarKey\):null\)/);
-assert.match(app,/localStorage.getItem\(lectrisSavedLayoutKey\)\?\?\(applicationServices\?localStorage.getItem\(sharedSavedLayoutKey\):null\)/);
+assert.match(app,/const lectrisToolbarKey=sharedToolbarKey;/);
+assert.match(app,/localStorage.getItem\(lectrisToolbarKey\)/);
+assert.match(app,/localStorage.getItem\(lectrisSavedLayoutKey\)/);
+assert.doesNotMatch(app,/\.vnext/);
 assert.match(app,/if \(!realBoardUI\) return initial.data.view;/);
 assert.match(app,/viewRef.current = view;\s*if \(!realBoardUI\) return;/);
 assert.match(app,/if \(!realBoardUI\) return;\s*const saveViewNow/);

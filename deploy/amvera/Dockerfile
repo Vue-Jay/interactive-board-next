@@ -14,10 +14,8 @@ FROM python:3.12.10-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 LEKTRUS_ASSETS_DIR=/data/assets HOME=/home/lektrus
 ENV LEKTRUS_DEPLOYMENT_ORIGINS=https://lektrus.ru,https://www.lektrus.ru,https://lectrus.ru,https://www.lectrus.ru,https://lektrus-vuejay.msk1.amvera.tech
 ENV LEKTRUS_PUBLIC_ORIGIN=https://lektrus.ru LEKTRUS_ANDROID_RELEASE_DIR=/data/android-releases
-# The alternate writer is retired from the normal application. Preserve
-# the versioned schema and gateway only for historical board recovery.
-ENV LEKTRUS_APPLY_SCHEMA=true LEKTRUS_INK_VNEXT_NEW_BOARDS=true LEKTRUS_INK_VNEXT_INSTALL_SCHEMA=true
-ENV LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS=true LEKTRUS_ADMIN_MIGRATION_ENABLED=false
+# Normal Legacy runtime. Preserve historical schema for archive recovery.
+ENV LEKTRUS_APPLY_SCHEMA=true LEKTRUS_INK_VNEXT_INSTALL_SCHEMA=true
 WORKDIR /srv/lektrus
 COPY server/requirements.txt .
 RUN apt-get update \

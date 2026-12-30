@@ -1,9 +1,5 @@
 import {useBoardMotion} from "./useBoardMotion";
-import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector,isNativeConnectorTarget,nativeConnectorEdit,nativeAnchorRotation} from "./boardConnectorProjection";
-import {createSubjectEdits,liveStudyEdit} from "./boardSubjectEdits";
-import {applyAuthorityFrame,authorityWelcomeReady,authorityGestureNotice,isAuthorityGestureNotice} from "./authorityProjectionGate";
-import {layoutFor} from "./inkVNextLayout";
-import {captureAuthorityCopy,beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,finishNativeBoardRotation,captureNativeBoardGroup,finishNativeBoardGroup,nativeBoardLockEdits,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
+import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector} from "./boardConnectorProjection";
 import LektrusChemistryCollectionAction from "./LektrusChemistryCollectionAction";
 import {pwaInstall,usePwaInstall} from "./pwaInstall";
 import UserAvatar from "./UserAvatar";
@@ -29,7 +25,7 @@ import "./App.css";
 import {Shape,BoardTextDisplay,BoardStickyText,BoardFrameTitle,BoardStickerInk} from "./BoardObjectVisuals";
 import {prepareLegacyRollback,RollbackVersionConflict,type LegacyRollbackEditor,type LegacyRollbackGrant} from "./legacyRollbackEditor";
 import {applicationInkToken} from "./applicationInkEntry";
-import {selfhostOrigin,cachedSelfhostSession,selfhostVNextMetadata,replaceNativeDocument,type VNextBoardMetadata,type VNextMetadataPatch} from "./selfhostApi";
+import {selfhostOrigin,cachedSelfhostSession} from "./selfhostApi";
 import InkRetainedRecoveryMenu from "./InkRetainedRecoveryMenu";
 import GeometryInstruments, { type InstrumentType } from "./GeometryInstruments";
 import { resizedRect, resizedImageRect, initialImageSize, preserveRotatedAnchor } from "./lektrusRotateResize";
@@ -97,10 +93,7 @@ import { formatPiRadians, makeMathPresetItem } from "./lektrusMathPresets";
 import { isSolidFigure, projectSolid, projectSolidAxis, projectSolidSurfaces, projectSolidEdges, solidDimensionEdgePairs } from "./lektrusSolid3d";
 import { useAdaptiveBoardToolbar } from "./useAdaptiveBoardToolbar";
 import ViewerInkLayer from "./ViewerInkLayer";
-import {feedEraseSamples} from "./boardPendingErase";
 import {transformMasks} from "./inkAreaMask";
-import {isLiveSlot,liveTailFor} from "./boardLiveInkFrame";
-import {AuthorityLiveInk,AuthorityInkTail} from "./AuthorityLiveInk";
 import {inkRunBounds,inkRasterBounds} from "./inkSpatialIndex";
 import {allocateInkLayerBudgets} from "./inkCanvasBudget";
 import { LectrisQuickProperties, LectrisObjectInspector } from "./LectrisObjectEditor";
@@ -124,10 +117,9 @@ import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, participantRoleFor, type Au
 import { boardStorageKey, touchBoard, type BoardSummary } from "./boardStore";
 import {accountBoardStorageKey,readBoardDraft,createBoardDraftSerializer,writeScopedBoardCache,markPermissionDraftHold,readPermissionDraftHold,archivePermissionDraft,sealPermissionDraft,savePermissionDraftImmediately} from "./boardDraftStorage";
 import LegacyRetainedRecoveryMenu from "./LegacyRetainedRecoveryMenu";
-import {importedAttachmentKey} from "./legacyRetainedRecovery";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
 import {boardSaveStage,permissionDraftExitNotice,permissionPendingNotice,permissionReadyNotice,permissionRecoveryReason,unconfirmedSaveNotice} from "./boardPermissionNotices";
-import { selfhostReadDocument, selfhostReadReconcileDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostVNextBoardPresence, selfhostDecideAttachment, selfhostDownloadAsset, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
+import { selfhostReadDocument, selfhostReadReconcileDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
 import { savePersonalBoardTemplate } from "./templatesStore";
 import { subscribeBoardDocument, type RealtimeStatus } from "./boardRealtime";
@@ -145,7 +137,7 @@ import { DURABLE_INK_SYNC_MS, hasDurableInk, peerRemovedDurableInk, removeDurabl
 import { connectBoardViewControl, type BoardViewControlChannel } from "./boardViewSync";
 import { connectBoardWorkChannel, type BoardWorkChannel, type RemoteWorkState, type BoardObjectPose } from "./boardWorkSync";
 import { objectPoseOrigin, objectPoseMatches, createCurrentItemIndex } from "./boardObjectMotion";
-import { connectAttachmentApprovalChannel, connectNativeAttachmentApprovalChannel, type AttachmentApprovalChannel, type AttachmentApprovalRequest, type AttachmentApprovalResult } from "./boardAttachmentApprovalSync";
+import { connectAttachmentApprovalChannel, type AttachmentApprovalChannel, type AttachmentApprovalRequest, type AttachmentApprovalResult } from "./boardAttachmentApprovalSync";
 import { createDocumentFingerprintReader, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay, canReleaseDeniedSaveRetry, createVisibleFrameSampler, canonicalCheckpointFingerprints } from "./boardSync";
 import { mergeEditedValue, editorDiff, applyEditorOps, withMotionPointIds } from "./lektrusLiveEditorMerge";
 import { mergeOrganicBoardEdit } from "./lektrusOrganicLiveDraft";
@@ -161,16 +153,15 @@ import { stampNewBoardItemAuthors, canRemoveBoardItem, blockedBoardItemRemovals,
 import { parseDocument, parseRealtimeDocument, type RealtimeItemCache, packDocumentInk, expandDocumentInk, isInkItem, graphPointLimit, type ShapeType, type ConnectorStyle, type ArrowHeadStyle, type ConnectorRouting, type ConnectorBinding, type Point, type View, type Item, type DocumentData, type BoardBackground, normalizeBoardBackground } from "./boardModel";
 import { boardBackgroundAppearance } from "./boardBackground";
 import { eraseInkAlongPath, type EraserMode } from "./inkEraser";
-import {beginStickerGesture,fitsAuthorityObject} from "./boardAuthoritySticker";
 import { eraseStickerInk, eraserSweepBounds, resizeStickerInk, stickerAt, stickerInkPixels, cachedStickerVisualBounds } from "./stickerInk";
 import {coordinatePlaneViewport,graphPointSnapEnabled,isCoordinatePlane,isCoordinatePointGraph,planeAxisLabelFont,planeAxisLayout,planeLabelHalfWidth,isPlaneMajorTick,planePointFromClient,resizeCoordinatePlane,zoomCoordinatePlane,resolveCoordinatePointIndex,type CoordinatePoint} from "./coordinatePlane";
 import { inkIdsInLasso } from "./inkLasso";
 import { hitTestInk } from "./inkHitTest";
 import { ensureBoardAssets, getAsset, getDisplayAsset, putAsset, retainAssetObjectUrl } from "./assetStore";
 import { readInkPreferences, writeInkPreferences, withInkSetting } from "./inkPreferences";
-import { canUseAuthoritySessionTool, readBoardSessionTool, writeBoardSessionTool } from "./boardToolSession";
+import { readBoardSessionTool, writeBoardSessionTool } from "./boardToolSession";
 import { cachedBoardPreview, scheduleBackgroundBoardPreview } from "./boardPreview";
-import { getBoardHistoryVersion, listBoardActivity, listBoardHistory, listVNextHistory, copyVNextSnapshot, type VNextHistory, type BoardHistoryEntry, type VNextHistoryEntry } from "./historyStore";
+import { getBoardHistoryVersion, listBoardActivity, listBoardHistory, type BoardHistoryEntry } from "./historyStore";
 import { changesSinceLastVisit, recentBoardHistory } from "./boardHistoryUtils";
 import { createBoardComment, listBoardComments, listBoardCommentParticipants, setBoardCommentResolved, type BoardCommentParticipant, type BoardCommentThread } from "./commentThreadsStore";
 import { subscribeBoardComments } from "./commentRealtime";
@@ -422,11 +413,6 @@ type Gesture = {
   handMoveSelection?: boolean;
   handle?: string;
   transformItem?: Item;
-  authorityGeneration?: number;
-  copyDrag?:ReturnType<typeof captureAuthorityCopy>;
-  authorityResizePreview?: Item;
-  authorityGroupGenerations?: Map<string,number>;
-  authorityGroupPreview?: Item[];
   transformItems?: Item[];
   transformBounds?: Bounds;
   imageAspect?:number;
@@ -620,13 +606,13 @@ const snappedConnectorEnd = (start: Point, end: Point, snap45: boolean): Point =
 
 type ConnectorAnchorHit = { point: Point; binding: ConnectorBinding };
 
-const connectorAnchor = (point: Point, items: Item[], threshold: number, excludeId?: string,native=false): ConnectorAnchorHit | null => {
+const connectorAnchor = (point: Point, items: Item[], threshold: number, excludeId?: string): ConnectorAnchorHit | null => {
   let best: ConnectorAnchorHit | null = null;
   let bestDistance = threshold;
   for (const item of items) {
     if (item.id === excludeId || item.hidden || item.kind === "connector" || item.kind === "frame") continue;
     const left = item.x, right = item.x + item.width, top = item.y, bottom = item.y + item.height;
-    const localPoint=native?nativeAnchorRotation(point,item,true):point;
+    const localPoint=point;
     const insideBounds = localPoint.x >= left && localPoint.x <= right && localPoint.y >= top && localPoint.y <= bottom;
     if (!insideBounds && (localPoint.x < left - threshold || localPoint.x > right + threshold || localPoint.y < top - threshold || localPoint.y > bottom + threshold)) continue;
     const clampX = Math.max(left, Math.min(right, localPoint.x));
@@ -638,7 +624,6 @@ const connectorAnchor = (point: Point, items: Item[], threshold: number, exclude
       { point: { x: right, y: clampY }, binding: { itemId: item.id, nx: 1, ny: item.height ? (clampY - top) / item.height : .5 } },
     ];
     for (const candidate of candidates) {
-      if(native)candidate.point=nativeAnchorRotation(candidate.point,item);
       const distance = Math.hypot(point.x - candidate.point.x, point.y - candidate.point.y);
       if ((insideBounds && best == null) || distance <= bestDistance) {
         bestDistance = distance;
@@ -702,11 +687,11 @@ function Connector({ item }: { item: Item }) {
   );
 }
 
-function AttachmentRequestPreview({request,boardId,native=false}:{request:AttachmentApprovalRequest;boardId:string;native?:boolean}){
+function AttachmentRequestPreview({request,boardId}:{request:AttachmentApprovalRequest;boardId:string}){
  const [url,setUrl]=useState<string|null>(null);
- useEffect(()=>{let active=true;let objectUrl="";void (native?selfhostDownloadAsset(boardId,request.assetId):getAsset(request.assetId,boardId)).then(blob=>{if(!active||!blob)return;objectUrl=URL.createObjectURL(blob);setUrl(objectUrl)}).catch(()=>{});return()=>{active=false;if(objectUrl)URL.revokeObjectURL(objectUrl)}},[request.assetId,boardId,native]);
+ useEffect(()=>{let active=true;let objectUrl="";void getAsset(request.assetId,boardId).then(blob=>{if(!active||!blob)return;objectUrl=URL.createObjectURL(blob);setUrl(objectUrl)}).catch(()=>{});return()=>{active=false;if(objectUrl)URL.revokeObjectURL(objectUrl)}},[request.assetId,boardId]);
  if(!url)return <div className="teacher-media-request-preview teacher-media-request-loading">Загрузка предпросмотра…</div>;
- return <div className="teacher-media-request-preview">{request.kind==="image"?<img src={url} alt={request.name} loading="lazy" decoding="async"/>:(native||usesEmbeddedPdf())?<Suspense fallback={<span>Загрузка PDF…</span>}><PdfPageCanvas src={url} title={request.name} maxPixels={250000}/></Suspense>:<iframe src={`${url}#page=1&toolbar=0`} title={request.name}/>}</div>;
+ return <div className="teacher-media-request-preview">{request.kind==="image"?<img src={url} alt={request.name} loading="lazy" decoding="async"/>:usesEmbeddedPdf()?<Suspense fallback={<span>Загрузка PDF…</span>}><PdfPageCanvas src={url} title={request.name} maxPixels={250000}/></Suspense>:<iframe src={`${url}#page=1&toolbar=0`} title={request.name}/>}</div>;
 }
 
 const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onAutoFit, canAutoFitNow, rollbackAsset }: {
@@ -2142,7 +2127,7 @@ const itemIconName = (item: Item): IconName => {
   return "marker";
 };
 
-function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = false, adminMaintenance = false, adminInvisible = false, onAdminInvisibleChange, globalRolePreview="actual", onGlobalRolePreviewChange, onBackToBoards, onLogout, onBoardChanged, initialRemoteVersion = null, initialPrepared, demoMode = false, demoInitialDocument, selfhostMode = false, rollbackEditor, authorityEditor }: {
+function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = false, adminMaintenance = false, adminInvisible = false, onAdminInvisibleChange, globalRolePreview="actual", onGlobalRolePreviewChange, onBackToBoards, onLogout, onBoardChanged, initialRemoteVersion = null, initialPrepared, demoMode = false, demoInitialDocument, selfhostMode = false, rollbackEditor }: {
   authUser: AuthUser;
   boardSummary: BoardSummary;
   accountRole: AccountRole;
@@ -2161,17 +2146,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   demoInitialDocument?:DocumentData;
   selfhostMode?: boolean;
   rollbackEditor?:LegacyRollbackEditor;
-  authorityEditor?:BoardAppAuthorityEditor;
 }) {
-  if(authorityEditor&&(!demoMode||selfhostMode||rollbackEditor))throw Error("boardapp_authority_writer_fence");
-  const readBoardAsset=(id:string)=>authorityEditor?authorityEditor.readAsset(id):rollbackEditor?rollbackEditor.readAsset(id):getAsset(id,boardSummary.id);
+
+  const readBoardAsset=(id:string)=>(rollbackEditor?rollbackEditor.readAsset(id):getAsset(id,boardSummary.id));
   const remoteEnabled=!rollbackEditor&&!demoMode&&isRemoteBackendEnabled();
-  const applicationServices=authorityEditor?.applicationServices===true;
   // Real application services are independent of the legacy document writer.
-  const realBoardUI=!demoMode||applicationServices;
-  const discussionEnabled=!rollbackEditor&&(applicationServices||!demoMode&&(remoteEnabled||selfhostMode));
+  const realBoardUI=!demoMode;
+  const discussionEnabled=!rollbackEditor&&((!demoMode&&(remoteEnabled||selfhostMode)));
   const documentSyncEnabled=!demoMode&&(remoteEnabled||selfhostMode);
-  const historyEnabled=(documentSyncEnabled||applicationServices)&&!authUser.isGuest&&!rollbackEditor;
+  const historyEnabled=(documentSyncEnabled)&&!authUser.isGuest&&!rollbackEditor;
   useEffect(()=>{
     setSelfhostBoardMode(boardSummary.id,selfhostMode);
     return()=>setSelfhostBoardMode(boardSummary.id,false);
@@ -2187,7 +2170,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const rollbackWriteBlocked=useRef(false);
   const {isStudent}=roleCapabilities;
   const canManageBoard=roleCapabilities.canManageBoard;
-  const canCreateAssignments=!authorityEditor&&roleCapabilities.canCreateAssignments;
+  const canCreateAssignments=roleCapabilities.canCreateAssignments;
   // Every save closure belongs to a single membership generation. A late
   // callback cannot become authorized merely because edit was regranted.
   const membershipWrite=useRef<{epoch:number;blocked:boolean;reconciling:boolean;role:BoardSummary["role"];
@@ -2202,31 +2185,25 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const membershipTransition=useRef<(rows:BoardPresenceUser[])=>void>(()=>{});
   const membershipRenderEpoch=membershipWrite.current.epoch;
   const membershipCanSend=()=>!membershipWrite.current.blocked&&membershipWrite.current.epoch===membershipRenderEpoch;
-  const canEdit=roleCapabilities.canEdit&&!rollbackDenied&&!membershipRecovering&&!membershipWrite.current.blocked&&(!authorityEditor||authorityEditor.canWrite);
+  const canEdit=roleCapabilities.canEdit&&!rollbackDenied&&!membershipRecovering&&!membershipWrite.current.blocked;
   // Legacy and native editors expose locks only to writable teaching roles.
-  const canChangeObjectLocks=canEdit&&!isStudent&&(!authorityEditor||!!authorityEditor.nativeObjects);
-  const canEditTable=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
-  const canEditChecklist=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
+  const canChangeObjectLocks=canEdit&&!isStudent;
+  const canEditTable=canCreateAssignments;
+  const canEditChecklist=canCreateAssignments;
   // Assistant mutations use the same permission and receipt gates as toolbar actions.
-  const nativeAssignments=applicationServices&&!!authorityEditor?.nativeObjects&&canEditChecklist;
-  const showBoardAi=canEdit&&(!demoMode||nativeAssignments);
-  const canUseMathSubjects=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
-  const canEditFrame=canEdit&&(!authorityEditor||!!authorityEditor.nativeObjects&&roleCapabilities.canCreateAssignments);
-  const showAdminControls=(isAppAdmin||applicationServices&&!!onAdminInvisibleChange)&&rolePreview==="actual";
-  const [authorityMetadataReady,setAuthorityMetadataReady]=useState(false);
-  const metadataRevision=useRef(0);
+  const showBoardAi=canEdit&&(!demoMode);
+  const canUseMathSubjects=canCreateAssignments;
+  const canEditFrame=canEdit;
+  const showAdminControls=(isAppAdmin)&&rolePreview==="actual";
   const [importBusy,setImportBusy]=useState(false);
-  const metadataWrite=useRef(false),metadataQueue=useRef<VNextMetadataPatch|null>(null),metadataSerial=useRef(0),metadataTitleEditing=useRef(false);
   const canChangeBoardMetadata=canChangeSharedBoardMetadata({
     boardRole:boardSummary.role,participantRole:boardSummary.participantRole,planReadOnly:boardSummary.planReadOnly,
-    authority:!!authorityEditor,applicationServices,metadataReady:authorityMetadataReady,
     canEdit,isStudent,isGuest:authUser.isGuest===true,showAdminControls,adminMaintenance
-  })&&(!authorityEditor||rolePreview==="actual"||!isStudent&&canEdit);
+  });
   const isBoardOwner=boardSummary.role==="owner"&&boardSummary.ownerId===authUser.id;
-  const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && (!demoMode||applicationServices&&!!authorityEditor?.nativeObjects&&canEdit) && !layoutEditing;
-  const adminHidden = (showAdminControls||applicationServices&&isAppAdmin) && adminInvisible;
-  const toolAllowedForRole = (id:Tool) => (!authorityEditor||canUseAuthoritySessionTool(id,authorityEditor.nativeObjects!==false,isStudent))&&
-    id!=="comment"&&(!demoMode||id!=="linkmedia"||applicationServices)&&canUseBoardCreationTool(id,roleCapabilities);
+  const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && (!demoMode) && !layoutEditing;
+  const adminHidden = (showAdminControls) && adminInvisible;
+  const toolAllowedForRole = (id:Tool) => (id!=="comment")&&(!demoMode||id!=="linkmedia")&&canUseBoardCreationTool(id,roleCapabilities);
   const structurallyLockedForStudent = (item:Item|undefined|null) =>
     !!item&&isStudentProtectedBoardObject(item.kind,roleCapabilities);
   const canTransformBoardObject=(item:Item|null|undefined)=>
@@ -2243,9 +2220,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [attachmentRequests,setAttachmentRequests]=useState<AttachmentApprovalRequest[]>([]);
   const attachmentPendingBase="lektrus.attachment.pending."+boardSummary.id+"."+authUser.id;
   const attachmentDecisionBase="lektrus.attachment.decisions."+boardSummary.id+"."+authUser.id;
-  const importedAuthority=authorityEditor?.imported||authorityEditor?.nativeObjects===false?authorityEditor:null;
-  const attachmentPendingKey=importedAuthority?importedAttachmentKey(attachmentPendingBase,importedAuthority.epoch):rollbackEditor?.scope(attachmentPendingBase)??attachmentPendingBase;
-  const attachmentDecisionKey=importedAuthority?importedAttachmentKey(attachmentDecisionBase,importedAuthority.epoch):rollbackEditor?.scope(attachmentDecisionBase)??attachmentDecisionBase;
+  const attachmentPendingKey=(rollbackEditor?.scope(attachmentPendingBase)??attachmentPendingBase);
+  const attachmentDecisionKey=(rollbackEditor?.scope(attachmentDecisionBase)??attachmentDecisionBase);
   const [pendingAttachmentRequests,setPendingAttachmentRequests]=useState<AttachmentApprovalRequest[]>(()=>{
     try{
       const rows=JSON.parse(localStorage.getItem(attachmentPendingKey)??"[]");
@@ -2323,11 +2299,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [sharing, setSharing] = useState(false);
   const [historyOpen,setHistoryOpen]=useState(false);
   const [historyRows,setHistoryRows]=useState<BoardHistoryEntry[]>([]);
-  const [vnextHistory,setVnextHistory]=useState<VNextHistory>({entries:[]});
-  const [snapshotNotice,setSnapshotNotice]=useState("");
-  const [copyingSnapshot,setCopyingSnapshot]=useState(false);
-  const snapshotAccess=isBoardOwner&&!isStudent&&authorityEditor&&!authorityEditor.imported&&
-    vnextHistory.snapshot?.epoch===authorityEditor.epoch?vnextHistory.snapshot:undefined;
   const [historyBusy,setHistoryBusy]=useState(false);
   const [historyError,setHistoryError]=useState("");
   const [recentChanges,setRecentChanges]=useState<BoardHistoryEntry[]>([]);
@@ -2407,14 +2378,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   },[showAdminControls,showPerformanceDiagnostics]);
   const changeRolePreview=(next:BoardRolePreview)=>{
     if(!isAppAdmin)return;
-    if(authorityEditor){
-      const status=authorityEditor.session.status();
-      if(status.pointer||status.inFlight||checklistSaving.current||subjectEdits.busy()){
-        setNotice("Завершите действие и дождитесь подтверждения доски.");return;
-      }
-    }
+
     end(true);setEditing(null);
-    if(!authorityEditor)flushSave();
+    flushSave();
     setDeveloperSettingsOpen(false);
     setRolePreview(next);
     if(next!=="guest")onGlobalRolePreviewChange?.(next);
@@ -2466,12 +2432,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     pointerUp:()=>void; pointerCancel:()=>void; closeContextMenu:(event:PointerEvent)=>void; pasteFromSystem:(event:ClipboardEvent)=>void;
   } | null>(null);
   const baseStorageKey = layoutEditing?boardStorageKey(INTERFACE_STUDIO_BOARD_ID):selfhostMode&&!demoMode?accountBoardStorageKey(boardStorageKey(boardSummary.id),authUser.id):boardStorageKey(boardSummary.id);
-  const storageKey=authorityEditor?baseStorageKey+".authority."+authorityEditor.epoch:rollbackEditor?.scope(baseStorageKey)??baseStorageKey;
+  const storageKey=(rollbackEditor?.scope(baseStorageKey)??baseStorageKey);
   // Camera preferences follow the authenticated viewer across cutover.
   // Never load the old working copy or replay an offline queue here.
   const viewerKey=accountBoardStorageKey(boardStorageKey(boardSummary.id),authUser.id);
-  const viewStorageKey = authorityEditor?.imported
-    ? `${viewerKey}.authority.${authorityEditor.epoch}.view` : `${storageKey}.view`;
+  const viewStorageKey = (`${storageKey}.view`);
   const [initial] = useState(() => layoutEditing?
     {data:{version:1 as const,title:"Новая доска",view:{x:0,y:0,zoom:1},items:[] as Item[]},error:""}:
     demoInitialDocument?{data:demoInitialDocument,error:""}:
@@ -2555,9 +2520,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [templateBusy,setTemplateBusy]=useState(false);
   const [templateError,setTemplateError]=useState("");
   const [tableEditorId, setTableEditorId] = useState<string | null>(null);
-  const pendingAuthorityTable=useRef<Item|null>(null);
   const tableSaveInFlight=useRef(false);
-  const [tableSaving,setTableSaving]=useState(false);
+  const tableSaving=false;
   type TableDraft={rows:number;cols:number;cells:string[];rowIds?:string[];colIds?:string[];header:boolean;fontSize:number;align:"left"|"center"|"right";stripe:boolean;compact:boolean};
   const [tableDraft,setTableDraft]=useState<TableDraft|null>(null);
   const [tableModalConflict,setTableModalConflict]=useState<{id:string;message:string;archived:boolean}|null>(null);
@@ -2586,7 +2550,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     link.href=url;link.download="Lektrus-table-recovery.json";link.click();
     window.setTimeout(()=>URL.revokeObjectURL(url),30000);
   };
-  const legacyTableIdentity=!authorityEditor&&!rollbackEditor;
+  const legacyTableIdentity=(!rollbackEditor);
 
   const [pendingStudyItem, setPendingStudyItem] = useState<Item | null>(null);
   const checklistSaving=useRef(false);
@@ -2620,7 +2584,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     link.href=url;link.download=drafts.some(d=>d.kind==="formula"||d.kind==="frame"||d.kind==="chart")?"Lektrus-editor-recovery.json":"Lektrus-study-recovery.json";link.click();
     window.setTimeout(()=>URL.revokeObjectURL(url),30000);
   };
-  const legacyStudyIdentity=!authorityEditor&&!rollbackEditor;
+  const legacyStudyIdentity=(!rollbackEditor);
 
   const [quizEditorId, setQuizEditorId] = useState<string | null>(null);
   const [quizDraft, setQuizDraft] = useState<{ question: string; options: string[]; correct: number; explanation: string; fontSize: number; color: string } | null>(null);
@@ -2693,16 +2657,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [backgroundIsShared,setBackgroundIsShared]=useState(initial.data.backgroundShared!==false);
   const visibleBoardBackground=backgroundIsShared?boardBackground:(personalBackground??boardBackground);
   const backgroundAppearance=useMemo(()=>boardBackgroundAppearance(visibleBoardBackground),[visibleBoardBackground]);
-  const canChangeBoardBackground=backgroundIsShared?canManageBoard&&(!authorityEditor||authorityEditor.applicationServices===true&&authorityMetadataReady):!authorityEditor||authorityEditor.applicationServices===true&&authorityMetadataReady;
+  const canChangeBoardBackground=backgroundIsShared?canManageBoard:true;
   const updateBoardBackground=(patch:Partial<BoardBackground>)=>{
     if(!canChangeBoardBackground)return;
-    if(backgroundIsShared){setBoardBackground(current=>normalizeBoardBackground({...current,...patch}));if(authorityEditor)persistVNextMetadata({background:patch});}
+    if(backgroundIsShared){setBoardBackground(current=>normalizeBoardBackground({...current,...patch}));}
     else setPersonalBackground(current=>normalizeBoardBackground({...(current??boardBackground),...patch}));
   };
   const changeBackgroundSharing=(shared:boolean)=>{
-    if(!canManageBoard||authorityEditor&&(!authorityEditor.applicationServices||!authorityMetadataReady))return;
+    if(!canManageBoard)return;
     setBackgroundIsShared(shared);
-    if(authorityEditor)persistVNextMetadata({backgroundShared:shared});
+
     if(!shared && !personalBackground)setPersonalBackground(normalizeBoardBackground(boardBackground));
   };
   useEffect(()=>{
@@ -2761,14 +2725,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [commandPaletteQuery, setCommandPaletteQuery] = useState("");
   const [commandPaletteIndex, setCommandPaletteIndex] = useState(0);
   const [preview, setPreview] = useState<Item | null>(null);
-  const [authorityGroupPreview,setAuthorityGroupPreview]=useState<Item[]>([]);
   const [attachmentPreview,setAttachmentPreview]=useState<AttachmentPreview|null>(null);
   // The active tool belongs to THIS viewer/tab, not to the shared document
   // or a collaborator's presence/editor state. Restore it after remounts.
-  const toolSessionEpoch=applicationServices?authorityEditor?.epoch:undefined;
-  const persistSessionTool=!authorityEditor||applicationServices;
-  const [editingTool, setToolState] = useState<Tool>(()=>persistSessionTool?readBoardSessionTool(boardSummary.id,authUser.id,toolSessionEpoch):"select");
-  const tool:Tool=canEdit?(authorityEditor&&!canUseAuthoritySessionTool(editingTool,authorityEditor.nativeObjects!==false,isStudent)?"select":editingTool):"hand";
+  const [editingTool, setToolState] = useState<Tool>(()=>readBoardSessionTool(boardSummary.id,authUser.id));
+  const tool:Tool=canEdit?editingTool:"hand";
   const viewerToolRef = useRef(tool);
   // Persist before enqueueing React state: an incoming collaborator update
   // may remount the board BEFORE the queued React state updater runs.
@@ -2776,15 +2737,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const setTool: typeof setToolState = useCallback(next=>{
     if(!canEdit)return;
     const chosen=typeof next==="function"?next(viewerToolRef.current):next;
-    if(authorityEditor&&!canUseAuthoritySessionTool(chosen,authorityEditor.nativeObjects!==false,isStudent))return;
+
     viewerToolRef.current=chosen;
-    if(persistSessionTool)writeBoardSessionTool(boardSummary.id,authUser.id,chosen,toolSessionEpoch);
+    writeBoardSessionTool(boardSummary.id,authUser.id,chosen);
     setToolState(chosen);
-  },[boardSummary.id,authUser.id,canEdit,authorityEditor,isStudent,persistSessionTool,toolSessionEpoch]);
+  },[boardSummary.id,authUser.id,canEdit,isStudent,true]);
   useLayoutEffect(()=>{
     viewerToolRef.current=tool;
-    if(canEdit&&persistSessionTool)writeBoardSessionTool(boardSummary.id,authUser.id,tool,toolSessionEpoch);
-  },[boardSummary.id,authUser.id,tool,canEdit,persistSessionTool,toolSessionEpoch]);
+    if(canEdit)writeBoardSessionTool(boardSummary.id,authUser.id,tool);
+  },[boardSummary.id,authUser.id,tool,canEdit,true]);
   // Opening the shape palette does not arm a previously chosen figure.
   useEffect(() => { if (tool !== "shape") setShapeType(null); }, [tool]);
   const inkCursorElement=useRef<HTMLDivElement|null>(null);
@@ -2824,21 +2785,21 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const sharedToolbarKey=toolbarPreferenceKey(authUser.id,roleCapabilities.effectiveRole,toolbarDevice,toolbarPreview);
   // The supported tool subset differs between engines. Inherit the existing
   // layout on first use, but never overwrite Legacy pins with a filtered list.
-  const lectrisToolbarKey=sharedToolbarKey+(applicationServices?".vnext":"");
+  const lectrisToolbarKey=sharedToolbarKey;
   const legacyToolbarKey="lectris.toolbar.v2."+authUser.id+"."+accountRole+"."+(window.matchMedia?.("(pointer:coarse)").matches?"touch":"desktop");
-  const availablePinnedTools=useMemo<Tool[]>(()=>tools.filter(t=>!["select","hand","lasso","formula","graph"].includes(t.id)&&toolAllowedForRole(t.id)).map(t=>t.id),[isStudent,canEdit,demoMode,authorityEditor]);
+  const availablePinnedTools=useMemo<Tool[]>(()=>tools.filter(t=>!["select","hand","lasso","formula","graph"].includes(t.id)&&toolAllowedForRole(t.id)).map(t=>t.id),[isStudent,canEdit,demoMode]);
   const lectrisDefaultPinned=useMemo<Tool[]>(()=>normalizeToolbarPins(toolbarTouch?TOOLBAR_DEFAULT_TOUCH:TOOLBAR_DEFAULT_DESKTOP,availablePinnedTools),[toolbarTouch,availablePinnedTools]);
   const [toolbarChoice,setToolbarChoice]=useState<{key:string;pinned:Tool[]}|null>(null);
   const lectrisPinned=useMemo<Tool[]>(()=>{
     if(!canEdit)return [];
     if(toolbarChoice?.key===lectrisToolbarKey)return normalizeToolbarPins(toolbarChoice.pinned,availablePinnedTools);
     try{
-      const saved=JSON.parse((localStorage.getItem(lectrisToolbarKey)??(applicationServices?localStorage.getItem(sharedToolbarKey):null))||"null");
+      const saved=JSON.parse((localStorage.getItem(lectrisToolbarKey))||"null");
       const legacy=toolbarPreview==="actual"&&roleCapabilities.effectiveRole===accountRole
         ?JSON.parse(localStorage.getItem(legacyToolbarKey)||"null"):null;
       return resolveToolbarPins(saved,legacy,lectrisDefaultPinned,availablePinnedTools);
     }catch{return lectrisDefaultPinned}
-  },[canEdit,toolbarChoice,lectrisToolbarKey,sharedToolbarKey,applicationServices,legacyToolbarKey,toolbarPreview,roleCapabilities.effectiveRole,accountRole,lectrisDefaultPinned,availablePinnedTools]);
+  },[canEdit,toolbarChoice,lectrisToolbarKey,sharedToolbarKey,false,legacyToolbarKey,toolbarPreview,roleCapabilities.effectiveRole,accountRole,lectrisDefaultPinned,availablePinnedTools]);
   const setLectrisPinned=(next:Tool[])=>{
     if(!canEdit)return;
     const pinned=normalizeToolbarPins(next,availablePinnedTools);
@@ -2862,14 +2823,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const lectrisSavedLayouts=useMemo<LectrisSavedLayout[]>(()=>{
     if(savedLayoutChoice?.key===lectrisSavedLayoutKey)return savedLayoutChoice.layouts;
     try{
-      const saved=localStorage.getItem(lectrisSavedLayoutKey)??(applicationServices?localStorage.getItem(sharedSavedLayoutKey):null);
+      const saved=localStorage.getItem(lectrisSavedLayoutKey);
       const legacy=toolbarPreview==="actual"&&roleCapabilities.effectiveRole===accountRole?localStorage.getItem(legacySavedLayoutKey):null;
       const parsed:unknown=JSON.parse(saved??legacy??"[]");
       if(!Array.isArray(parsed))return [];
       return parsed.filter((x):x is LectrisSavedLayout=>x!==null&&typeof x==="object"&&typeof x.id==="string"&&typeof x.name==="string"&&Array.isArray(x.pinned)&&(x.mode==="standard"||x.mode==="lesson"||x.mode==="focus")).slice(0,12)
         .map(p=>({...p,name:p.name.slice(0,40),pinned:normalizeToolbarPins(p.pinned,tools.map(t=>t.id))}));
     }catch{return []}
-  },[savedLayoutChoice,lectrisSavedLayoutKey,sharedSavedLayoutKey,applicationServices,legacySavedLayoutKey,toolbarPreview,roleCapabilities.effectiveRole,accountRole]);
+  },[savedLayoutChoice,lectrisSavedLayoutKey,sharedSavedLayoutKey,false,legacySavedLayoutKey,toolbarPreview,roleCapabilities.effectiveRole,accountRole]);
   const setLectrisSavedLayouts=(change:(previous:LectrisSavedLayout[])=>LectrisSavedLayout[])=>{
     if(!canEdit)return;
     const layouts=change(lectrisSavedLayouts);
@@ -2909,7 +2870,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!canChangeBoardMetadata)return;
     const next={...lectrisBoardOrganization,subject:normalizeLektrusSubject(subject)};
     setLectrisBoardOrganization(next);
-    if(authorityEditor){persistVNextMetadata({subject:next.subject});return}
+
     // The self-hosted document save updates the shared catalogue in the same transaction.
     if(!demoMode&&!selfhostMode)queueLectrisBoardOrganization(authUser.id,boardSummary.id,next);
     // An untouched worksheet follows the classroom subject. The first written
@@ -2928,52 +2889,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
     }
   };
-  function applyVNextMetadata(value:VNextBoardMetadata){
-    if(value.revision<metadataRevision.current)return;
-    metadataRevision.current=value.revision;
-    if(!metadataTitleEditing.current)setTitle(value.title);
-    setLectrisBoardOrganization(current=>current.subject===value.subject?current:{...current,subject:normalizeLektrusSubject(value.subject)});
-    setBoardBackground(current=>{const next=normalizeBoardBackground(value.background);return current.mode===next.mode&&current.color===next.color&&current.opacity===next.opacity?current:next});
-    setBackgroundIsShared(value.backgroundShared);
-    setAuthorityMetadataReady(true);
-  }
-  function persistVNextMetadata(patch:VNextMetadataPatch){
-    if(!authorityEditor||!applicationServices||!authorityMetadataReady)return;
-    metadataSerial.current++;
-    const queued=metadataQueue.current;
-    metadataQueue.current={...queued,...patch,...(queued?.background||patch.background?{background:{...queued?.background,...patch.background}}:{})};
-    if(metadataWrite.current)return;
-    metadataWrite.current=true;
-    void (async()=>{
-      try{while(metadataQueue.current){const next=metadataQueue.current;metadataQueue.current=null;
-        const value=await selfhostVNextMetadata(boardSummary.id,authorityEditor.epoch,next);
-        if(!metadataQueue.current&&boardMounted.current)applyVNextMetadata(value);
-      }}catch(error){metadataQueue.current=null;if(boardMounted.current){setNotice(error instanceof Error?error.message:"Не удалось сохранить настройки");
-        try{applyVNextMetadata(await selfhostVNextMetadata(boardSummary.id,authorityEditor.epoch))}catch{/* Next poll retries. */}}}
-      finally{metadataWrite.current=false;metadataSerial.current++}
-    })();
-  }
-  useEffect(()=>{
-    if(!applicationServices||!authorityEditor)return;
-    let active=true,running=false;
-    const read=async()=>{
-      if(!active||running||metadataWrite.current||document.hidden)return;
-      running=true;const serial=metadataSerial.current;
-      try{const value=await selfhostVNextMetadata(boardSummary.id,authorityEditor.epoch);
-        if(active&&!metadataWrite.current&&serial===metadataSerial.current)applyVNextMetadata(value);
-      }catch{/* Leave the last confirmed settings visible. */}finally{running=false}
-    };
-    void read();const timer=setInterval(()=>void read(),3000);
-    document.addEventListener("visibilitychange",read);
-    return()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",read)};
-  },[applicationServices,authorityEditor,boardSummary.id]);
   const mathematicalSubjectTools=useMemo(()=>subjectToolsFor(lectrisBoardOrganization.subject)
     .filter(entry=>realBoardUI||entry.id.startsWith("subject-task-")),[lectrisBoardOrganization.subject,realBoardUI]);
   const [view, setView] = useState<View>(() => {
     if (!realBoardUI) return initial.data.view;
     try {
       const raw = localStorage.getItem(viewStorageKey)
-        ?? (authorityEditor?.imported ? localStorage.getItem(viewerKey+".view") : null);
+        ;
       if (!raw) return initial.data.view;
       const saved = JSON.parse(raw) as Partial<View>;
       if (
@@ -3121,39 +3043,18 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
   const remoteLiveCleanup=useRef(new Map<string,ReturnType<typeof setTimeout>>());
   const itemsRef = useRef(items);
-  const authorityGesture=useRef<{gesture:Gesture;move:ReturnType<typeof beginBoardAppAuthorityMove>|null}|null>(null);
-  const writableStickers=useMemo(()=>authorityEditor?.nativeObjects?items.filter(item=>
-    item.kind==="sticky"&&!item.hidden&&!item.locked&&(!isStudent||item.createdBy===authUser.id)):[],
-    [items,authorityEditor,isStudent,authUser.id]);
-  type StickerGesture=NonNullable<ReturnType<typeof beginStickerGesture>>;
-  const pendingSticker=useRef<StickerGesture|null>(null);
-  const authorityInkPointer=useRef<{sticker?:StickerGesture;id:number;kind:"draw"|"cut";last:Point;touch:boolean}|null>(null);
-  const [subjectEdits]=useState(createSubjectEdits);
-  const [,refreshAuthority]=useState(0);
   // Child canvas layout effects and SVG commits precede this callback.
-  useLayoutEffect(()=>{authorityEditor?.rendered?.(items)},[authorityEditor,items]);
   useLayoutEffect(()=>{
-    if(!authorityEditor)return;
-    const apply=()=>{
-      applyAuthorityFrame(authorityEditor.getItems(),authorityEditor.session.status().state,frame=>{
-        const next=subjectEdits.paint(frame);
-        itemsRef.current=next;setItems(next);
-      });
-      refreshAuthority(n=>n+1);
-    };
-    const unsubscribe=authorityEditor.subscribe(apply);apply();
-    return ()=>{unsubscribe();subjectEdits.dispose();pendingSticker.current?.cancel();pendingSticker.current=null;const active=authorityGesture.current;authorityGesture.current=null;try{active?.move?.finish()}catch{/* session retains recovery */}};
-  },[authorityEditor]);
+    return;
+
+
+
+  },[]);
   useEffect(()=>{
-    if(!authorityEditor||!isAuthorityGestureNotice(notice.message))return;
-    const reconcile=()=>{
-      const session=authorityEditor.session;
-      const message=authorityGestureNotice(session.status(),session.canStartGesture(tool==="eraser"?"cut":"draw"));
-      setNoticeState(current=>isAuthorityGestureNotice(current.message)&&current.message!==message?
-        {...current,message}:current);
-    };
-    const stop=authorityEditor.subscribe(reconcile);reconcile();return stop;
-  },[authorityEditor,notice.message,tool]);
+    return;
+
+
+  },[notice.message,tool]);
   const detachedEditorOrigin=useRef<{base:Item;existing:boolean}|null>(null);
   const markDetachedEditor=(item:Item)=>{
     const stored=itemsRef.current.find(candidate=>candidate.id===item.id);
@@ -3166,7 +3067,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const canEditFractionDefinition=(item:Item|null|undefined)=>canEdit&&
     canEditMathDefinition(item,authUser.id,isStudent,isBoardOwner);
   const openFractionEditor=(item:Item)=>{
-    if(authorityEditor&&!canUseMathSubjects)return;
+
     if(!canEditFractionDefinition(item)){setNotice("Редактирование дроби доступно преподавателю или её автору");return;}
     markDetachedEditor(item);setFractionEditorId(item.id);
   };
@@ -3397,10 +3298,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // The pupil's own operations survive incoming collaborator snapshots.
   // Every participant on a shared board needs a local action history that
   // survives server revisions; snapshot history remains for offline/demo.
-  const usePersonalUndo=documentSyncEnabled||!!authorityEditor||(isStudent&&!isBoardOwner);
+  const usePersonalUndo=documentSyncEnabled||(isStudent&&!isBoardOwner);
   const personalHistory=useRef<{entries:PersonalBoardEdit[];cursor:number}>({entries:[],cursor:0});
-  const personalUndoAvailable=()=>authorityEditor?authorityEditor.session.canUndo():personalHistory.current.cursor>0;
-  const personalRedoAvailable=()=>authorityEditor?authorityEditor.session.canRedo():personalHistory.current.cursor<personalHistory.current.entries.length;
+  const personalUndoAvailable=()=>(personalHistory.current.cursor>0);
+  const personalRedoAvailable=()=>(personalHistory.current.cursor<personalHistory.current.entries.length);
 
   const [fingerprintReader]=useState(createDocumentFingerprintReader);
   type WorkPhase="fingerprint"|"draft_serialize"|"revision_receive"|"eraser_geometry"|"eraser_frame"|"eraser_finish"|"ink_raster"|"long_task";
@@ -3583,7 +3484,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   }, []);
   // Read recent server revisions once on entry, without blocking board rendering.
   useEffect(()=>{
-    if(layoutEditing||!historyEnabled||applicationServices)return;
+    if(layoutEditing||!historyEnabled)return;
     let active=true;
     let previousVersion:number|null=null;
     try{
@@ -3601,11 +3502,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       setRecentChangesOpen(false);
     }).catch(()=>{/* The full history remains available manually. */});
     return()=>{active=false};
-  },[boardSummary.id,historyVisitKey,historyEnabled,layoutEditing,applicationServices]);
+  },[boardSummary.id,historyVisitKey,historyEnabled,layoutEditing,false]);
 
   // Mark server revisions seen when the user actually leaves this board.
   useEffect(()=>{
-    if(applicationServices)return;
+
     const markSeen=()=>{
       const version=remoteVersion.current;
       if(version===null||!Number.isSafeInteger(version)||version<0)return;
@@ -3613,7 +3514,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     };
     window.addEventListener("pagehide",markSeen);
     return()=>{markSeen();window.removeEventListener("pagehide",markSeen)};
-  },[historyVisitKey,applicationServices]);
+  },[historyVisitKey,false]);
 
   // Viewport is personal UI state, not shared board content. Persist it separately
   // so reopening or refreshing a board returns this user to the exact same place
@@ -4148,7 +4049,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // Ink and erasing have their own durable checkpoints during the gesture.
   // This effect handles completed object edits and in-progress text.
   useEffect(() => {
-    if (authorityEditor || saveBlocked || membershipWrite.current.reconciling || gesture.current || eraserSession.current) return;
+    if ((saveBlocked) || membershipWrite.current.reconciling || gesture.current || eraserSession.current) return;
     const data: DocumentData = packDocumentInk({
       version: 1,
       title,
@@ -4268,11 +4169,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     };
   },[boardRealtimeAwake,boardSummary.id,demoMode,layoutEditing,flushSave,selfhostMode]);
   const exportSyncJournal=async()=>{
-    if(!showAdminControls||!(applicationServices||selfhostMode&&!demoMode)||layoutEditing)return;
+    if(!showAdminControls||!((selfhostMode&&!demoMode))||layoutEditing)return;
     try{
       const journal=await selfhostExportBoardSync(boardSummary.id);
-      const localTiming=authorityEditor?.readTiming?.();
-      const report=localTiming&&journal&&typeof journal==="object"?{...journal,client_timing:localTiming}:journal;
+      const report=(journal);
       const saved=await saveExport(new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),"lektrus-sync-"+boardSummary.id+"-"+new Date().toISOString().slice(0,10)+".json");
       if(saved)setNotice("Журнал синхронизации выгружен");
     }catch{setNotice("Не удалось выгрузить журнал синхронизации");}
@@ -4289,32 +4189,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   useEffect(()=>{
     if(layoutEditing||!discussionEnabled||!boardRealtimeAwake)return;
     const refresh=()=>{void refreshDiscussions().catch(()=>{})};
-    if(applicationServices){
-      // Comments are independent of ink. Poll only while mounted/visible,
-      // never subscribe to the Legacy socket for chat notifications.
-      let active=true,timer:ReturnType<typeof setTimeout>|undefined,seen:Set<string>|null=null;
-      const poll=async()=>{
-        try{
-          if(!document.hidden){
-            const rows=await listBoardComments(boardSummary.id);
-            if(!active)return;
-            if(seen&&!chatOpenRef.current){
-              const previous=seen;
-              const added=rows.filter(row=>!previous.has(row.id)&&row.author_id!==authUser.id).length;
-              if(added)setChatUnread(value=>Math.min(99,value+added));
-            }
-            seen=new Set(rows.map(row=>row.id));setDiscussionRows(rows);
-          }
-        }catch{/* Retry without changing the last confirmed chat. */}
-        finally{if(active)timer=setTimeout(poll,5000)}
-      };
-      void poll();return()=>{active=false;clearTimeout(timer)};
-    }
+
     return subscribeBoardComments(boardSummary.id,()=>{
       if(!chatOpenRef.current)setChatUnread(value=>Math.min(99,value+1));
       refresh();
     },refresh);
-  },[boardSummary.id,authUser.id,discussionEnabled,layoutEditing,refreshDiscussions,boardRealtimeAwake,applicationServices]);
+  },[boardSummary.id,authUser.id,discussionEnabled,layoutEditing,refreshDiscussions,boardRealtimeAwake,false]);
   useEffect(()=>{
     const requested=new URLSearchParams(window.location.search).get("discussion");
     if(requested){setDiscussionFocusId(requested);void openDiscussions(requested)}
@@ -4351,14 +4231,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       setNotice(permissionDraftExitNotice,10000);
       return;
     }
-    if(authorityEditor){
-      if(metadataWrite.current||metadataQueue.current){setNotice("Дождитесь сохранения настроек доски.");return;}
-      const s=authorityEditor.session.status();
-      if(s.pointer||s.pendingDraw||s.move||s.erase||s.history.pending||s.inFlight||!s.recovered||s.state!=="online"){
-        setNotice("Дождитесь подтверждения операций нового движка.");return;
-      }
-      if(logout)onLogout();else onBackToBoards();return;
-    }
+
     if(demoMode){onBackToBoards();return;}
     setLeavingBoard(true);
     try{
@@ -4417,32 +4290,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const openHistory=async()=>{
     if(!historyEnabled){setNotice("История версий доступна зарегистрированным участникам при серверной синхронизации");return}
     setHistoryOpen(true);setHistoryBusy(true);setHistoryError("");
-    setSnapshotNotice("");
-    try{if(applicationServices)setVnextHistory(await listVNextHistory(boardSummary.id,100));
-      else setHistoryRows(await listBoardHistory(boardSummary.id,100))}
+    try{setHistoryRows(await listBoardHistory(boardSummary.id,100))}
     catch(error){setHistoryError(error instanceof Error?error.message:"Не удалось загрузить историю")}
     finally{setHistoryBusy(false)}
   };
-  const copySnapshot=async(entry?:VNextHistoryEntry)=>{
-    if(!authorityEditor||!snapshotAccess||historyBusy)return;
-    setSnapshotNotice("");
-    if(!entry&&(editing||metadataWrite.current||metadataQueue.current||
-        !authorityEditor.session.canStartGesture("objectMove")||authorityEditor.session.status().inFlight)){
-      setSnapshotNotice("Завершите редактирование и дождитесь подтверждения изменений.");
-      return;
-    }
-    const label=entry?`версию №${entry.last_sequence}`:"текущее подтверждённое состояние";
-    if(!window.confirm(`Сохранить ${label} в отдельную личную доску? Копия займёт место в вашем тарифе. Исходная доска останется без изменений.`))return;
-    setHistoryBusy(true);setCopyingSnapshot(true);
-    try{
-      const result=await copyVNextSnapshot(boardSummary.id,snapshotAccess.epoch,entry?.id);
-      setSnapshotNotice(`В списке досок появилась «${result.title}». Доступ есть только у вас.`);
-    }catch(error){
-      setSnapshotNotice(error instanceof Error?error.message:"Не удалось создать копию. Проверьте список досок.");
-    }finally{setHistoryBusy(false);setCopyingSnapshot(false)}
-  };
   const restoreHistoryVersion=async(entry:BoardHistoryEntry)=>{
-    if(authorityEditor)return;
+
     if(!canEdit||!membershipCanSend()){setNotice("У вас доступ только для просмотра");return}
     if(isStudent&&!isBoardOwner){setNotice("Восстановление всей доски доступно только владельцу или преподавателю");return}
     if(!window.confirm(`Восстановить версию №${entry.version}? Текущее состояние останется в истории после следующего сохранения.`))return;
@@ -4491,7 +4344,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const display = (next: Item[],immediate=false) => {
-    if(authorityEditor){setNotice("Команда пока не подключена к новому движку.");return;}
+
     journalActivity.current();
     const synced = syncBoundConnectors(next);
     const active=gesture.current;
@@ -4646,7 +4499,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       : itemsRef.current,
   });
   const applyDocument = (data: DocumentData, fromRemote = false) => {
-    if(authorityEditor){setNotice("Замена документа недоступна в авторитетном режиме.");return false;}
+
     // An old async import/history callback may finish AFTER regrant. It must
     // not mutate the new local model and trigger a new epoch's autosave.
     if(!fromRemote&&(!canEdit||!membershipCanSend())){
@@ -4679,15 +4532,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if (!fromRemote) flushSave();
     return true;
   };
-  const nativeImport=applicationServices&&!!authorityEditor?.nativeObjects&&!authorityEditor.imported&&
-    canEdit&&isBoardOwner&&!isStudent&&!authUser.isGuest;
   const importBoard = async (file: File) => {
-    if (importBusy||demoMode&&!nativeImport) return;
+    if (importBusy||demoMode) return;
     if (!canEdit||!membershipCanSend()) { setNotice("У вас доступ только для просмотра"); return; }
     if (isStudent&&!isBoardOwner) { setNotice("Импорт с заменой доски доступен только владельцу или преподавателю"); return; }
     setImportBusy(true);
-    const expected=authorityEditor?{epoch:authorityEditor.epoch,head:authorityEditor.session.status().sequence,
-      revision:metadataRevision.current}:undefined;
     try {
       if (file.size > 120 * 1024 * 1024) throw new Error("Файл больше 120 МБ");
       const raw = await file.text();
@@ -4717,39 +4566,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       } catch {
         data = parseDocument(raw);
       }
-      if(authorityEditor&&expected){
-        const ready=()=>boardMounted.current&&nativeImport&&authorityMetadataReady&&!metadataWrite.current&&
-          !metadataQueue.current&&!editing&&!gesture.current&&metadataRevision.current===expected.revision&&
-          authorityEditor.session.canStartGesture("objectMove")&&authorityEditor.session.status().inFlight===0&&
-          authorityEditor.session.status().sequence===expected.head;
-        if(!ready())throw Error("Дождитесь сохранения изменений и повторите импорт.");
-        const assets=new Map(bundledAssets.map(asset=>[asset.id,asset]));
-        const media=new Map<string,Item>();
-        for(const item of data.items){
-          if(item.kind!=="pdf"&&item.kind!=="image")continue;
-          if(!item.assetId||!assets.get(item.assetId)?.data.startsWith("data:")||
-             media.has(item.assetId)&&media.get(item.assetId)?.kind!==item.kind)
-            throw Error("В копии отсутствует вложение или не совпадает его тип.");
-          media.set(item.assetId,item);
-        }
-        if(!window.confirm(`Заменить содержимое доски файлом «${data.title}»? Участники увидят изменения. Предыдущая версия сохранится в ваших досках как личная копия и займёт место на тарифе.`))return;
-        setNotice("Проверяем вложения и сохраняем предыдущую версию…");
-        const refs=new Map<string,StoredAttachment>();
-        for(const [key,item] of media){
-          const blob=await fetch(assets.get(key)!.data).then(r=>r.blob());
-          if(!ready()||!blob.size)throw Error("Вложение пустое или доска изменилась.");
-          const id=createId(),file=new File([blob],item.name||key,{type:item.kind==="pdf"?"application/pdf":blob.type});
-          const mime=await authorityEditor.uploadAsset(id,file);
-          refs.set(key,{assetId:id,mime});
-        }
-        if(!ready())throw Error("Доска изменилась. Проверьте её и повторите импорт.");
-        const result=await replaceNativeDocument(boardSummary.id,withStoredAttachments(data,refs),expected);
-        if(!boardMounted.current)return;
-        applyVNextMetadata(result.metadata);
-        setSelected([]);setView(data.view);
-        setNotice(`Доска импортирована. Предыдущая версия — «${result.backup?.title}» в ваших досках.`);
-        return;
-      }
+
       if (
         !window.confirm(
           `Открыть «${data.title || "Без названия"}» (${data.items.length} объектов)? Текущая доска будет заменена; её копию можно вернуть кнопкой «До импорта».`,
@@ -4819,156 +4636,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     // Native connector geometry is derived at read time. Never turn a
     // target's edit or deletion into an implicit write to another object.
-    const normalized = stampNewBoardItemAuthors(current,authorityEditor?next:syncBoundConnectors(next),authUser.id);
+    const normalized = stampNewBoardItemAuthors(current,(syncBoundConnectors(next)),authUser.id);
     if(isStudent&&!isBoardOwner&&blockedStudentObjectEdits(current,normalized,authUser.id).length){
       if(options?.objectBaseline)display(current,true);
       setNotice("Это изменение защищено преподавателем");return;
     }
-    if(authorityEditor){
-      if(authorityEditor.nativeObjects===false){setNotice("Изменение содержимого перенесённых объектов пока недоступно.");return;}
-      const session=authorityEditor.session;
-      const before=new Map(current.map(item=>[item.id,item]));
-      const after=new Map(normalized.map(item=>[item.id,item]));
-      const changes=[...new Set([...before.keys(),...after.keys()])].filter(key=>{
-        const a=before.get(key),b=after.get(key);
-        return a!==b&&JSON.stringify(a)!==JSON.stringify(b);
-      });
-      const sameIds=before.size===after.size&&[...before.keys()].every(id=>after.has(id));
-      const reordered=sameIds&&current.some((item,index)=>item.id!==normalized[index]?.id);
-      const layerOnly=sameIds&&changes.length>0&&changes.every(id=>{
-        const {groupId,hidden,...a}=before.get(id)!;
-        const {groupId:g,hidden:h,...b}=after.get(id)!;
-        return (groupId!==g||hidden!==h)&&JSON.stringify(a)===JSON.stringify(b);
-      });
-      if(layerOnly||reordered&&!changes.length){
-        if(isStudent){setNotice("Слоями управляет преподаватель.");return;}
-        const retired=session.setLayout(layoutFor(normalized));
-        void retired.catch(error=>setNotice(String(error)));
-        return retired;
-      }
-      if(!changes.length)return;
-      const edits=[],strokes:import("./inkVNextSelection").SelectionEdit[]=[];
-      for(const id of changes){
-        const old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
-        const candidate=(item??old)!;
-        if(isInkItem(candidate)){
-          const stroke=session.getConfirmedInk(id);
-          if(old&&(!stroke?.finished||old.locked)||!old&&stroke||session.isLockedInk(id)||
-             old&&item&&(old.kind!==item.kind||old.groupId!==item.groupId||old.hidden!==item.hidden||
-               old.locked!==item.locked||isStudent&&stroke?.author!==authUser.id)){
-            setNotice("Штрих изменился или защищён.");return;
-          }
-          const angle=(candidate.rotation??0)*Math.PI/180;
-          const cx=candidate.width/2,cy=candidate.height/2,cos=Math.cos(angle),sin=Math.sin(angle);
-          strokes.push({id,generation:stroke?.generation??0,reshape:!!old&&!!item,kind:candidate.kind==="marker"?"marker":"pen",
-            color:candidate.color??"#000000",weight:candidate.weight??3,
-            ...(item?.inkMasks?.length?{masks:transformMasks(item.inkMasks,p=>angle?[candidate.x+cx+(p[0]-cx)*cos-(p[1]-cy)*sin,candidate.y+cy+(p[0]-cx)*sin+(p[1]-cy)*cos]:[p[0]+candidate.x,p[1]+candidate.y])}:{}),
-            points:(item?.points??[]).map(p=>angle
-              ?[candidate.x+cx+(p.x-cx)*cos-(p.y-cy)*sin,candidate.y+cy+(p.x-cx)*sin+(p.y-cy)*cos] as const
-              :[p.x+candidate.x,p.y+candidate.y] as const)});
-          continue;
-        }
-        if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction","instrument","comment","linkmedia"].includes((item??old)!.kind)||
-          (old?(!pose?.body||old.kind!=="connector"&&(old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text&&!subjectEdits.active(id))):!!pose)||
-          (isStudent&&(["image","pdf","formula","table","frame","cover","fraction","linkmedia","comment"].includes((item??old)!.kind)||["chem-atom","physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes((item??old)!.graphFigureId??"")))){
-          setNotice("Эта команда недоступна на новой доске.");return;
-        }
-        const studyFields: string[]=(item??old)!.kind==="checklist"?["checklistDone"]:
-          (item??old)!.kind==="quiz"?["quizSelected","quizRevealed"]:
-          (item??old)!.kind==="flashcard"?["flashcardFlipped","flashcardMastery"]:
-          old?.graphFigureId==="physics-forces"?["scienceMechanics"]:
-          old?.graphFigureId==="physics-optics"?["scienceOptics"]:
-          old?.graphFigureId==="physics-circuit-free"?["scienceCircuit"]:
-          old?.graphFigureId==="chem-periodic"?["sciencePeriodicHighlights","sciencePeriodicLayout"]:
-          old?.graphFigureId==="chem-experiment-free"?["scienceLabBench"]:
-          old?.subjectBoardEntries?["subjectBoardEntries"]:old?.schoolDiagram?["schoolDiagram"]:
-          (item??old)!.kind==="graph"&&!["lektrus-chart","physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic","physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes(old?.graphFigureId??"")?["graphPoints","graphSegments","graphAngles","graphCircles","graphPolygons","graphTriangleLines","graphTriangleVertex","graphMidpoints","graphConstraints","graphFreePathStart","graphGrid","graphSnap","graphMagneticSnap","graphAxisLabelScale","graphXMin","graphXMax","graphYMin","graphYMax","graphRotationX","graphRotationY"]:[];
-        const studentStudy=isStudent&&studyFields.length>0&&!!old&&!!item&&old.kind===item.kind&&
-          !old.locked&&!!pose?.body&&Object.keys({...old,...item}).every(field=>
-            studyFields.includes(field)||JSON.stringify(old[field as keyof Item])===JSON.stringify(item[field as keyof Item]));
-        if(isStudent&&studyFields.length&&!studentStudy){
-          setNotice("Изменять структуру задания может преподаватель");return;
-        }
-        let durable=item??{...old!,hidden:true};
-        if(old?.kind==="connector"&&pose?.body){
-          const raw={...pose.body,id,x:pose.x,y:pose.y} as Item;
-          const edit=nativeConnectorEdit(raw,old,item,current);
-          if(!edit){setNotice("Линия изменилась у другого участника.");return;}
-          durable=edit;
-        }
-        if(studentStudy&&pose?.body&&item){
-          const canonical={...pose.body,id,x:pose.x,y:pose.y} as Item;
-          if(!subjectEdits.active(id)&&Object.keys({...canonical,...old}).some(field=>field!=="groupId"&&JSON.stringify(old![field as keyof Item])!==JSON.stringify(canonical[field as keyof Item]))){
-            setNotice("Задание изменилось у другого участника. Повторите действие.");return;
-          }
-          durable={...canonical,...Object.fromEntries(studyFields.map(field=>[field,item[field as keyof Item]]))};
-        }
-        const {id:key,x,y,groupId,...body}=durable;
-        // Layout owns groups and visibility. body.hidden is a deletion tombstone.
-        if(item)delete body.hidden;
-        // Ordinary duplicate and clipboard commands explicitly clear locks.
-        // Lock mutation on an existing object still requires its own policy.
-        if(!old&&body.locked===false)delete body.locked;
-        if(!old&&body.kind==="text"&&body.color===undefined)body.color="#202124";
-        if(!old&&body.kind==="connector"){
-          body.arrowHeadStyle??="triangle";
-          body.arrowHeadSize??=8;
-        }
-        if(body.kind==="quiz"&&body.quizSelected===-1)delete body.quizSelected;
-        if(body.kind==="graph"){
-          body.color??="#4267ce";
-          if(body.schoolDiagram||body.subjectBoardEntries||body.graphFigureId?.startsWith("chem-")){
-            try{parseDocument(JSON.stringify({version:1,title:"",view:{x:0,y:0,zoom:1},items:[{...body,id:key,x,y}]}))}
-            catch(error){setNotice(String(error));return;}
-          }
-        }
-        const allowed=new Set(["kind","createdBy","width","height","rotation","text","hidden","locked",
-          ...(body.kind==="pdf"?["assetId","name","mime","pdfPage"]:body.kind==="image"?["assetId","name","mime","imageSourceAspect","imageCrop"]:
-            body.kind==="connector"?["color","weight","connectorStart","connectorEnd","connectorStartBinding","connectorEndBinding","connectorStyle","connectorRouting","arrowHeadStyle","arrowHeadSize"]:
-            body.kind==="instrument"?["instrumentType","instrumentScale"]:
-            body.kind==="linkmedia"?["mediaUrl","mediaTitle"]:
-            body.kind==="comment"?["color","commentTargetId","resolved"]:
-            body.kind==="cover"?["color","fontSize","coverOpen","coverOpacity"]:
-            body.kind==="checklist"?["color","fontSize","checklistItems","checklistDone"]:
-            body.kind==="quiz"?["color","fontSize","quizOptions","quizCorrect","quizSelected","quizRevealed","quizExplanation"]:
-            body.kind==="flashcard"?["color","fontSize","flashcardBack","flashcardFlipped","flashcardMastery"]:
-            body.kind==="graph"?["color","subjectBoardEntries","subjectBoardStandalone","schoolDiagram",
-              "scienceReagents","scienceEnvironment","scienceExperimentStage","scienceLabBench","scienceOrganicAnnotations",
-              "scienceOrganicShowSystematic","scienceOrganicShowTrivial","scienceReactionConditions","scienceReactionDomain",
-              "scienceReactionSteps","graphFigureId","graphExpression","graphTriangleVertex","graphFreePathStart","graphIntervalStartClosed","graphIntervalEndClosed","graphConnectPoints","graphGrid","graphShowLabels","graphSnap","graphMagneticSnap","graphAxisLabels","graphShowCurve","graphProjections","graphShowArea","graphRotationX","graphRotationY","graphA","graphB","graphC","graphXMin","graphXMax","graphYMin","graphYMax","graphAxisLabelScale","graphAxisLabelStep","graphGridStep","graphPurpose","graphAxisMode","graphType","graphTriangleInputMode","graphPoints","graphSegments","graphAngles","graphCircles","graphPolygons","graphMidpoints","graphConstraints","graphParallelMarks","graphTriangleLines","graphGivenSides","graphGivenAngles","chartStyle","chartEntries","scienceMechanics","scienceOptics","scienceCircuit","scienceAtomModel","sciencePeriodicHighlights","sciencePeriodicLayout","sciencePeriodicShowNames"]:
-            body.kind==="fraction"?["color","fractionMode","fractionNumerator","fractionDenominator"]:
-            body.kind==="frame"?["color","presentationOrder","notes"]:
-            body.kind==="table"?["color","name","tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"]:
-            ["color","shapeType","fontSize","lineHeight","fontWeight","fontStyle","textAlign","textDecoration","textList",
-              ...(body.kind==="sticky"?["stickerInk"]:[])])]);
-        if(Object.entries(body).some(([field,value])=>value!==undefined&&!allowed.has(field))||
-           (isStudent&&old&&old.createdBy!==authUser.id&&!studentStudy)||body.text.includes("\0")){
-          setNotice("Эта команда недоступна на новой доске.");return;
-        }
-        if(!fitsAuthorityObject(body)){
-          setNotice("Слишком большой объект. Разделите его на части.");return;
-        }
-        edits.push({id:key,generation:pose?.generation??0,x,y,body});
-      }
-      // New objects normally append. A frame wrapped around an existing
-      // selection must be inserted below it, in the same journal transaction.
-      const firstAdded=normalized.findIndex(item=>!before.has(item.id));
-      const needsLayout=firstAdded>=0&&normalized.some((item,index)=>index>=firstAdded&&
-        (before.has(item.id)||!!item.groupId||!!item.hidden));
-      if(needsLayout&&isStudent){setNotice("Слоями управляет преподаватель.");return;}
-      const draft=changes.length===1&&edits.length===1&&before.has(changes[0])?after.get(changes[0]):undefined;
-      const retired=draft&&liveStudyEdit(before.get(draft.id),draft)
-        ?subjectEdits.submit(session,draft,edits[0],()=>{
-          if(!boardMounted.current)return;
-          applyAuthorityFrame(authorityEditor.getItems(),authorityEditor.session.status().state,frame=>{
-            const shown=subjectEdits.paint(frame);
-            itemsRef.current=shown;setItems(shown);
-          });
-        })
-        :session.setObjects(edits,strokes,changes,needsLayout?layoutFor(normalized):undefined);
-      void retired.catch(error=>setNotice(String(error)));
-      return retired;
-    }
+
     // Most drawing gestures only add/remove strokes. Compare identities first,
     // and serialize only genuinely changed items instead of megabytes of ink.
     const baseline = options?.previousItems??options?.objectBaseline??(usePersonalUndo?current:history.current[index.current]);
@@ -5107,13 +4780,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const current=itemsRef.current.find(item=>item.id===id&&item.kind==="image");
     if(!current||current.imageCrop||current.hidden||current.assetId!==assetId||!canCropImage(current)||
        !Number.isFinite(sourceAspect)||sourceAspect<=0)return;
-    if(authorityEditor){
-      const pose=authorityEditor.session.getConfirmedObjectPose(id);
-      if(!authorityEditor.nativeObjects||isStudent||sourceAspect<1/8192||sourceAspect>8192||
-         !pose?.body||pose.body.assetId!==assetId||pose.body.locked||pose.body.hidden||pose.body.imageCrop||
-         pose.x!==current.x||pose.y!==current.y||pose.body.width!==current.width||pose.body.height!==current.height||
-         (pose.body.rotation??0)!==(current.rotation??0))return;
-    }
+
     const reframe=crop?placeImageCrop(current,crop):current;
     const visibleRatio=sourceAspect*(crop?.width??1)/(crop?.height??1);
     const fitted=fitImageFrameAspect(reframe,visibleRatio);
@@ -5131,11 +4798,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     textEditSession.current=null;
     if(!editedItem||editedItem.locked||!canEdit){setEditing(null);return;}
     const value=cancel?session.before:draftRef.current;
-    if(authorityEditor&&(cancel||editedItem.text!==session.before)){
-      if(!cancel)setNotice("Текст изменился у другого участника. Скопируйте свой вариант перед выходом.");
-      if(!cancel){textEditSession.current=session;return;}
-      setEditing(null);return;
-    }
+
     const nextText = editedItem.kind === "frame"
       ? value.replace(/\s*\n+\s*/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 120)
       : value;
@@ -5152,7 +4815,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setEditing(null);
   };
   const startEdit = (item: Item) => {
-    if(authorityEditor?.nativeObjects===false){setNotice("Изменение текста перенесённых объектов пока недоступно.");return;}
+
     if (!canEdit) { setNotice("У вас доступ только для просмотра"); return; }
     if (item.kind !== "text" && item.kind !== "frame" && item.kind !== "comment") return;
     const stored=itemsRef.current.find(candidate=>candidate.id===item.id)??item;
@@ -5170,11 +4833,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
   const undo = (direction: number) => {
     if (gesture.current || !canEdit || !membershipCanSend() || boardResumePendingRef.current) return;
-    if(authorityEditor){
-      const s=authorityEditor.session;
-      if(direction<0?s.canUndo():s.canRedo())void (direction<0?s.undo():s.redo()).catch(error=>setNotice(String(error)));
-      return;
-    }
+
     if(usePersonalUndo){
       const stack=personalHistory.current;
       const step=direction<0?stack.cursor-1:stack.cursor;
@@ -5266,7 +4925,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     y: (p.y - view.y) / view.zoom,
   });
   const generateBoardAi=async()=>{
-    if(!canCreateAssignments&&!nativeAssignments){setNotice("Создавать задания может только преподаватель с правом редактирования");return}
+    if(!canCreateAssignments){setNotice("Создавать задания может только преподаватель с правом редактирования");return}
     setBoardAiGenerating(true);
     try{
       await loadCurriculumSubjectModel();
@@ -5278,7 +4937,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }finally{setBoardAiGenerating(false)}
   };
   const insertBoardAi=async()=>{
-    if(!canCreateAssignments&&!nativeAssignments){setNotice("Создавать задания может только преподаватель с правом редактирования");return}
+    if(!canCreateAssignments){setNotice("Создавать задания может только преподаватель с правом редактирования");return}
     if(!canEdit||!boardAiPreview.length)return;
     const rect=board.current?.getBoundingClientRect();if(!rect)return;
     const center=world({x:rect.width/2,y:rect.height/2});
@@ -5289,29 +4948,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       text:title,checklistItems:boardAiPreview,checklistDone:Array(boardAiPreview.length).fill(false),
       fontSize:16,color:"#5355c9"
     };
-    if(authorityEditor){
-      if(!nativeAssignments||boardAiGenerating)return;
-      if(title.length>200||boardAiPreview.length>40||boardAiPreview.some(row=>row.length>2000)){
-        setNotice("Сократите заголовок или разделите задания на части.");return;
-      }
-      setBoardAiGenerating(true);
-      try{
-        const saved=commit([...itemsRef.current,item]);
-        if(!saved)return;
-        await saved;
-        if(!boardMounted.current)return;
-      }catch{return} // commit reports the rejection and retains the preview
-      finally{if(boardMounted.current)setBoardAiGenerating(false)}
-    }else commit([...itemsRef.current,item]);
+    commit([...itemsRef.current,item]);
     fitToBounds(boardItemBounds([item]),120);
     setSelected([item.id]);setTool("select");setBoardAiOpen(false);setBoardAiPreview([]);
     setNotice(`AI добавил задания на доску · ${boardAiPreview.length}`);
   };
 
   const aiTransferHandledRef = useRef<string|null>(null);
-  const transferReady=authorityEditor
-    ?nativeAssignments&&authorityEditor.getItems()!=null&&authorityEditor.session.canStartGesture("objectMove")
-    :!demoMode&&canCreateAssignments;
+  const transferReady=(!demoMode&&canCreateAssignments);
   useEffect(()=>{
     if(!transferReady)return;
     const transfer=peekAiBoardTransfer();
@@ -5322,17 +4966,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const center=world({x:rect.width/2,y:rect.height/2});
     const created=createAiBoardItems(transfer.draft,center,createId);
     if(!created.length){aiTransferHandledRef.current=null;setNotice("Не удалось разобрать AI-черновик");return}
-    const saved=commit([...itemsRef.current,...created]);
+    commit([...itemsRef.current,...created]);
     // Never consume a rejected draft or a newer transfer from another tab.
-    if(authorityEditor&&!saved)return;
+
     const complete=()=>{
       if(peekAiBoardTransfer()?.queuedAt===transfer.queuedAt)clearAiBoardTransfer();
       if(!boardMounted.current)return;
       setSelected(created.map(x=>x.id));setTool("select");
       setNotice(created.length===1?"AI-материал добавлен на доску":`AI-материалы добавлены на доску · ${created.length}`);
     };
-    if(saved)void saved.then(complete).catch(()=>{/* commit retains the draft and reports errors */});
-    else complete();
+    complete();
   },[boardSummary.id,transferReady]);
 
   const zoom = (factor: number, anchor?: Point) => {
@@ -5371,7 +5014,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     async function applyItems(next:Item[]){
       if(!boardMounted.current)throw Error("Доска закрыта.");
       const saved=commit(next);
-      if(authorityEditor&&!saved)throw Error("Изменения не внесены. Проверьте права и состояние доски.");
+
       await saved;
     }
     try{
@@ -5461,10 +5104,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           else{await applyItems(mutation.items);setSelected([]);respond(`Удалил ${mutation.matches.length} ${mutation.matches.length===1?"элемент":"элементов"}.`);}
         }
       }else if(command.kind==="history"){
-        if(applicationServices){
-          const {entries}=await listVNextHistory(boardSummary.id,40);
-          respond(entries.length?entries.map(e=>`${e.author} · №${e.first_sequence}–${e.last_sequence} · операций ${e.operation_count}`).join("\n"):"В журнале пока нет записей.");
-        }else if(remoteEnabled){
+        if(remoteEnabled){
           try{respond(summarizeBoardActivity(await listBoardActivity(boardSummary.id,40)))}
           catch{respond("Не удалось получить серверную историю изменений. Проверьте соединение или откройте историю доски вручную.")}
         }else{
@@ -5481,14 +5121,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           respond(`Серверная история недоступна офлайн. В локальной истории отмены ${localSteps} шагов. Последний шаг: добавлено ${added}, изменено ${changed}, удалено ${removed}; сейчас на доске ${itemsRef.current.length} элементов.`);
         }
       }else if(command.kind==="undo"||command.kind==="redo"){
-        if(authorityEditor){
-          const session=authorityEditor.session,back=command.kind==="undo";
-          if(gesture.current||!canEdit||boardResumePendingRef.current||!(back?session.canUndo():session.canRedo())){
-            respond("Сейчас это действие недоступно.");return;
-          }
-          await (back?session.undo():session.redo());
-          respond(back?"Отправил отмену действия.":"Отправил повтор действия.");return;
-        }
+
         const before=usePersonalUndo?personalHistory.current.cursor:index.current;
         undo(command.kind==="undo"?-1:1);
         respond((usePersonalUndo?personalHistory.current.cursor:index.current)===before?"Дальше в этом направлении действий нет.":command.kind==="undo"?"Последнее действие отменено.":"Действие повторено.");
@@ -5514,7 +5147,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           respond(`Создал ${created.graphFigureId==="lektrus-chart"?"диаграмму":created.kind==="sticky"?"заметку":created.kind==="shape"?"фигуру":created.kind==="checklist"?"список":created.kind==="formula"?"формулу":created.kind==="table"?"таблицу":created.kind==="quiz"?"викторину":created.kind==="flashcard"?"карточку для повторения":created.kind==="comment"?"комментарий":created.kind==="fraction"?"дробную модель":created.kind==="linkmedia"?"медиа-ссылку":created.kind==="frame"?"фрейм":created.kind==="graph"?"график функции":created.kind==="instrument"?"измерительный инструмент":created.kind==="cover"?"шторку":created.kind==="connector"?"стрелку":created.kind==="pen"?"линию карандашом":created.kind==="marker"?"линию маркером":"текстовый объект"} и выделил его.`);
         }
       }else if(/задач|упражнен|задани|тест|карточ/i.test(prompt)){
-        if(!canCreateAssignments&&!nativeAssignments){respond("Генерировать учебные материалы может только преподаватель с правом создавать задания.");return}
+        if(!canCreateAssignments){respond("Генерировать учебные материалы может только преподаватель с правом создавать задания.");return}
         const request=parseCurriculumRequest(prompt,boardAiSubject,boardAiCount,boardAiLevel,"assignment");
         if(!request.subject){respond("Не понял, по какому предмету создать материал. Уточните предмет или назовите тему точнее.");return}
         setBoardAssistantBusy(true);
@@ -5541,7 +5174,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       : [item.id];
 
   useEffect(()=>{
-    if(rollbackEditor||demoMode&&!authorityEditor||authorityEditor?.nativeObjects===false||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
     const onRequest=(request:AttachmentApprovalRequest)=>{
         if(isStudent){
           // A server snapshot restores pending uploads on a different device.
@@ -5553,7 +5186,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         }
         const decided=attachmentDecisions.get(request.requestId);
         if(!request.durable&&decided&&decided.studentId===request.studentId){attachmentApprovalRef.current?.result(decided);return;}
-        if(!authorityEditor&&attachmentExists(acknowledgedBoardData.current,request)){rememberAttachmentDecision(request,true);return;}
+        if((attachmentExists(acknowledgedBoardData.current,request))){rememberAttachmentDecision(request,true);return;}
         if(pendingApprovals.current.has(request.requestId))return;
         setAttachmentRequests(current=>current.some(x=>x.requestId===request.requestId)?current:[...current,request]);
         setNotice(`Новое вложение от ${request.studentName}`);
@@ -5570,10 +5203,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         cancelPendingAttachmentRequest(result.requestId);
         if(wasPending)setNotice(result.approved?`Преподаватель одобрил «${result.name}»`:`Преподаватель отклонил «${result.name}»`);
     };
-    const channel=authorityEditor
-      ?connectNativeAttachmentApprovalChannel(boardSummary.id,onRequest,onResult,
-         error=>setNotice(error instanceof Error?error.message:"Не удалось синхронизировать согласование"))
-      :connectAttachmentApprovalChannel(boardSummary.id,{userId:authUser.id,name:authUser.name},onRequest,onResult);
+    const channel=(connectAttachmentApprovalChannel(boardSummary.id,{userId:authUser.id,name:authUser.name},onRequest,onResult));
     attachmentApprovalRef.current=channel;
     if(acknowledgedBoardData.current)confirmAttachmentDecisions(acknowledgedBoardData.current);
     // Channel teardown after a long background interval must not discard
@@ -5592,12 +5222,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       channel.close();
       if(attachmentApprovalRef.current===channel)attachmentApprovalRef.current=null;
     };
-  },[boardSummary.id,authUser.id,authUser.name,isStudent,demoMode,boardRealtimeAwake,authorityEditor]);
+  },[boardSummary.id,authUser.id,authUser.name,isStudent,demoMode,boardRealtimeAwake]);
 
   const addMediaFile = async (file: File, position?: Point, offset = 0) => {
-    if(authorityEditor?.nativeObjects===false)throw Error("Загрузка вложений на перенесённую доску пока недоступна.");
-    if(authorityEditor&&!["image/png","image/jpeg","image/webp","application/pdf"].includes(file.type))
-      throw new Error("На новой доске можно добавить PNG, JPEG, WebP или PDF.");
+
+
     if (!canEdit) throw new Error("У вас доступ только для просмотра");
     if (file.size > 50 * 1024 * 1024) throw new Error(`${file.name}: файл больше 50 МБ`);
     const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
@@ -5632,7 +5261,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
 
     const id = createId();
-    const storedMime=authorityEditor?await authorityEditor.uploadAsset(id,file):await putAsset(id, isPdf ? file.slice(0, file.size, "application/pdf") : file, boardSummary.id, !documentSyncEnabled);
+    const storedMime=(await putAsset(id, isPdf ? file.slice(0, file.size, "application/pdf") : file, boardSummary.id, !documentSyncEnabled));
     const rect = board.current?.getBoundingClientRect();
     const center = position ?? world({ x: (rect?.width ?? 800) / 2, y: (rect?.height ?? 600) / 2 });
     const item: Item = {
@@ -5663,11 +5292,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       setNotice("Вложение отправлено преподавателю на согласование");
       return item;
     }
-    const inserted=commit([...itemsRef.current,{...item,notes:undefined,hidden:undefined}]);
-    if(authorityEditor){
-      if(!inserted)throw Error("Не удалось добавить вложение на доску.");
-      await inserted;
-    }
+    commit([...itemsRef.current,{...item,notes:undefined,hidden:undefined}]);
+
     setSelected([item.id]);
     setTool("select");
     return item;
@@ -5728,27 +5354,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
   const approveAttachmentRequest=(request:AttachmentApprovalRequest)=>{
     if(isStudent||!canEdit||boardResumePendingRef.current)return;
-    if(authorityEditor){
-      if(!request.durable||pendingApprovals.current.has(request.requestId))return;
-      const rect=board.current?.getBoundingClientRect();
-      const center=world({x:(rect?.width??800)/2,y:(rect?.height??600)/2});
-      const item:Item={id:"approved-media-"+request.requestId,kind:request.kind,
-        x:center.x-request.width/2,y:center.y-request.height/2,width:request.width,height:request.height,
-        text:"",assetId:request.assetId,name:request.name,mime:request.mime,
-        ...(request.kind==="image"?{imageSourceAspect:request.width/request.height}:{})};
-      pendingApprovals.current.set(request.requestId,request);
-      const retired=commit([...itemsRef.current,item]);
-      if(!retired){pendingApprovals.current.delete(request.requestId);return;}
-      setNotice("Сохраняем решение преподавателя…");
-      void Promise.resolve(retired).then(()=>{
-        if(!boardMounted.current)return;
-        setAttachmentRequests(current=>current.filter(x=>x.requestId!==request.requestId));
-        setSelected([item.id]);setTool("select");
-        setNotice(`Вложение «${request.name}» одобрено`);
-      }).catch(error=>{if(boardMounted.current)setNotice(String(error))})
-        .finally(()=>pendingApprovals.current.delete(request.requestId));
-      return;
-    }
+
     if(selfhostMode&&request.durable){
       const rect=board.current?.getBoundingClientRect();
       const center=world({x:(rect?.width??800)/2,y:(rect?.height??600)/2});
@@ -5782,7 +5388,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
   const rejectAttachmentRequest=(request:AttachmentApprovalRequest)=>{
     if(isStudent||!canEdit)return;
-    if((selfhostMode||authorityEditor)&&request.durable){decideServerAttachment(request,false);return;}
+    if((selfhostMode)&&request.durable){decideServerAttachment(request,false);return;}
     if(pendingApprovals.current.has(request.requestId)){setNotice("Вложение уже сохраняется на сервере");return;}
     setAttachmentRequests(current=>current.filter(x=>x.requestId!==request.requestId));
     rememberAttachmentDecision(request,false);
@@ -5790,9 +5396,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
   const openAttachmentRequest=async(request:AttachmentApprovalRequest)=>{
     try {
-      const blob=await (authorityEditor?selfhostDownloadAsset(boardSummary.id,request.assetId):readBoardAsset(request.assetId));
+      const blob=await ((readBoardAsset(request.assetId)));
       if(!blob){setNotice("Не удалось загрузить вложение для предпросмотра");return}
-      if(authorityEditor||usesEmbeddedPdf()){setAttachmentPreview({blob,name:request.name,kind:request.kind});return;}
+      if((usesEmbeddedPdf())){setAttachmentPreview({blob,name:request.name,kind:request.kind});return;}
       const url=URL.createObjectURL(blob);window.open(request.kind==="pdf"?`${url}#page=1`:url,"_blank","noopener,noreferrer");window.setTimeout(()=>URL.revokeObjectURL(url),60000);
     }catch{setNotice("Не удалось загрузить вложение для предпросмотра");}
   };
@@ -5825,11 +5431,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!item||!pdfPageCount)return;
     const nextPage = nextPdfPage(page,pdfPageCount);
     if (nextPage === (item.pdfPage ?? 1)) return nextPage;
-    const saved=commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, pdfPage: nextPage } : candidate));
-    if(authorityEditor&&!saved)return;
+    commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, pdfPage: nextPage } : candidate));
+
     const message=`PDF · страница ${nextPage}`;
-    if(saved)void saved.then(()=>setNotice(message),()=>{});
-    else setNotice(message);
+    setNotice(message);
     return nextPage;
   };
 
@@ -5847,14 +5452,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       y: item.y,
       pdfPage: Math.max(1, (item.pdfPage ?? 1) + 1),
       groupId: undefined,
-      locked: authorityEditor?undefined:false,
+      locked: (false),
     };
-    const saved=commit([...itemsRef.current, copy]);
-    if(authorityEditor&&!saved)return;
+    commit([...itemsRef.current, copy]);
+
     setSelected([copy.id]);
     const message=`Добавлена страница PDF ${copy.pdfPage} рядом`;
-    if(saved)void saved.then(()=>setNotice(message),()=>{});
-    else setNotice(message);
+    setNotice(message);
   };
 
   const spreadPdfPages = (rendered: Item, count: 3 | 5) => {
@@ -5867,12 +5471,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       copies.push({ ...deepItem(item), id: createId(), x: item.x + col * (item.width + gap), y: item.y + row * (item.height + gap), pdfPage: Math.max(1, (item.pdfPage ?? 1) + n), groupId: undefined, locked: false });
     }
     if(!copies.length)return;
-    const saved=commit([...itemsRef.current, ...copies]);
-    if(authorityEditor&&!saved)return;
+    commit([...itemsRef.current, ...copies]);
+
     setSelected([item.id, ...copies.map((copy) => copy.id)]);
     const message=`Разложено страниц PDF: ${copies.length+1}`;
-    if(saved)void saved.then(()=>setNotice(message),()=>{});
-    else setNotice(message);
+    setNotice(message);
   };
 
   // Native non-passive listener prevents browser zoom on Ctrl + wheel.
@@ -5996,68 +5599,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     return consumed;
   };
 
-  function saveStickerGesture(sticker:StickerGesture){
-    pendingSticker.current=sticker;
-    void sticker.save().catch(error=>setNotice(String(error))).finally(()=>{
-      if(pendingSticker.current!==sticker)return;
-      pendingSticker.current=null;
-      if(sticker.draw)setPreview(null);
-    });
-  }
-  const finishAuthorityInk=(completed=false)=>{
-    const active=authorityInkPointer.current;if(!active||!authorityEditor)return;
-    authorityInkPointer.current=null;
-    if(active.touch&&active.kind==="cut"&&eraserCursorElement.current)eraserCursorElement.current.style.visibility="hidden";
-    try{
-      if(active.sticker?.draw){
-        if(completed)saveStickerGesture(active.sticker);
-        else {active.sticker.cancel();setPreview(null)}
-        return;
-      }
-      if(active.kind==="draw")void authorityEditor.session.finishDraw().catch(e=>setNotice(String(e)));
-      else {
-        authorityEditor.session.finishErase();
-        if(completed&&active.sticker)saveStickerGesture(active.sticker);
-      }
-    }
-    catch(e){setNotice(String(e))}
-    finally{if(board.current?.hasPointerCapture(active.id))board.current.releasePointerCapture(active.id)}
-  };
-  const sampleAuthorityInk=(e:PE<HTMLElement>)=>{
-    const active=authorityInkPointer.current;if(!active||active.id!==e.pointerId||!authorityEditor)return false;
-    const rect=board.current?.getBoundingClientRect();
-    if(!rect)return true;
-    if(active.kind==="draw")moveInkCursor(e.clientX,e.clientY,e.pointerType,e.target);
-    else setLiveEraserCursor(e.clientX-rect.left,e.clientY-rect.top,e.pointerType,true);
-    const points: [number,number][]=[];
-    for(const sample of [...(e.nativeEvent.getCoalescedEvents?.()??[]),e]){
-      const p=world({x:sample.clientX-rect.left,y:sample.clientY-rect.top});
-      if(p.x===active.last.x&&p.y===active.last.y)continue;
-      active.last=p;points.push([p.x,p.y]);
-    }
-    if((points.length||e.type==="pointerup")&&!adminHidden){
-      const mode=active.kind==="cut"?3:tool==="marker"?2:1;
-      // The direct channel keeps the last 32 points per frame. The journal
-      // below still receives every sample, including longer coalesced runs.
-      if(motion.online)for(let i=Math.max(0,points.length-32);i<points.length-1;i++){
-        const [x,y]=points[i];
-        if(!motion.send({x,y},mode))break;
-      }
-      if(!motion.send(active.last,mode))
-        authorityEditor.cursors?.send(active.last.x,active.last.y);
-    }
-    if(active.sticker){
-      try{
-        active.sticker.append(points);
-        if(active.sticker.draw){if(points.length)setPreview(active.sticker.preview());return true}
-      }catch(error){setNotice(String(error));finishAuthorityInk();return true}
-    }
-    try{if(active.kind==="draw"){for(let i=0;i<points.length;i+=200)authorityEditor.session.appendDraw(points.slice(i,i+200))}
-      else feedEraseSamples(authorityEditor.session,points)}catch(error){setNotice(String(error));finishAuthorityInk()}
-    return true;
-  };
   const end = (cancel = false) => {
-    finishAuthorityInk();
     // Never let an old animation frame redraw a transform AFTER release,
     // pinch cancellation, tool switch or collaborator reconciliation.
     if(objectTransformFrame.current!==null){
@@ -6068,85 +5610,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const g = gesture.current;
     finishViewerPan(cancel,g?.view);
     if (!g) return;
-    if(authorityEditor&&(g.mode==="resize"||g.mode==="rotate")){
-      gesture.current=null;
-      setPreview(null);setAuthorityGroupPreview([]);clearGuides();
-      if(board.current?.hasPointerCapture(g.pointer))board.current.releasePointerCapture(g.pointer);
-      if(cancel||!canEdit||!authorityEditor.nativeObjects)return;
-      if(g.transformItems&&g.authorityGroupGenerations){
-        if(!g.authorityGroupPreview)return;
-        const next=finishNativeBoardGroup(authorityEditor.session,g.transformItems,itemsRef.current,
-          g.authorityGroupPreview,g.authorityGroupGenerations,g.mode,isStudent,authUser.id);
-        if(next===null){setNotice("Группа изменилась или недоступна для редактирования.");return;}
-        if(next.length){
-          const byId=new Map(next.map(item=>[item.id,item]));
-          commit(itemsRef.current.map(item=>byId.get(item.id)??item));
-        }
-        return;
-      }
-      if(!g.transformItem||!g.authorityResizePreview)return;
-      const base=g.transformItem,latest=itemsRef.current.find(item=>item.id===base.id);
-      if(isInkItem(base)){
-        const stroke=authorityEditor.session.getConfirmedInk(base.id);
-        if(!latest||!stroke?.finished||stroke.generation!==g.authorityGeneration||
-          !canResizeNativeBoardObject(latest,isStudent,authUser.id)){
-          setNotice("Штрих изменился. Повторите действие.");return;
-        }
-        commit(itemsRef.current.map(item=>item.id===base.id?g.authorityResizePreview!:item));
-        return;
-      }
-      const pose=authorityEditor.session.getConfirmedObjectPose(base.id);
-      const next=g.mode==="rotate"
-        ?finishNativeBoardRotation(base,latest,g.authorityResizePreview.rotation??0,g.authorityGeneration,pose,isStudent,authUser.id)
-        :finishNativeBoardResize(base,latest,g.authorityResizePreview,g.authorityGeneration,pose,isStudent,authUser.id);
-      if(next)commit(itemsRef.current.map(item=>item.id===next.id?next:item));
-      else if(authorityEditor.session.getConfirmedObjectPose(base.id)?.generation!==g.authorityGeneration)
-        setNotice("Объект изменился у другого участника.");
-      return;
-    }
-    if(authorityEditor&&(g.mode==="connector"||g.mode==="connector-end")){
-      // Local preview only: commit one new object or endpoint edit against
-      // the latest confirmed inventory, never restore the gesture's snapshot.
-      gesture.current=null;
-      setPreview(null);setPath([]);clearGuides();
-      if(board.current?.hasPointerCapture(g.pointer))board.current.releasePointerCapture(g.pointer);
-      if(cancel||!canEdit||!authorityEditor.nativeObjects)return;
-      if(g.mode==="connector"){
-        const start=g.path[0],last=g.path[g.path.length-1]??start;
-        if(Math.hypot(last.x-start.x,last.y-start.y)<=5/g.view.zoom)return;
-        const connector=connectorItemFromPoints(start,last,connectorStyle,color,connectorWeight,createId(),connectorRouting,g.connectorStartBinding,g.connectorEndBinding,"",arrowHeadStyle,arrowHeadSize);
-        const submitted=commit([...itemsRef.current,connector]);
-        setTool("select");
-        if(submitted)void submitted.then(()=>setSelected([connector.id])).catch(()=>{});
-      }else if(g.transformItem&&g.handle){
-        const base=g.transformItem,latest=itemsRef.current.find(item=>item.id===base.id);
-        const pose=authorityEditor.session.getConfirmedObjectPose(base.id);
-        if(!latest||!pose?.body||pose.generation!==g.authorityGeneration||latest.locked||
-          isStudent&&latest.createdBy!==authUser.id){setNotice("Линия изменена другим участником.");return;}
-        const point=g.path[g.path.length-1];
-        const start={x:latest.x+(latest.connectorStart?.x??0),y:latest.y+(latest.connectorStart?.y??0)};
-        const end={x:latest.x+(latest.connectorEnd?.x??latest.width),y:latest.y+(latest.connectorEnd?.y??latest.height)};
-        const updated=rebuildBoardConnector(latest,g.handle==="start"?point:start,g.handle==="end"?point:end,
-          g.handle==="start"?g.connectorStartBinding:latest.connectorStartBinding,
-          g.handle==="end"?g.connectorEndBinding:latest.connectorEndBinding);
-        commit(itemsRef.current.map(item=>item.id===updated.id?updated:item));
-      }
-      return;
-    }
-    if(authorityEditor&&(g.mode==="drag"||g.mode==="hand-smart"&&g.handMoveSelection&&g.dragging||
-      !["pan","hand-smart","marquee","lasso"].includes(g.mode))){
-      const active=authorityGesture.current;authorityGesture.current=null;gesture.current=null;
-      if(g.copyDrag){
-        setAuthorityGroupPreview([]);
-        if(!cancel&&canEdit&&g.dragging){
-          try{placeCopies(g.copyDrag.finish(itemsRef.current,cloneItems))}
-          catch(error){setNotice(String(error))}
-        }
-      }else try{if(active?.gesture===g)active.move?.finish()}catch(error){setNotice(String(error))}
-      setPath([]);setMarqueeRect(null);setPreview(null);setPanning(false);clearGuides();
-      if(board.current?.hasPointerCapture(g.pointer))board.current.releasePointerCapture(g.pointer);
-      return;
-    }
+
+
+
     const dragPreview=compositorDrag.current?.gesture===g?compositorDrag.current:null;
     const rotatePreview=compositorRotation.current?.gesture===g?compositorRotation.current:null;
     const groupRotatePreview=compositorGroupRotation.current?.gesture===g
@@ -6314,7 +5780,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // Revoked/disconnected users have no roster row; absence alone is not a
   // viewer grant. Server-side authorization continues to reject access.
   membershipTransition.current=rows=>{
-    if(!boardMounted.current||!selfhostMode||demoMode||layoutEditing||rollbackEditor||authorityEditor||adminMaintenance||boardSummary.planReadOnly)return;
+    if(!boardMounted.current||!selfhostMode||demoMode||layoutEditing||rollbackEditor||adminMaintenance||boardSummary.planReadOnly)return;
     const self=rows.find(user=>user.userId===authUser.id);
     if(!self)return;
     const participantRole=participantRoleFor(self.role,self.participantRole),fence=membershipWrite.current;
@@ -6432,7 +5898,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // removed mid-drag. A window-level fallback retires orphaned pointers.
   useEffect(()=>{
     const release=(event:PointerEvent)=>{
-      if(authorityInkPointer.current?.id===event.pointerId)finishAuthorityInk(event.type==="pointerup");
       if(touchPoints.current.has(event.pointerId)||consumedTouchIds.current.has(event.pointerId))touchEnd(event);
       if(eraserSession.current?.pointer===event.pointerId){
         cancelEraser();
@@ -6517,14 +5982,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if ((tool === "select" || tool === "hand" || tool === "lasso") && connectorEndpoint && selected.length === 1) {
       const connector = itemsRef.current.find((item) => item.id === selected[0] && item.kind === "connector");
       if (connector && canEdit && !connector.locked && canTransformBoardObject(connector)) {
-        const pose=authorityEditor?.session.getConfirmedObjectPose(connector.id);
-        if(authorityEditor&&(!authorityEditor.nativeObjects||!pose?.body||!authorityEditor.session.canStartGesture("objectMove")||
-          isStudent&&connector.createdBy!==authUser.id))return;
+
         e.preventDefault();
         e.stopPropagation();
         gesture.current = {
           pointer: e.pointerId, mode: "connector-end", handle: connectorEndpoint,
-          transformItem: deepItem(connector),authorityGeneration:pose?.generation, start, view, before: itemsRef.current, ids: [connector.id], path: [p], additive: false,
+          transformItem: deepItem(connector), start, view, before: itemsRef.current, ids: [connector.id], path: [p], additive: false,
         };
         board.current!.setPointerCapture(e.pointerId);
         return;
@@ -6548,8 +6011,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const groupHandle = groupHandleEl?.dataset.groupTransformHandle;
     if ((tool === "select" || tool === "hand" || tool === "lasso") && groupHandle && canEdit && selected.length > 1 && !itemsRef.current.some((i) => selected.includes(i.id) && (i.locked||!canTransformBoardObject(i)))) {
       const bases = itemsRef.current.filter((i) => selected.includes(i.id)).map((i) => ({ ...i, points: i.points?.map((p) => ({ ...p })) }));
-      const generations=authorityEditor&&authorityEditor.nativeObjects?captureNativeBoardGroup(authorityEditor.session,bases,isStudent,authUser.id):null;
-      if(authorityEditor&&(!generations||bases.length!==selected.length))return;
+
       const groupBounds = boundsOf(bases);
       if (groupBounds) {
         e.preventDefault();
@@ -6559,7 +6021,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           mode: groupHandle === "rotate" ? "rotate" : "resize",
           handle: groupHandle,
           transformItems: bases,
-          authorityGroupGenerations:generations??undefined,
           transformBounds: groupBounds,
           start,
           view,
@@ -6621,10 +6082,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const handleEl = target.closest<HTMLElement>("[data-transform-handle]");
     const transformHandle = handleEl?.dataset.transformHandle;
     if ((tool === "select" || tool === "hand" || tool === "lasso") && transformHandle && hit && canEdit && !hit.locked && canTransformBoardObject(hit) && selected.length === 1 && selected[0] === hit.id) {
-      const pose=authorityEditor?.session.getConfirmedObjectPose(hit.id);
-      const stroke=isInkItem(hit)?authorityEditor?.session.getConfirmedInk(hit.id):undefined;
-      if(authorityEditor&&(!authorityEditor.nativeObjects||(!pose?.body&&!stroke?.finished)||
-        !authorityEditor.session.canStartGesture("objectMove")||!canResizeNativeBoardObject(hit,isStudent,authUser.id)))return;
+
       e.preventDefault();
       e.stopPropagation();
       gesture.current = {
@@ -6632,7 +6090,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         mode: transformHandle === "rotate" ? "rotate" : "resize",
         handle: transformHandle,
         transformItem: { ...hit, points: hit.points?.map((p) => ({ ...p })) },
-        authorityGeneration:pose?.generation??stroke?.generation,
         imageAspect:hit.kind==="image"?imageAspect(hit):undefined,
         start,
         view,
@@ -6736,12 +6193,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         x: p.x - 320, y: p.y - 210, width: 640, height: 420,
         text: "Новый фрейм", color: "#8b8f9a", presentationOrder: Math.max(-1, ...itemsRef.current.filter((candidate) => candidate.kind === "frame").map((candidate, indexValue) => candidate.presentationOrder ?? indexValue)) + 1,
       };
-      if(authorityEditor){
-        const submitted=commit([item,...itemsRef.current]);
-        setTool("select");
-        if(submitted)void submitted.then(()=>{setSelected([item.id]);startEdit(item)}).catch(()=>{});
-        return;
-      }
+
       commit([item, ...itemsRef.current]);
       setSelected([item.id]);
       setTool("select");
@@ -6752,14 +6204,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const rows = 3, cols = 3;
       const cells = ["Заголовок 1", "Заголовок 2", "Заголовок 3", "", "", "", "", "", ""];
       const item: Item = { id: createId(), kind: "table", x: p.x - 220, y: p.y - 130, width: 440, height: 260, text: "", tableRows: rows, tableCols: cols, tableCells: cells, tableHeader: true, fontSize: 13 };
-      if(authorityEditor){
-        if(!canEditTable)return;
-        // A new native table is a local draft until its single journal commit.
-        openTableEditor(item);
-        pendingAuthorityTable.current=item;
-        setTool("select");
-        return;
-      }
+
       commit([...itemsRef.current, item]);
       setSelected([item.id]);
       setTool("select");
@@ -6777,12 +6222,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     } else if (tool === "formula") {
       e.preventDefault();
       const item: Item = { id: createId(), kind: "formula", x: p.x - 190, y: p.y - 70, width: 380, height: 140, text: "x^2 + y^2 = r^2", fontSize: 28, color: "#20242c" };
-      if(authorityEditor){
-        setPendingMathItem(item);
-        openFormulaEditor(item);
-        setSelected([]);
-        return;
-      }
+
       commit([...itemsRef.current, item]);
       setSelected([item.id]);
       setTool("select");
@@ -6795,12 +6235,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     } else if (tool === "cover") {
       e.preventDefault();
       const item: Item = { id: createId(), kind: "cover", x: p.x - 85, y: p.y - 90, width: 170, height: 180, text: "", coverOpen: false, coverOpacity: 1, fontSize: 17, color: "#5355c9" };
-      const saved=commit([...itemsRef.current, item]);
-      if(authorityEditor){
-        if(saved)void saved.then(()=>setSelected([item.id]),()=>{});
-        setTool("select");
-        return;
-      }
+      commit([...itemsRef.current, item]);
+
       setSelected([item.id]);
       setTool("select");
       window.setTimeout(() => startEdit(item), 0);
@@ -6824,7 +6260,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       commit([...itemsRef.current, item]);
       setSelected([item.id]);
       setTool("select");
-      if (item.kind === "text") startEdit(authorityEditor?{...item,createdBy:authUser.id}:item);
+      if (item.kind === "text") startEdit((item));
       return;
     } else if (id && hit) {
       const family = familyIdsFor(hit);
@@ -6858,13 +6294,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     let gestureBefore = itemsRef.current;
     let restoreBefore: Item[] | undefined;
-    let copyDrag:Gesture["copyDrag"];
-    if(mode==="drag"&&e.altKey&&ids.length&&authorityEditor){
-      try{
-        copyDrag=captureAuthorityCopy(authorityEditor.session,gestureBefore,ids,
-          !!authorityEditor.nativeObjects,item=>canTransformBoardObject(item)&&!structurallyLockedForStudent(item));
-      }catch(error){setNotice(String(error));return}
-    }else if (mode === "drag" && e.altKey && ids.length) {
+    if (mode === "drag" && e.altKey && ids.length) {
       if(isStudent && ids.some(member=>structurallyLockedForStudent(itemsRef.current.find(item=>item.id===member)))) return;
       const original = itemsRef.current;
       const copies = cloneItems(original.filter((item) => ids.includes(item.id)), 0);
@@ -6879,7 +6309,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     if (mode !== "drag") e.preventDefault();
     const connectorStartHit = mode === "connector"
-      ? connectorAnchor(p, authorityEditor?itemsRef.current.filter(isNativeConnectorTarget):itemsRef.current, 18 / view.zoom,undefined,!!authorityEditor)
+      ? connectorAnchor(p, (itemsRef.current), 18 / view.zoom)
       : null;
     const gesturePoint = mode === "connector"
       ? (connectorStartHit?.point ?? p)
@@ -6892,7 +6322,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       view,
       before: gestureBefore,
       restore: restoreBefore,
-      copyDrag,
       ids,
       path: [gesturePoint],
       additive: e.shiftKey,
@@ -7109,39 +6538,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       toBoardObjectPose(item,origins.get(item.id)!)));
     return true;
   };
-  const dispatchAuthorityDrag=(g:Gesture,dx:number,dy:number):boolean=>{
-    if(!authorityEditor)return false;
-    if(g.copyDrag){
-      setAuthorityGroupPreview(g.copyDrag.preview(dx,dy));
-      return true;
-    }
-    let active=authorityGesture.current;
-    if(active?.gesture!==g){
-      active={gesture:g,move:null};authorityGesture.current=active;
-      try{if(canEdit)active.move=beginBoardAppAuthorityMove(authorityEditor.session,g.before,g.ids,canTransformBoardObject)}
-      catch(error){setNotice(String(error))}
-    }
-    try{active.move?.update(dx,dy)}catch(error){
-      setNotice(String(error));try{active.move?.finish()}catch{/* retain session recovery */}active.move=null;
-    }
-    return true;
-  };
   const move = (e: PE<HTMLElement>) => {
     const g = gesture.current;
     if (!g || e.pointerId !== g.pointer) return;
-    if(authorityEditor&&!["drag","hand-smart","pan","marquee","lasso","connector","connector-end","resize","rotate"].includes(g.mode))return;
+
     const p = local(e.clientX, e.clientY);
     const dx = p.x - g.start.x,
       dy = p.y - g.start.y;
     // Pointer-up samples the position once more. A tap or a return to
     // the origin must not resize a thin stroke to the minimum box, consume
     // a journal generation or block the next keyboard command.
-    if(authorityEditor&&(g.mode==="resize"||g.mode==="rotate")&&Math.hypot(dx,dy)<2){
-      g.authorityResizePreview=undefined;
-      g.authorityGroupPreview=undefined;
-      setPreview(null);setAuthorityGroupPreview([]);
-      return;
-    }
+
     if(g.mode==="marquee"){
       const now=world(p);
       g.path=[now];
@@ -7158,7 +6565,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if (!g.dragging) return;
       if (g.handMoveSelection && g.ids.length) {
         const worldDx=dx/g.view.zoom, worldDy=dy/g.view.zoom;
-        if(dispatchAuthorityDrag(g,worldDx,worldDy))return;
+
         if(!paintCompositorDrag(g,worldDx,worldDy))
           display(g.before.map(item=>g.ids.includes(item.id)?{...item,x:item.x+worldDx,y:item.y+worldDy}:item));
       } else {
@@ -7202,7 +6609,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       } else {
         clearGuides();
       }
-      if(dispatchAuthorityDrag(g,worldDx,worldDy))return;
+
       if(!paintCompositorDrag(g,worldDx,worldDy))
         display(
           g.before.map((item) =>
@@ -7217,14 +6624,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const baseStart = { x: base.x + (base.connectorStart?.x ?? 0), y: base.y + (base.connectorStart?.y ?? 0) };
       const baseEnd = { x: base.x + (base.connectorEnd?.x ?? base.width), y: base.y + (base.connectorEnd?.y ?? base.height) };
       const raw = world(p);
-      const magnetic = connectorAnchor(raw,authorityEditor?itemsRef.current.filter(isNativeConnectorTarget):g.before,18/g.view.zoom,base.id,!!authorityEditor);
+      const magnetic = connectorAnchor(raw,(g.before),18/g.view.zoom,base.id);
       const moving = magnetic?.point ?? raw;
       const startPoint = g.handle === "start" ? moving : baseStart;
       const endPoint = g.handle === "end" ? moving : baseEnd;
       const startBinding = g.handle === "start" ? magnetic?.binding : base.connectorStartBinding;
       const endBinding = g.handle === "end" ? magnetic?.binding : base.connectorEndBinding;
       const nextConnector=rebuildBoardConnector(base,startPoint,endPoint,startBinding,endBinding);
-      if(authorityEditor){g.path=[moving];g.connectorStartBinding=startBinding;g.connectorEndBinding=endBinding;setPreview(nextConnector);return;}
+
       display(g.before.map((item) => item.id === base.id ? nextConnector : item));
     } else if (g.mode === "resize" && g.handle) {
       clearGuides();
@@ -7242,11 +6649,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           width:Math.max(base.kind==="image"?0.001:8,base.width*sx),
           height:Math.max(base.kind==="image"?0.001:8,base.height*sy),
         },false,g.handle));
-        if(authorityEditor){
-          g.authorityGroupPreview=resized;
-          setAuthorityGroupPreview(resized);
-          return;
-        }
+
         if(!paintCompositorResize(g,resized)){
           const byId=new Map(resized.map(item=>[item.id,item] as const));
           display(g.before.map(item=>byId.get(item.id)??item));
@@ -7264,11 +6667,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           ?resizedImageRect(base,g.handle,localWx,localWy,g.imageAspect)
           :resizedRect(base, g.handle, localWx, localWy, minW, minH, e.shiftKey);
         const rect = preserveRotatedAnchor(base,localRect,base.rotation??0);
-        if(authorityEditor){
-          g.authorityResizePreview=fitItemToRect(base,rect,true,g.handle);
-          setPreview(g.authorityResizePreview);
-          return;
-        }
+
         const resized=fitItemToRect(base,rect,true,g.handle);
         if(!paintCompositorResize(g,[resized]))
           display(g.before.map(item=>item.id===base.id?resized:item));
@@ -7284,12 +6683,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const a1 = Math.atan2(now.y - cy, now.x - cx);
         let delta = (a1 - a0) * 180 / Math.PI;
         if (e.shiftKey) delta = Math.round(delta / 90) * 90;
-        if(authorityEditor){
-          const rotated=rotatedGroupItems(g.transformItems,g.transformBounds,delta);
-          g.authorityGroupPreview=rotated;
-          setAuthorityGroupPreview(rotated);
-          return;
-        }
+
         if(!paintCompositorGroupRotation(g,delta)){
           const byId=new Map(rotatedGroupItems(
             g.transformItems,g.transformBounds,delta).map(item=>[item.id,item] as const));
@@ -7302,17 +6696,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const a1 = Math.atan2(now.y - cy, now.x - cx);
         let rotation = (base.rotation ?? 0) + (a1 - a0) * 180 / Math.PI;
         if (e.shiftKey) rotation = Math.round(rotation / 90) * 90;
-        if(authorityEditor){
-          g.authorityResizePreview={...base,rotation};
-          setPreview(g.authorityResizePreview);
-          return;
-        }
+
         if(!paintCompositorRotation(g,base,rotation))
           display(g.before.map((item) => item.id === base.id ? { ...item, rotation } : item));
       }
     } else if (g.mode === "connector") {
       const raw = world(p);
-      const magnetic = connectorAnchor(raw,authorityEditor?itemsRef.current.filter(isNativeConnectorTarget):g.before,18/g.view.zoom,undefined,!!authorityEditor);
+      const magnetic = connectorAnchor(raw,(g.before),18/g.view.zoom);
       const point = magnetic?.point ?? snappedConnectorEnd(g.path[0], raw, e.shiftKey);
       g.connectorEndBinding = magnetic?.binding;
       g.path = [g.path[0], point];
@@ -7514,19 +6904,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const step=e.shiftKey?10:1;
         const dx=e.code==="ArrowLeft"?-step:e.code==="ArrowRight"?step:0;
         const dy=e.code==="ArrowUp"?-step:e.code==="ArrowDown"?step:0;
-        if(authorityEditor){
-          // Do not steal a held pointer or turn a move of a teacher's
-          // object into a content edit by a student. While ACK is pending,
-          // repeated key events must not queue stale generations.
-          if(gesture.current||eraserSession.current)return;
-          if(e.repeat){
-            const ink=selected.every(id=>itemsRef.current.some(item=>item.id===id&&(item.kind==="pen"||item.kind==="marker")));
-            if(!authorityEditor.session.canStartGesture(ink?"move":"objectMove"))return;
-          }
-          try{nudgeBoardAppAuthoritySelection(authorityEditor.session,itemsRef.current,selected,canTransformBoardObject,dx,dy)}
-          catch(error){setNotice(String(error))}
-          return;
-        }
+
         commit(itemsRef.current.map(i=>selected.includes(i.id)?{...i,x:i.x+dx,y:i.y+dy}:i));
         return;
       }
@@ -7605,12 +6983,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const item: Item = {
         id: createId(), kind: "text", x: center.x - 170, y: center.y - 60, width: 340, height: 120, text, fontSize: 20,
       };
-      const inserted=commit([...itemsRef.current, item]);
-      if(authorityEditor&&!inserted)return;
+      commit([...itemsRef.current, item]);
+
       setSelected([item.id]);
       setTool("select");
-      if(inserted)void inserted.then(()=>setNotice("Текст вставлен на доску"),()=>{});
-      else setNotice("Текст вставлен на доску");
+      setNotice("Текст вставлен на доску");
     };
     globalHandlersRef.current = { keyDown, keyUp, blur, pointerUp, pointerCancel, closeContextMenu, pasteFromSystem };
   });
@@ -7651,7 +7028,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   },[graphPointEditId,selectedIds,tool,graphEditorId]);
   const selectedItems = useMemo(() => selected.map((id) => itemById.get(id)).filter((item): item is Item => Boolean(item)), [selected, itemById]);
   const singleSelected = selectedItems.length === 1 ? selectedItems[0] : null;
-  const selectedCoverGeneration=singleSelected?.kind==="cover"?authorityEditor?.session.getConfirmedObjectPose(singleSelected.id)?.generation:undefined;
   const selectedPdfAssetId=singleSelected?.kind==="pdf"?singleSelected.assetId:undefined;
   const [pdfPageInfo,setPdfPageInfo]=useState<{assetId:string;count:number|null}|null>(null);
   const pdfPageCount=selectedPdfAssetId&&pdfPageInfo?.assetId===selectedPdfAssetId?pdfPageInfo.count:null;
@@ -7680,12 +7056,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   } : null;
   // Keep the handle hit targets outside the centre of thin selections.
   // Only the screen overlay expands. Geometry still uses the real bounds.
-  const transformOverlay=authorityEditor&&selectionScreenBounds&&selectedItems.some(isInkItem)
-    ?{
-      left:selectionScreenBounds.left-Math.max(0,48-selectionScreenBounds.width)/2,
-      top:selectionScreenBounds.top-Math.max(0,48-selectionScreenBounds.height)/2,
-      width:Math.max(48,selectionScreenBounds.width),height:Math.max(48,selectionScreenBounds.height),
-    }:selectionScreenBounds;
+  const transformOverlay=(selectionScreenBounds);
   useLayoutEffect(()=>{
     const toolbar=selectionToolbarRef.current, host=board.current;
     if(!toolbar||!host)return;
@@ -8070,19 +7441,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   const placeCopies=(copies:Item[])=>{
     if(!copies.length||!canEdit)return;
-    if(authorityEditor&&copies.every(item=>isInkItem(item)&&!item.groupId&&!item.hidden)){
-      try{
-        const ids=authorityEditor.session.insertInk(copies.map(item=>({
-          kind:item.kind==="marker"?"marker":"pen",color:item.color??"#000000",weight:item.weight??3,
-          points:(item.points??[]).map(p=>[p.x+item.x,p.y+item.y] as const),
-          ...(item.inkMasks?.length?{masks:transformMasks(item.inkMasks,p=>[p[0]+item.x,p[1]+item.y])}:{}),
-        })));
-        const placed=copies.map((item,i)=>({...item,id:ids[i]}));
-        setSelected(ids);return placed;
-      }catch(error){setNotice(error instanceof Error?error.message:"Не удалось вставить штрихи.");return}
-    }
-    const saved=commit([...itemsRef.current,...copies]);
-    if(authorityEditor&&!saved)return;
+
+    commit([...itemsRef.current,...copies]);
+
     setSelected(copies.map(item=>item.id));
     return copies;
   };
@@ -8093,7 +7454,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const ids = expandedIdsForFrameSelection(selected);
     const copies = cloneItems(itemsRef.current.filter((item) => ids.includes(item.id)));
     if(!placeCopies(copies))return;
-    if(authorityEditor)return;
+
     setNotice(ids.length > selected.length ? `Фрейм продублирован вместе с содержимым: ${copies.length}` : `Создано копий: ${copies.length}`);
   };
 
@@ -8117,14 +7478,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         "Сначала разблокируйте выбранные объекты");
       return;
     }
-    if(authorityEditor){
-      const ink=deletable.filter(id=>{const item=itemById.get(id);return item&&isInkItem(item)});
-      if(ink.length===deletable.length){
-        try{authorityEditor.session.deleteInk(ink)}
-        catch(error){setNotice(error instanceof Error?error.message:"Не удалось удалить штрихи.");return}
-        setSelected(selected.filter(id=>!ink.includes(id)));return;
-      }
-    }
+
     commit(itemsRef.current.filter((item) => !deletable.includes(item.id)));
     setSelected(selected.filter((id) => lockedIds.has(id)||foreignIds.has(id)));
     flushSave();
@@ -8179,15 +7533,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setNotice("Группа разобрана");
   };
 
-  const changeNativeLocks=(ids:string[],locked:boolean)=>{
-    if(!authorityEditor?.nativeObjects||!canChangeObjectLocks)return;
-    const edits=nativeBoardLockEdits(authorityEditor.session,itemsRef.current,ids,locked);
-    if(!edits){setNotice("Объекты изменились или недоступны для блокировки.");return;}
-    if(!edits.length)return;
-    void authorityEditor.session.setObjects(edits).then(
-      ()=>setNotice(locked?"Объекты заблокированы":"Объекты разблокированы"),
-      error=>setNotice(String(error)));
-  };
   const toggleLockSelected = () => {
     if(!canChangeObjectLocks){setNotice("Блокировка объектов доступна преподавателю");return;}
     if (rejectStudentStructuralEdit()) return;
@@ -8195,7 +7540,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const lockable=selectedItems.filter(isLockableBoardItem);
     if(!lockable.length){setNotice("Штрихи пера и маркера нельзя блокировать");return;}
     const shouldLock = lockable.some((item) => !item.locked);
-    if(authorityEditor){changeNativeLocks(lockable.map(item=>item.id),shouldLock);return;}
+
     commit(itemsRef.current.map((item) => selected.includes(item.id)&&isLockableBoardItem(item) ? { ...item, locked: shouldLock } : item));
     setNotice(shouldLock ? "Объекты заблокированы" : "Объекты разблокированы");
   };
@@ -8313,7 +7658,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const resizeSelectedFrame = (ratio: "16:9" | "4:3" | "A4") => {
-    if(authorityEditor&&!canEditFrame)return;
+
     if (!singleSelected || singleSelected.kind !== "frame" || selectionLocked) return;
     const centerX = singleSelected.x + singleSelected.width / 2;
     const centerY = singleSelected.y + singleSelected.height / 2;
@@ -8332,7 +7677,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const fitSelectedFrameToContents = () => {
-    if(authorityEditor&&!canEditFrame)return;
+
     if (!singleSelected || singleSelected.kind !== "frame" || selectionLocked) return;
     const content = containedByFrame(singleSelected, itemsRef.current);
     const contentBounds = boundsOf(content);
@@ -8354,7 +7699,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const createFrameAroundSelection = () => {
-    if(authorityEditor&&!canEditFrame)return;
+
     const chosen = itemsRef.current.filter((item) => selected.includes(item.id) && item.kind !== "frame" && !item.hidden);
     const chosenBounds = boundsOf(chosen);
     if (!chosenBounds) return;
@@ -8373,11 +7718,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       color: "#8b8f9a",
       presentationOrder: nextPresentationOrder(),
     };
-    if(authorityEditor){
-      const submitted=commit([frame,...itemsRef.current]);
-      if(submitted)void submitted.then(()=>{setSelected([frame.id]);startEdit(frame)}).catch(()=>{});
-      return;
-    }
+
     commit([frame, ...itemsRef.current]);
     setSelected([frame.id]);
     setNotice(`Создан фрейм вокруг объектов: ${chosen.length}`);
@@ -8399,10 +7740,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // These callbacks replace one existing assignment. Run the same permission
   // and wire checks without rebuilding maps of every stroke on each keystroke.
   const commitSubjectChange=(latest:Item,updated:Item,options?:{immediatePaint?:boolean;labSimulation?:boolean})=>{
-    if(authorityEditor){
-      if(latest.id!==updated.id||latest.kind!==updated.kind||latest.hidden||latest.locked)return;
-      return commit([updated],{previousItems:[latest],publishLiveEdits:false});
-    }
+
     if(!pendingEditorBases.current.has(latest.id))pendingEditorBases.current.set(latest.id,latest);
     commit(itemsRef.current.map(item=>item.id===latest.id?updated:item),{...options,publishLiveEdits:false});
   };
@@ -8417,7 +7755,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       setNotice("Это изменение защищено преподавателем");return;
     }
     commitSubjectChange(latest,updated);
-    if(!authorityEditor&&acceptedLegacyEditorDraft(itemsRef.current.find(item=>item.id===latest.id),updated))
+    if((acceptedLegacyEditorDraft(itemsRef.current.find(item=>item.id===latest.id),updated)))
       workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
   };
   const liveOrganicEditorUpdate=(before:Item,next:Item)=>{
@@ -8426,7 +7764,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
      const updated=mergeOrganicBoardEdit(before,next,latest);
      if(updated===latest)return;
      commitSubjectChange(latest,updated);
-     if(!authorityEditor){
+     {
        // Do not show a protected edit to other participants when the existing
        // commit permission gate refused it. display() advances itemsRef
        // synchronously only for accepted Legacy edits.
@@ -8448,7 +7786,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
        scienceExperimentStage:undefined};
      if(JSON.stringify(updated.scienceLabBench)===JSON.stringify(latest.scienceLabBench))return;
      commitSubjectChange(latest,updated,{labSimulation:simulationOnly});
-     if(!authorityEditor)workChannel.current?.publishEdit(latest.id,labLiveEditorDiff(latest,updated));
+     workChannel.current?.publishEdit(latest.id,labLiveEditorDiff(latest,updated));
    };
    const liveChemicalEquationUpdate=(before:Item,next:Item)=>{
      const latest=itemsRef.current.find(candidate=>candidate.id===next.id);
@@ -8467,7 +7805,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
        setNotice("Это изменение защищено преподавателем");return;
      }
      commitSubjectChange(latest,updated);
-     if(!authorityEditor&&acceptedLegacyEditorDraft(itemsRef.current.find(item=>item.id===latest.id),updated))
+     if((acceptedLegacyEditorDraft(itemsRef.current.find(item=>item.id===latest.id),updated)))
        workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
    };
    const patchSubjectBoardEntry=(boardId:string,entryId:string,changes:Partial<import("./boardModel").SubjectBoardEntry>,teacherOnly=false,base?:import("./boardModel").SubjectBoardEntry)=>{
@@ -8493,7 +7831,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
      // gestures; deferring these edits can overwrite a just-entered question
      // when the teacher immediately adds another row or marks punctuation.
      commitSubjectChange(latest,next,{immediatePaint:true});
-     if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,next));
+     workChannel.current?.publishEdit(latest.id,editorDiff(latest,next));
    };
    const growSubjectBoard=(boardId:string,neededHeight:number)=>{
      const latest=itemsRef.current.find(value=>value.id===boardId);
@@ -8502,7 +7840,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
      if(newHeight<=latest.height)return;
      const updated={...latest,height:newHeight};
      commitSubjectChange(latest,updated);
-     if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
+     workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
    };
    const removeSubjectBoardEntry=(boardId:string,entryId:string)=>{
      const latest=itemsRef.current.find(value=>value.id===boardId);
@@ -8518,7 +7856,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
      }
      const next={...latest,subjectBoardEntries:remaining};
      commitSubjectChange(latest,next);
-     if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,next));
+     workChannel.current?.publishEdit(latest.id,editorDiff(latest,next));
    };
    const moveSubjectBoardEntry=(boardId:string,entryId:string,direction:-1|1)=>{
      const latest=itemsRef.current.find(value=>value.id===boardId);
@@ -8531,7 +7869,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
      [ordered[from],ordered[to]]=[ordered[to],ordered[from]];
      const next={...latest,subjectBoardEntries:ordered};
      commitSubjectChange(latest,next);
-     if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,next));
+     workChannel.current?.publishEdit(latest.id,editorDiff(latest,next));
    };
    const openSubjectBoardSolution=(boardId:string,entryId:string)=>{
      const latest=itemsRef.current.find(value=>value.id===boardId);
@@ -8642,7 +7980,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!valid||JSON.stringify(merged)===JSON.stringify(latest[field]))return;
     const updated={...latest,[field]:merged};
     commitSubjectChange(latest,updated);
-    if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
+    workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
   };
   const graphDraftFromItem=(item:Item):GraphDraft=>({boardWidth:item.width,boardHeight:item.height,constraints:Array.isArray(item.graphConstraints)?item.graphConstraints.filter(c=>c&&typeof c==="object"&&Number.isInteger(c.a)&&Number.isInteger(c.b)):[],magneticSnap:item.graphMagneticSnap!==false,freePathStart:item.graphFreePathStart??0,figureId:item.graphFigureId??"",rotationX:item.graphRotationX??25,rotationY:item.graphRotationY??-35,parallelMarks:[...(item.graphParallelMarks??[])],title:item.text??"",intervalStartClosed:item.graphIntervalStartClosed!==false,intervalEndClosed:item.graphIntervalEndClosed!==false,purpose:item.graphPurpose??((item.graphCircles?.length??0)>0?"unit-circle":(item.graphPolygons?.length??0)>0?"geometry":item.graphExpression?"function":"coordinates"),axisMode:item.graphAxisMode??"both",type:item.graphType??"quadratic",expression:item.graphExpression??"",connectPoints:item.graphConnectPoints!==false,a:item.graphA??1,b:item.graphB??0,c:item.graphC??0,xMin:item.graphXMin??-10,xMax:item.graphXMax??10,yMin:item.graphYMin??-10,yMax:item.graphYMax??10,grid:item.graphGrid!==false,points:(item.graphPurpose==="geometry"||item.graphFigureId==="free"?repairGeometryPointLabels(Array.isArray(item.graphPoints)?item.graphPoints:[]):(Array.isArray(item.graphPoints)?item.graphPoints:[])).map(p=>({...p})),showLabels:item.graphShowLabels!==false,snap:graphPointSnapEnabled(item),axisLabels:item.graphAxisLabels!==false,axisLabelScale:item.graphAxisLabelScale,axisLabelStep:item.graphAxisLabelStep,gridStep:item.graphGridStep??1,showCurve:item.graphShowCurve!==false,projections:item.graphProjections===true,segments:(Array.isArray(item.graphSegments)?item.graphSegments:[]).map(s=>({...s})),angles:(Array.isArray(item.graphAngles)?item.graphAngles:[]).map(g=>({...g})),circles:(Array.isArray(item.graphCircles)?item.graphCircles:[]).map(g=>({...g})),polygons:(Array.isArray(item.graphPolygons)?item.graphPolygons:[]).map(g=>({...g,points:Array.isArray(g.points)?[...g.points]:[]})),midpoints:(Array.isArray(item.graphMidpoints)?item.graphMidpoints:[]).map(g=>({...g})),triangleLines:[...(Array.isArray(item.graphTriangleLines)?item.graphTriangleLines:[])],triangleVertex:item.graphTriangleVertex??0,showArea:false,givenSides:[...(Array.isArray(item.graphGivenSides)?item.graphGivenSides:[])],givenAngles:[...(Array.isArray(item.graphGivenAngles)?item.graphGivenAngles:[])],triangleInputMode:item.graphTriangleInputMode??"SSS"});
   const graphItemFromDraft=(item:Item,d:GraphDraft):Item=>({...item,...(d.purpose==="coordinates"?{width:d.boardWidth??item.width,height:d.boardHeight??item.height}:{}),text:d.title.slice(0,100),graphFigureId:d.figureId,graphRotationX:d.rotationX,graphRotationY:d.rotationY,graphParallelMarks:d.parallelMarks,graphIntervalStartClosed:d.intervalStartClosed,graphIntervalEndClosed:d.intervalEndClosed,graphPurpose:d.purpose,graphAxisMode:d.axisMode,graphType:d.type,graphExpression:d.purpose==="function"?d.expression:"",graphConnectPoints:d.connectPoints,graphA:d.a,graphB:d.b,graphC:d.c,graphXMin:d.xMin,graphXMax:d.xMax,graphYMin:d.yMin,graphYMax:d.yMax,graphGrid:d.grid,graphPoints:d.points,graphShowLabels:d.showLabels,graphSnap:d.snap,graphConstraints:d.constraints,graphMagneticSnap:d.magneticSnap,graphFreePathStart:d.freePathStart??0,graphAxisLabels:d.axisLabels,graphAxisLabelScale:d.purpose==="coordinates"?d.axisLabelScale:undefined,graphAxisLabelStep:d.purpose==="coordinates"?d.axisLabelStep:undefined,graphGridStep:d.gridStep,graphShowCurve:d.purpose==="function"&&d.showCurve,graphProjections:d.projections,graphSegments:d.segments,graphAngles:d.angles,graphCircles:d.circles,graphPolygons:d.polygons,graphMidpoints:d.midpoints,graphTriangleLines:d.triangleLines,graphTriangleVertex:d.triangleVertex,graphShowArea:false,graphGivenSides:d.givenSides,graphGivenAngles:d.givenAngles,graphTriangleInputMode:d.triangleInputMode});
@@ -8658,7 +7996,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const liveGraphDraftRef=useRef<GraphDraft|null>(null);
   const graphLiveBaseRef=useRef<Item|null>(null);
   const openGraphEditor = (item: Item) => {
-    if(authorityEditor&&(!canEdit||!canUseMathSubjects&&!(isStudent&&item.graphFigureId==="contour-atlas")))return;
+
     if(isSubjectBoard(item)){
       setSelected([item.id]);
       if(roleCapabilities.canUseTeacherTools)openSubjectBoardEntry(item,boardTone(item)==="chemistry"?"equation":"task");
@@ -8689,7 +8027,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setGraphEditorId(item.id);setGraphDraft(next);
   };
   const closeGraphEditor=()=>{
-    if(authorityEditor&&checklistSaving.current)return;
+
     setGraphEditorId(null);setGraphDraft(null);setPendingMathItem(null);
     liveGraphDraftRef.current=null;graphLiveBaseRef.current=null;
   };
@@ -8699,8 +8037,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const proposed=typeof update==="function"?update(before):update;
     if(!proposed||JSON.stringify(before)===JSON.stringify(proposed))return;
     const latest=graphEditorId?getCurrentItemIndex(itemsRef.current).get(graphEditorId):undefined;
-    if(authorityEditor&&(!canUseMathSubjects||checklistSaving.current||latest?.hidden||latest?.locked||
-      !latest&&pendingMathItem?.id!==graphEditorId))return;
+
     const merged=latest?mergeEditedValue(before,proposed,graphDraftFromItem(latest)):proposed;
     const changedItem=latest?graphItemFromDraft(latest,merged):undefined;
     // A student may edit the permitted point/range fields of a teacher's
@@ -8715,7 +8052,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(latest&&changedItem){
       if(!graphLiveBaseRef.current)graphLiveBaseRef.current=latest;
       commitSubjectChange(latest,changedItem);
-      if(!authorityEditor){
+      {
         const accepted=itemsRef.current.find(candidate=>candidate.id===latest.id);
         if(latest.graphPurpose!=="function"||accepted&&JSON.stringify(accepted)===JSON.stringify(changedItem))workChannel.current?.publishEdit(latest.id,editorDiff(latest,changedItem));
       }
@@ -8724,21 +8061,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const saveGraphEditor=()=>{
     if(!graphEditorId||!liveGraphDraftRef.current){closeGraphEditor();return;}
     const d=liveGraphDraftRef.current;
-    if(authorityEditor){
-      if(checklistSaving.current||!canUseMathSubjects)return;
-      const pending=pendingMathItem?.id===graphEditorId?pendingMathItem:null;
-      if(!pending){
-        finishLiveSubject(graphEditorId,closeGraphEditor);
-        return;
-      }
-      const updated=graphItemFromDraft(pending,d);
-      const submitted=commit([...itemsRef.current,updated]);
-      if(!submitted)return;
-      checklistSaving.current=true;
-      void submitted.then(()=>{checklistSaving.current=false;closeGraphEditor();setSelected([updated.id]);setNotice("Чертёж сохранён");})
-        .catch(error=>setNotice(String(error))).finally(()=>{checklistSaving.current=false});
-      return;
-    }
+
     if(!itemsRef.current.some(item=>item.id===graphEditorId)){
       const pending=pendingMathItem?.kind==="graph"&&pendingMathItem.id===graphEditorId?pendingMathItem:null;
       if(pending)commit([...itemsRef.current,graphItemFromDraft(pending,d)]);
@@ -8757,7 +8080,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(JSON.stringify(updated)!==JSON.stringify(liveGraphDraftRef.current)){
       liveGraphDraftRef.current=updated;setGraphDraft(updated);
     }
-  },[items,remoteLiveItems,graphEditorId,authorityEditor]);
+  },[items,remoteLiveItems,graphEditorId]);
 
   // On-board school construction. Changing tools never creates a separate editor:
   // the actual board object is updated through the same undo/realtime commit.
@@ -8857,7 +8180,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const openFormulaEditor = (item: Item) => {
     // Legacy edits are based on the durable object, not another participant's
     // unconfirmed preview. Keep the existing staged creation path available.
-    if(!authorityEditor)item=itemsRef.current.find(candidate=>candidate.id===item.id)??item;
+    item=itemsRef.current.find(candidate=>candidate.id===item.id)??item;
     if (!canEdit || structurallyLockedForStudent(item)) return;
     if (item.kind !== "formula" || item.locked) return;
     if (editing) finishEdit();
@@ -8907,8 +8230,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   const closeFormulaEditor = (save = true) => {
     if (save && formulaEditorId && formulaDraft && pendingMathItem?.id!==formulaEditorId) {
-      if(!authorityEditor){if(!submitLegacyFormulaDraft())return false;}
-      else commit(itemsRef.current.map((item) => item.id === formulaEditorId ? mergeModalPatch(item,normalizedFormulaDraft(formulaDraft)) : item));
+      {if(!submitLegacyFormulaDraft())return false;}
     }
     setFormulaEditorId(null);
     setFormulaDraft(null);
@@ -8920,7 +8242,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const saveFormulaEditor = () => {
     if (!formulaEditorId || !formulaDraft) { closeFormulaEditor(); return; }
     const textValue = formulaDraft.text.slice(0, 10000);
-    if(!authorityEditor){
+    {
       const result=submitLegacyFormulaDraft();if(!result)return;
       if(textValue.trim()){
         const history=[textValue,...formulaHistory.filter(value=>value!==textValue)].slice(0,12);
@@ -8929,17 +8251,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
       closeFormulaEditor(false);if(result==="applied")setNotice("Изменения формулы приняты локально");return;
     }
-    const fontSize = Math.max(12, Math.min(96, Math.round(formulaDraft.fontSize)));
-    if (textValue.trim()) { const history=[textValue,...formulaHistory.filter((value)=>value!==textValue)].slice(0,12); setFormulaHistory(history); if(!demoMode)localStorage.setItem("onlinerepetitor.formula-history.v54",JSON.stringify(history)); }
-    const retired=commit((pendingMathItem?.kind==="formula"&&pendingMathItem.id===formulaEditorId?[...itemsRef.current,pendingMathItem]:itemsRef.current).map((item) => item.id === formulaEditorId ? mergeModalPatch(item,{
-      text: textValue,
-      fontSize,
-      color: formulaDraft.color,
-    }) : item));
-    if(authorityEditor&&!retired)return;
-    closeFormulaEditor(false);
-    if(retired)void retired.then(()=>setNotice("Формула сохранена"),()=>{});
-    else setNotice("Формула сохранена");
+
+
+
+
+
+
   };
 
   const insertFormulaSnippet = (rawSnippet: string, replaceAll = false) => {
@@ -8991,7 +8308,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const openTableEditor = (item: Item) => {
     if(!canEdit||!membershipCanSend())return;
     if (item.kind !== "table" || item.locked || !canEditTable || tableSaveInFlight.current) return;
-    pendingAuthorityTable.current=null;
+
     // The rendered object may contain another participant's live preview.
     // Edit only the durable local model, never use that preview as a CAS base.
     const committed=itemsRef.current.find(candidate=>candidate.id===item.id);
@@ -9083,45 +8400,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!canEditTable){
       // A revoked role must not trap a participant in an editor whose
       // X/Escape actions use this same close/save entry point.
-      pendingAuthorityTable.current=null;
+
       modalEditorBase.current=null;
       setTableEditorId(null);setTableDraft(null);
       setNotice("Изменять учебную таблицу может преподаватель");return;
     }
     if(tableSaveInFlight.current)return;
     if (!tableEditorId || !tableDraft) { setTableEditorId(null); setTableDraft(null); return; }
-    if(authorityEditor){
-      const staged=pendingAuthorityTable.current?.id===tableEditorId?pendingAuthorityTable.current:null;
-      const latest=itemsRef.current.find(item=>item.id===tableEditorId);
-      const base=modalEditorBase.current;
-      const patch={tableRows:tableDraft.rows,tableCols:tableDraft.cols,tableCells:tableDraft.cells.map(cell=>cell.slice(0,2000)),
-        tableHeader:tableDraft.header,fontSize:Math.max(9,Math.min(32,Math.round(tableDraft.fontSize))),
-        tableAlign:tableDraft.align,tableStripe:tableDraft.stripe,tableCompact:tableDraft.compact};
-      if(!staged){
-        const pose=authorityEditor.session.getConfirmedObjectPose(tableEditorId);
-        if(!latest||latest.kind!=="table"||latest.locked||!base||base.id!==tableEditorId||!pose?.body||pose.body.hidden||
-          Object.keys(patch).some(key=>JSON.stringify(base[key as keyof Item])!==JSON.stringify(pose.body?.[key]))){
-          setNotice("Таблица изменена или удалена другим участником. Откройте её заново.");return;
-        }
-      }
-      const target=staged??latest!;
-      const updated={...target,...patch};
-      const {id:_id,x:_x,y:_y,...body}=updated;
-      if(patch.tableCells.some(cell=>cell.includes("\0"))||new TextEncoder().encode(JSON.stringify(body)).length>7900){
-        setNotice("Таблица слишком велика для новой доски. Уменьшите объём текста.");return;
-      }
-      if(!staged&&Object.keys(patch).every(key=>JSON.stringify(target[key as keyof Item])===JSON.stringify(patch[key as keyof typeof patch]))){
-        setTableEditorId(null);setTableDraft(null);return;
-      }
-      const submitted=commit(staged?[...itemsRef.current,updated]:itemsRef.current.map(item=>item.id===updated.id?updated:item));
-      if(!submitted)return;
-      tableSaveInFlight.current=true;setTableSaving(true);
-      void submitted.then(()=>{
-        pendingAuthorityTable.current=null;setSelected([updated.id]);setTableEditorId(null);setTableDraft(null);
-        setNotice("Таблица сохранена");
-      }).catch(error=>setNotice(String(error))).finally(()=>{tableSaveInFlight.current=false;setTableSaving(false)});
-      return;
-    }
+
     const base=modalEditorBase.current,latest=itemsRef.current.find(item=>item.id===tableEditorId);
     if(!base||base.id!==tableEditorId)return;
     const patch=tablePatch(tableDraft,base);
@@ -9191,7 +8477,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const openChecklistEditor = (item: Item) => {
     if(!canEdit||!membershipCanSend()||structurallyLockedForStudent(item))return;
     if(item.kind!=="checklist"||item.locked||!canEditChecklist||checklistSaving.current)return;
-    if(!authorityEditor){const durable=studyDurableItem(item);if(!durable)return;item=durable;}
+    {const durable=studyDurableItem(item);if(!durable)return;item=durable;}
     modalEditorBase.current=item;setStudyModalConflict(null);
     const entries = item.checklistItems?.length ? [...item.checklistItems] : ["Новый пункт"];
     const done = entries.map((_, index) => item.checklistDone?.[index] === true);
@@ -9220,37 +8506,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       setNotice("Введите название и хотя бы один пункт чек-листа");return;
     }
     const original=pendingStudyItem?.id===checklistEditorId?pendingStudyItem:null;
-    if(authorityEditor){
-      const latest=itemsRef.current.find(item=>item.id===checklistEditorId);
-      const base=modalEditorBase.current;
-      const patch={text:checklistDraft.title.slice(0,200),checklistItems:cleanItems.length?cleanItems:["Новый пункт"],
-        checklistDone:cleanItems.length?cleanDone:[false],fontSize:Math.max(10,Math.min(32,Math.round(checklistDraft.fontSize))),color:checklistDraft.color};
-      if(!original){
-        const pose=authorityEditor.session.getConfirmedObjectPose(checklistEditorId);
-        if(!latest||latest.kind!=="checklist"||latest.locked||!base||base.id!==checklistEditorId||!pose?.body||pose.body.hidden||
-          Object.keys(patch).some(key=>JSON.stringify(base[key as keyof Item])!==JSON.stringify(pose.body?.[key]))){
-          setNotice("Задание изменено или удалено другим участником. Откройте его заново.");return;
-        }
-      }
-      const target=original??latest!;
-      const updated={...target,...patch};
-      const {id:_id,x:_x,y:_y,...body}=updated;
-      if(patch.text.includes("\0")||patch.checklistItems.some(entry=>entry.includes("\0"))||
-         new TextEncoder().encode(JSON.stringify(body)).length>7900){
-        setNotice("Чек-лист слишком велик для новой доски. Уменьшите объём текста.");return;
-      }
-      if(!original&&Object.keys(patch).every(key=>JSON.stringify(target[key as keyof Item])===JSON.stringify(patch[key as keyof typeof patch]))){
-        setChecklistEditorId(null);setChecklistDraft(null);return;
-      }
-      const submitted=commit(original?[...itemsRef.current,updated]:itemsRef.current.map(item=>item.id===updated.id?updated:item));
-      if(!submitted)return;
-      checklistSaving.current=true;
-      void submitted.then(()=>{
-        setPendingStudyItem(null);setSelected([updated.id]);setChecklistEditorId(null);setChecklistDraft(null);
-        setNotice("Чек-лист сохранён");
-      }).catch(error=>setNotice(String(error))).finally(()=>{checklistSaving.current=false});
-      return;
-    }
+
     const patch=checklistPatch(checklistDraft,cleanItems,cleanDone,cleanIds);
     if(!original&&!studyModalCanSave(checklistEditorId,patch))return;
     const source=original?[...itemsRef.current,original]:itemsRef.current;
@@ -9278,7 +8534,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const openQuizEditor = (item: Item) => {
     if(!canEdit||!membershipCanSend()||structurallyLockedForStudent(item))return;
     if(item.kind!=="quiz"||item.locked||!canEditChecklist||checklistSaving.current)return;
-    if(!authorityEditor){const durable=studyDurableItem(item);if(!durable)return;item=durable;}
+    {const durable=studyDurableItem(item);if(!durable)return;item=durable;}
     modalEditorBase.current=item;setStudyModalConflict(null);
     const options = item.quizOptions?.length ? [...item.quizOptions] : ["Вариант 1", "Вариант 2"];
     setSelected([item.id]);
@@ -9293,82 +8549,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     });
   };
 
-  // Existing editors publish changes through object_set. Closing must
-  // await the last queued draft and never republish stale component lists.
-  const finishLiveSubject=(id:string,close:()=>void,submitted=subjectEdits.pending(id))=>{
-    if(checklistSaving.current)return;
-    if(!submitted){close();return;}
-    checklistSaving.current=true;
-    void submitted.then(()=>{
-      checklistSaving.current=false;
-      if(boardMounted.current)close();
-    }).catch(error=>{checklistSaving.current=false;setNotice(String(error))});
-  };
-  const closeNativeScience=(next:Item,close:()=>void)=>{
-    if(checklistSaving.current)return;
-    if(!detachedEditorOrigin.current?.existing){close();return;}
-    saveNativeScience(next,close);
-  };
-  const saveNativeScience=(next:Item,close:()=>void)=>{
-    const origin=detachedEditorOrigin.current;
-    if(!origin||origin.base.id!==next.id||!canUseMathSubjects||checklistSaving.current)return;
-    if(origin.existing&&(origin.base.scienceMechanics||origin.base.scienceOptics||origin.base.scienceCircuit||
-      isMotionGraph(origin.base.graphFigureId)||["chem-formula-free","chem-experiment-free","chem-organic-free"].includes(origin.base.graphFigureId??""))){
-      const latest=getCurrentItemIndex(itemsRef.current).get(next.id);
-      if(!latest||latest.locked||latest.hidden){close();setNotice("Задание скрыто, удалено или заблокировано.");return;}
-      // Motion, organic structures and equations already submit title edits
-      // with the model. Other editors keep a separate title input.
-      if(next.text!==origin.base.text&&latest.text===origin.base.text&&!isMotionGraph(origin.base.graphFigureId)&&
-          !["chem-organic-free","chem-formula-free"].includes(origin.base.graphFigureId??"")){
-        const submitted=commitSubjectChange(latest,{...latest,text:next.text});
-        if(submitted)finishLiveSubject(next.id,close,submitted);
-        return;
-      }
-      finishLiveSubject(next.id,close);
-      return;
-    }
-    const {id:_id,x:_x,y:_y,createdBy:_author,kind:_kind,groupId:_group,...patch}=next;
-    saveNativeStudy(next.id,origin.existing?null:origin.base,patch,close);
-  };
-  const saveNativeStudy=(id:string,original:Item|null,patch:Partial<Item>,close:()=>void)=>{
-    if(!authorityEditor?.nativeObjects||!canEditChecklist||checklistSaving.current)return;
-    const latest=itemsRef.current.find(item=>item.id===id),base=(detachedEditorOrigin.current?.base.id===id?detachedEditorOrigin.current.base:modalEditorBase.current);
-    const pose=authorityEditor.session.getConfirmedObjectPose(id);
-    if(!original&&(!latest||latest.locked||!base||base.id!==id||!pose?.body||pose.body.hidden||
-      Object.keys(patch).some(key=>JSON.stringify(base[key as keyof Item])!==JSON.stringify(pose.body?.[key])))){
-      setNotice("Задание изменено или удалено другим участником. Откройте его заново.");return;
-    }
-    const target=original??latest!,updated={...target,...patch};
-    const {id:_id,x:_x,y:_y,...body}=updated;
-    if(JSON.stringify(body).includes("\\u0000")||!fitsAuthorityObject(body)){
-      setNotice("Задание слишком велико или содержит недопустимые символы.");return;
-    }
-    if(!original&&JSON.stringify(target)===JSON.stringify(updated)){close();return;}
-    const submitted=commit(original?[...itemsRef.current,updated]:itemsRef.current.map(item=>item.id===id?updated:item));
-    if(!submitted)return;
-    checklistSaving.current=true;
-    void submitted.then(()=>{setPendingStudyItem(null);setSelected([id]);close();setNotice("Задание сохранено");})
-      .catch(error=>setNotice(String(error))).finally(()=>{checklistSaving.current=false});
-  };
-
   const saveQuizEditor = () => {
     if(!membershipCanSend())return;
     if(checklistSaving.current)return;
     if(!canEditChecklist){setNotice("Изменять структуру задания может преподаватель");return;}
     if (!quizEditorId || !quizDraft) { setQuizEditorId(null); setQuizDraft(null); return; }
     const options = quizDraft.options.slice(0, 8).map((value) => value.slice(0, 2000));
-    const correct = Math.max(0, Math.min(options.length - 1, Math.round(quizDraft.correct)));
     if(pendingStudyItem?.id===quizEditorId && (!quizDraft.question.trim()||options.length<2||options.some(x=>!x.trim()))){
       setNotice("Напишите вопрос и минимум два непустых варианта ответа");return;
     }
     const original=pendingStudyItem?.id===quizEditorId?pendingStudyItem:null;
-    if(authorityEditor){
-      saveNativeStudy(quizEditorId,original,{text:quizDraft.question.slice(0,2000),quizOptions:options,quizCorrect:correct,
-        quizExplanation:quizDraft.explanation.slice(0,5000),fontSize:Math.max(10,Math.min(32,Math.round(quizDraft.fontSize))),
-        color:quizDraft.color,quizRevealed:false,quizSelected:undefined},
-        ()=>{setQuizEditorId(null);setQuizDraft(null)});
-      return;
-    }
+
     const patch=quizPatch(quizDraft);
     if(!original&&!studyModalCanSave(quizEditorId,patch))return;
     const source=original?[...itemsRef.current,original]:itemsRef.current;
@@ -9392,10 +8583,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!durable||!legacyStudyActionMatches(durable,item)||indexValue<0||indexValue>=(durable.quizOptions?.length??0)){
       setNotice("Вопрос изменился. Ответьте по актуальной версии.");return;
     }
-    if(authorityEditor){
-      const latest=itemsRef.current.find(candidate=>candidate.id===item.id);
-      if(!latest||latest.locked||Object.keys({...latest,...item}).some(key=>JSON.stringify(latest[key as keyof Item])!==JSON.stringify(item[key as keyof Item])))return;
-    }
+
     commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, quizSelected: indexValue, quizRevealed: false } : candidate));
   };
   const toggleQuizReveal = (item: Item) => {
@@ -9414,7 +8602,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const openFlashcardEditor = (item: Item) => {
     if(!canEdit||!membershipCanSend()||structurallyLockedForStudent(item))return;
     if(item.kind!=="flashcard"||item.locked||!canEditChecklist||checklistSaving.current)return;
-    if(!authorityEditor){const durable=studyDurableItem(item);if(!durable)return;item=durable;}
+    {const durable=studyDurableItem(item);if(!durable)return;item=durable;}
     modalEditorBase.current=item;setStudyModalConflict(null);
     setSelected([item.id]);
     setFlashcardEditorId(item.id);
@@ -9430,12 +8618,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       setNotice("Заполните вопрос и ответ на карточке");return;
     }
     const original=pendingStudyItem?.id===flashcardEditorId?pendingStudyItem:null;
-    if(authorityEditor){
-      saveNativeStudy(flashcardEditorId,original,{text:flashcardDraft.front.slice(0,5000),flashcardBack:flashcardDraft.back.slice(0,5000),
-        fontSize:Math.max(10,Math.min(48,Math.round(flashcardDraft.fontSize))),color:flashcardDraft.color,flashcardFlipped:false},
-        ()=>{setFlashcardEditorId(null);setFlashcardDraft(null)});
-      return;
-    }
+
     const patch=flashcardPatch(flashcardDraft);
     if(!original&&!studyModalCanSave(flashcardEditorId,patch))return;
     const source=original?[...itemsRef.current,original]:itemsRef.current;
@@ -9459,7 +8642,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(formulaEditorId&&formulaDraft){
       id=formulaEditorId;
       const origin=modalEditorBase.current;
-      patch=authorityEditor?normalizedFormulaDraft(formulaDraft):origin?.id===id&&origin.kind==="formula"?formulaModalPatch(origin,formulaDraft):null;
+      patch=(origin?.id===id&&origin.kind==="formula"?formulaModalPatch(origin,formulaDraft):null);
     }else if(tableEditorId&&tableDraft&&canCreateAssignments){
       id=tableEditorId;patch=tablePatch(tableDraft,modalEditorBase.current);
     }else if(checklistEditorId&&checklistDraft&&canCreateAssignments){
@@ -9482,7 +8665,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!latest||!patch||latest.locked)return;
     // When a formula field returns to its initial value, include only
     // previously published fields for rollback, never an untouched peer style.
-    const fields=!authorityEditor&&latest.kind==="formula"?
+    const fields=(latest.kind==="formula")?
       [...new Set([...Object.keys(patch),...lastModalLiveTouched.current])]:Object.keys(patch);
     const next=mergeModalPatch(latest,patch);
     const prior=previous?.id===latest.id?previous:undefined;
@@ -9625,10 +8808,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!canEdit||!membershipCanSend()||item.kind!=="flashcard"||item.locked)return;
     const durable=studyDurableItem(item);
     if(!durable||!legacyStudyActionMatches(durable,item)){setNotice("Карточка изменилась. Повторите действие.");return;}
-    if(authorityEditor){
-      const latest=itemsRef.current.find(candidate=>candidate.id===item.id);
-      if(!latest||latest.locked||Object.keys({...latest,...item}).some(key=>JSON.stringify(latest[key as keyof Item])!==JSON.stringify(item[key as keyof Item])))return;
-    }
+
     commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, flashcardFlipped: !item.flashcardFlipped } : candidate));
   };
 
@@ -9678,17 +8858,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, coverOpen: !item.coverOpen,...(item.coverOpen&&item.coverOpacity===0?{coverOpacity:1}:{}) } : candidate));
   };
 
-  const commitNativeCoverOpacity=(id:string,generation:number|undefined,value:number)=>{
-    if(!authorityEditor?.nativeObjects||!canEdit||isStudent||!Number.isFinite(value)||value<0||value>1)return;
-    const pose=authorityEditor.session.getConfirmedObjectPose(id);
-    const item=itemsRef.current.find(candidate=>candidate.id===id);
-    if(!pose?.body||pose.generation!==generation||!item||item.kind!=="cover"||item.locked)return;
-    if((item.coverOpen?0:item.coverOpacity??1)===value)return;
-    commit(itemsRef.current.map(candidate=>candidate.id===id?{...candidate,coverOpen:value===0,coverOpacity:value}:candidate));
-  };
-
   const openFrameNotesEditor = (frame: Item) => {
-    if(!authorityEditor)frame=itemsRef.current.find(candidate=>candidate.id===frame.id)??frame;
+    frame=itemsRef.current.find(candidate=>candidate.id===frame.id)??frame;
     if (frame.kind !== "frame" || frame.locked || !canEditFrame) return;
     modalEditorBase.current=frame;
     setScalarModalError(null);
@@ -9698,18 +8869,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   const saveFrameNotes = () => {
     if (!frameNotesEditorId) return;
-    const notes = frameNotesDraft.slice(0, 20000);
-    if(authorityEditor){
-      if(!canEditFrame)return;
-      const latest=itemsRef.current.find(item=>item.id===frameNotesEditorId),base=modalEditorBase.current;
-      if(!latest||latest.kind!=="frame"||!base||base.id!==latest.id||latest.notes!==base.notes){
-        setNotice("Фрейм изменён или удалён другим участником.");return;
-      }
-      if((latest.notes??"")===notes){setFrameNotesEditorId(null);setFrameNotesDraft("");return;}
-      const submitted=commit(itemsRef.current.map(item=>item.id===latest.id?{...item,notes}:item));
-      if(submitted)void submitted.then(()=>{setFrameNotesEditorId(null);setFrameNotesDraft("");setNotice("Заметки к фрейму сохранены")}).catch(()=>{});
-      return;
-    }
+
     const base=modalEditorBase.current;
     if(!base||base.id!==frameNotesEditorId||base.kind!=="frame"){
       failScalarModal(frameNotesEditorId,"Исходный фрейм больше недоступен.");return;
@@ -9750,8 +8910,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!canSaveTemplate||templateBusy||!templateTitle.trim())return;
     setTemplateBusy(true);setTemplateError("");
     try{
-      if(authorityEditor&&(!authorityEditor.session.canStartGesture("objectMove")||authorityEditor.session.status().inFlight))
-        throw Error("Дождитесь сохранения изменений.");
+
       await savePersonalBoardTemplate(authUser.id,boardSummary.id,templateTitle,templateDescription,templateCategory,currentDocument());
       setTemplatesOpen(false);setNotice("Шаблон сохранён в разделе «Шаблоны»");
     }catch(error){setTemplateError(error instanceof Error?error.message:"Не удалось сохранить шаблон")}
@@ -9759,7 +8918,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const setSelectedFramePosition = (position: number) => {
-    if(authorityEditor&&!canEditFrame)return;
+
     if (!singleSelected || singleSelected.kind !== "frame" || selectionLocked) return;
     const frames = itemsRef.current.filter(item => item.kind === "frame" && !item.hidden)
       .sort((a,b)=>(a.presentationOrder ?? itemsRef.current.indexOf(a))-(b.presentationOrder ?? itemsRef.current.indexOf(b)));
@@ -9774,12 +8933,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const toggleFrameFixation = () => {
     if (!singleSelected || singleSelected.kind !== "frame" || !canChangeObjectLocks) return;
     const locked=!singleSelected.locked;
-    if(authorityEditor){changeNativeLocks([singleSelected.id],locked);return;}
+
     commit(itemsRef.current.map(item=>item.id===singleSelected.id?{...item,locked}:item));
     setNotice(locked?"Фрейм зафиксирован":"Фрейм можно перемещать и изменять");
   };
   const moveSelectedFrameInPresentation = (direction: number) => {
-    if(authorityEditor&&!canEditFrame)return;
+
     if (!singleSelected || singleSelected.kind !== "frame" || singleSelected.locked) return;
     const frames = itemsRef.current.filter((item) => item.kind === "frame" && !item.hidden).sort((a, b) => (a.presentationOrder ?? itemsRef.current.indexOf(a)) - (b.presentationOrder ?? itemsRef.current.indexOf(b)));
     const indexValue = frames.findIndex((frame) => frame.id === singleSelected.id);
@@ -9911,7 +9070,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // Both the local model and the committed read-side projection use the same
   // permanent render layers. No speculative peer stroke or expiration timer.
   const displayInkItems=visibleItems;
-  const liveTail=authorityEditor?.liveInk&&liveTailFor(items);
   const visibleObjects = visibleItems;
   const objectCount = items.length;
   const drawingCount = useMemo(() => items.filter(isInkItem).length, [items]);
@@ -9945,7 +9103,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       ...(remoteInkKey?remoteInkKey.split("\u0000"):[]),...(activeDrawingId?[activeDrawingId]:[])]),[selectedInkKey,remoteInkKey,activeDrawingId]);
   const inkLayers = useMemo(() => {
     type Layer =
-      | { kind: "live"; key: string }
       | { kind: "ink"; key: string; strokes: Item[]; bounds: Bounds }
       | { kind: "item"; key: string; item: Item };
     const layers: Layer[] = [];
@@ -9960,9 +9117,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     // A few selected strokes may show their editing handles individually.
     // Large lasso selections remain batched to avoid thousands of DOM nodes.
     for (const item of displayInkItems) {
-      if (isInkItem(item)&&!item.inkMasks?.length&&isLiveSlot(item)){
-        flush();layers.push({kind:"live",key:item.id});runKey="ink-after:"+item.id;
-      }else if (isInkItem(item) && item.points?.length &&
+      if (isInkItem(item) && item.points?.length &&
           !detailedInkIds.has(item.id)) run.push(item);
       else { flush(); layers.push({ kind: "item", key: item.id, item }); runKey="ink-after:"+item.id; }
     }
@@ -9980,7 +9135,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const right = (boardViewportSize.width - view.x) / view.zoom + margin;
     const bottom = (boardViewportSize.height - view.y) / view.zoom + margin;
     return inkLayers.filter(layer => {
-      if(layer.kind==="live")return true;
       if (layer.kind === "item" && (selectedIds.has(layer.item.id) ||
           layer.item.id === editing || remotePoseIds.has(layer.item.id))) return true;
       if(layer.kind==="item"&&isInkItem(layer.item)){
@@ -10075,8 +9229,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }, 64));
   };
   const startPresentation = () => {
-    if(!authorityEditor&&formulaEditorId&&!closeFormulaEditor())return;
-    if(!authorityEditor&&frameNotesEditorId){setNotice("Сначала завершите редактирование заметок к фрейму.");return;}
+    if((formulaEditorId)&&!closeFormulaEditor())return;
+    if((frameNotesEditorId)){setNotice("Сначала завершите редактирование заметок к фрейму.");return;}
     finishEdit();
     const selectedFrameId = selected.length === 1 ? itemsRef.current.find((item) => item.id === selected[0] && item.kind === "frame")?.id : undefined;
     const frames = itemsRef.current.filter((item) => item.kind === "frame" && !item.hidden).sort((a, b) => (a.presentationOrder ?? itemsRef.current.indexOf(a)) - (b.presentationOrder ?? itemsRef.current.indexOf(b)));
@@ -10095,7 +9249,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setFlashcardEditorId(null);
     setFlashcardDraft(null);
     setShortcutsOpen(false);
-    if(authorityEditor||!formulaEditorId)closeFormulaEditor();
+    if((!formulaEditorId))closeFormulaEditor();
     setFrameNotesEditorId(null);
     setFrameNotesDraft("");
     setPresentationNotesOpen(false);
@@ -10412,7 +9566,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             setNotice("Конфликт таблицы: ваш черновик сохранён отдельно, доступно скачивание.");
           }else if(pendingRemote.current)setTableRecoveryBlocked(false);
         }
-        if(!authorityEditor){
+        {
           const study=collectStudyEditorConflicts(acknowledgedBoardData.current?.items??[],local.items,remote.items);
           if(study.conflicts.length){
             const scalar=study.conflicts.some(d=>d.kind==="formula"||d.kind==="frame"||d.kind==="chart");
@@ -10523,7 +9677,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     });
   };
   useEffect(()=>{
-    if(!membershipRecovering||!selfhostMode||demoMode||layoutEditing||rollbackEditor||authorityEditor)return;
+    if(!membershipRecovering||!selfhostMode||demoMode||layoutEditing||rollbackEditor)return;
     const epoch=membershipRenderEpoch,fence=membershipWrite.current,controller=new AbortController();
     let cancelled=false,retry:ReturnType<typeof setTimeout>|undefined;
     const current=()=>!cancelled&&!controller.signal.aborted&&boardMounted.current&&membershipWrite.current.epoch===epoch;
@@ -10606,7 +9760,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
     };
     void recover();return()=>{cancelled=true;controller.abort();clearTimeout(retry)};
-  },[membershipRecovering,membershipAttempt,membershipRenderEpoch,selfhostMode,demoMode,layoutEditing,rollbackEditor,authorityEditor,adminMaintenance,boardSummary.id,storageKey]);
+  },[membershipRecovering,membershipAttempt,membershipRenderEpoch,selfhostMode,demoMode,layoutEditing,rollbackEditor,adminMaintenance,boardSummary.id,storageKey]);
   useEffect(()=>{
     if(!boardRealtimeAwake||!boardResumePending||demoMode||layoutEditing)return;
     let cancelled=false;
@@ -10825,7 +9979,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     );
   },[boardSummary.id,layoutEditing,selfhostMode,demoMode,boardRealtimeAwake,rollbackEditor]);
 
-  useEffect(() => rollbackEditor||layoutEditing||!(documentSyncEnabled||applicationServices)||adminHidden||!boardRealtimeAwake?()=>{}:trackBoardVisit(boardSummary.id),[boardSummary.id,layoutEditing,documentSyncEnabled,applicationServices,adminHidden,boardRealtimeAwake]);
+  useEffect(() => rollbackEditor||layoutEditing||!(documentSyncEnabled)||adminHidden||!boardRealtimeAwake?()=>{}:trackBoardVisit(boardSummary.id),[boardSummary.id,layoutEditing,documentSyncEnabled,false,adminHidden,boardRealtimeAwake]);
 
   useEffect(()=>{
     if(rollbackEditor||!selfhostMode||demoMode||layoutEditing||!boardRealtimeAwake)return;
@@ -10858,32 +10012,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     return()=>{active=false;clearTimeout(timer);committedInkHint.current=null;channel();};
   },[selfhostMode,boardSummary.id,authUser.id,demoMode,layoutEditing,boardRealtimeAwake]);
 
-  const motionAvailable=(applicationServices||selfhostMode)&&!authUser.isGuest&&!rollbackEditor&&!adminHidden&&canEdit;
+  const motionAvailable=((selfhostMode))&&!authUser.isGuest&&!rollbackEditor&&!adminHidden&&canEdit;
   const motion=useBoardMotion(boardSummary.id,authUser.id,
     motionAvailable&&boardRealtimeAwake&&!layoutEditing&&realtimeStatus==="online",
     presenceUsers,remoteCursorStore,view,presenceColors);
 
   useEffect(()=>{
-    if(!applicationServices||!authorityEditor)return;
-    let active=true,timer:ReturnType<typeof setTimeout>|undefined;
-    const poll=async()=>{
-      try{
-        const state=authorityEditor.session.status().state;
-        if(state!=="online"){
-          if(active){setPresenceUsers([]);setRealtimeStatus(state==="blocked"||state==="closed"?"offline":"reconnecting")}
-        }else{
-          const rows=await selfhostVNextBoardPresence(boardSummary.id);
-          if(active&&authorityEditor.session.status().state==="online"){
-            setPresenceUsers(rows.map(row=>({userId:row.user_id,name:row.name,role:row.role,
-              participantRole:participantRoleFor(row.role,row.participant_role),onlineAt:row.online_at??"",color:row.color})));
-            setRealtimeStatus("online");
-          }
-        }
-      }catch{if(active){setPresenceUsers([]);setRealtimeStatus("reconnecting")}}
-      finally{if(active)timer=setTimeout(poll,3000)}
-    };
-    void poll();return()=>{active=false;clearTimeout(timer)};
-  },[applicationServices,authorityEditor,boardSummary.id,adminInvisible]);
+    return;
+
+
+
+  },[false,boardSummary.id,adminInvisible]);
 
   useEffect(() => rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake?()=>{}:subscribeBoardPresence(
     boardSummary.id,
@@ -10893,17 +10032,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   ), [boardSummary.id, boardSummary.role, authUser.id, authUser.name, adminHidden,demoMode,boardRealtimeAwake]);
 
   useEffect(() => {
-    if(applicationServices&&authorityEditor?.cursors){
-      const cursors=authorityEditor.cursors;
-      const stop=cursors.subscribe(rows=>{
-        const peers=rows.filter(row=>row.userId!==authUser.id);
-        // The authenticated roster owns expiry. Direct peers may have
-        // no WS cursor row while they keep moving on the data channel.
-        for(const row of peers)remoteCursorStore.push(row);
-      });
-      cursorChannel.current={sendCursor:cursors.send,sendInk:()=>{},close:stop};
-      return()=>{cursorChannel.current=null;stop();remoteCursorStore.reset()};
-    }
+
     if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
     let active=true;
     const channel = connectBoardCursorChannel(
@@ -10922,27 +10051,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       channel.close();
       remoteCursorStore.reset();pendingCommittedCursors.current.clear();
     };
-  }, [boardSummary.id, boardSummary.role, authUser.id, authUser.name, layoutEditing, remoteCursorStore, setInkDiagnostics,demoMode,boardRealtimeAwake,applicationServices,authorityEditor]);
+  }, [boardSummary.id, boardSummary.role, authUser.id, authUser.name, layoutEditing, remoteCursorStore, setInkDiagnostics,demoMode,boardRealtimeAwake,false]);
 
   useEffect(() => {
-    if(applicationServices&&authorityEditor?.focus){
-      let timer:ReturnType<typeof setTimeout>|undefined;
-      const stop=authorityEditor.focus.subscribe(command=>{
-        clearTimeout(timer);
-        const deadline=Date.now()+5000;
-        const apply=()=>{
-          if(document.hidden||authorityEditor.session.status().state!=="online"||Date.now()>deadline)return;
-          // Never change coordinates midway through a stroke, drag or pinch.
-          if(authorityInkPointer.current||gesture.current||eraserSession.current||pinchState.current){timer=setTimeout(apply,100);return}
-          const rect=board.current?.getBoundingClientRect();if(!rect)return;
-          finishViewerPan();
-          setView({x:rect.width/2-command.centerX*command.zoom,y:rect.height/2-command.centerY*command.zoom,zoom:command.zoom});
-          setNotice(`${command.senderName} переместил вас к своей области доски`);
-        };
-        apply();
-      });
-      return()=>{clearTimeout(timer);stop()};
-    }
+
     if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
     const channel = connectBoardViewControl(
       boardSummary.id,
@@ -10968,7 +10080,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       viewControlChannel.current = null;
       channel.close();
     };
-  }, [boardSummary.id, authUser.id, authUser.name,demoMode,boardRealtimeAwake,applicationServices,authorityEditor]);
+  }, [boardSummary.id, authUser.id, authUser.name,demoMode,boardRealtimeAwake,false]);
 
   useEffect(() => {
     followTeacherRef.current = followTeacher;
@@ -11244,7 +10356,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             <button type="button" aria-label="Закрыть настройки фона" onClick={()=>setBackgroundMenuOpen(false)}><Icon name="close" size={16}/></button></div>
           {canManageBoard&&<label className="lektrus-background-sharing">
             <span><strong>Сделать общим</strong><small>{backgroundIsShared?"Виден всем участникам":"Только для вас"}</small></span>
-            <input type="checkbox" role="switch" aria-label="Сделать фон общим для всех" disabled={!!authorityEditor&&(!applicationServices||!authorityMetadataReady)} checked={backgroundIsShared} onChange={e=>changeBackgroundSharing(e.target.checked)}/>
+            <input type="checkbox" role="switch" aria-label="Сделать фон общим для всех" checked={backgroundIsShared} onChange={e=>changeBackgroundSharing(e.target.checked)}/>
           </label>}
           <div className="lektrus-background-modes" aria-label="Тип фона">
             {(["dots","grid","plain"] as const).map(mode=><button type="button" key={mode}
@@ -11265,7 +10377,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <div className="lektrus-background-footer">
             {canChangeBoardBackground
               ?<button type="button" onClick={()=>updateBoardBackground({mode:"dots",color:"#f7f7f8",opacity:100})}>Сбросить фон</button>
-              :<small>{authorityEditor&&!authorityMetadataReady?"Загружаем настройки фона":"Настройки задаёт преподаватель"}</small>}
+              :<small>{("Настройки задаёт преподаватель")}</small>}
             <small>{backgroundIsShared?"Общий фон":"Личный фон для каждого"}</small>
           </div>
         </div>
@@ -11282,7 +10394,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         </div>}
       {linkMediaOpen&&<div className="access-backdrop link-media-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setLinkMediaOpen(false)}}><section className="access-modal link-media-dialog"><div className="access-head"><div><h2>{linkMediaEditId?"Изменить мультимедиа":"Мультимедиа по ссылке"}</h2><p>Файл не загружается в Lektrus и не занимает Storage.</p></div><button onClick={()=>setLinkMediaOpen(false)}>×</button></div><label className="link-media-field"><span>Ссылка</span><input value={linkMediaUrl} onChange={e=>setLinkMediaUrl(e.target.value)} placeholder="YouTube, Vimeo, MP3, MP4 или другая http/https ссылка"/></label><label className="link-media-field"><span>Название</span><input value={linkMediaTitle} onChange={e=>setLinkMediaTitle(e.target.value)} placeholder="Необязательно"/></label><div className="link-media-support"><strong>Внутренний плеер</strong><span>YouTube и Vimeo открываются внутри доски. Прямые ссылки на MP3/MP4/WebM и другие поддерживаемые браузером файлы используют встроенный HTML5-плеер. Для остальных ссылок показывается безопасная карточка перехода.</span></div><div className="access-actions"><button onClick={()=>setLinkMediaOpen(false)}>Отмена</button><button className="boards-create" onClick={saveLinkMedia}>{linkMediaEditId?"Сохранить":"Добавить на доску"}</button></div></section></div>}
 
-      {(!demoMode||authorityEditor)&&sharing && <ShareDialog board={boardSummary} user={authUser} onClose={() => setSharing(false)}/>}
+      {(!demoMode)&&sharing && <ShareDialog board={boardSummary} user={authUser} onClose={() => setSharing(false)}/>}
       {showAdminControls && developerSettingsOpen && <div className="access-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setDeveloperSettingsOpen(false)}}>
         <section className="access-modal" style={{width:"min(480px,calc(100vw - 24px))",maxHeight:"85vh",overflowY:"auto"}}>
           <div className="access-head"><div><h2>Настройки разработчика</h2><p>Диагностика только для администратора этой доски</p></div><button type="button" aria-label="Закрыть" onClick={()=>setDeveloperSettingsOpen(false)}>×</button></div>
@@ -11309,7 +10421,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               <div className="lektrus-developer-role-permissions">
                 <strong>Действующие разрешения</strong>
                 <span>Редактирование доски: {canEdit?"разрешено":"только просмотр"}</span>
-                <span>Создание и изменение заданий: {canCreateAssignments||nativeAssignments?"разрешено":"запрещено"}</span>
+                <span>Создание и изменение заданий: {canCreateAssignments?"разрешено":"запрещено"}</span>
                 <span>Выполнение контурной карты: {roleCapabilities.canAnswerContour?"разрешено":"только просмотр"}</span>
                 <span>Название и предмет: {canChangeBoardMetadata?"доступно":"недоступно"}</span><span>Управление участниками: {canManageBoard?"владелец":"недоступно"}</span>
               </div>
@@ -11324,37 +10436,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       </div>}
       {studyOpen&&<div className="access-backdrop study-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setStudyOpen(false)}}><section className="access-modal study-modal" role="dialog" aria-modal="true" aria-label="Учебный режим"><div className="access-head"><div><h2>Учебный режим</h2><p>Пройдите мини-тесты и повторите карточки прямо на текущей доске</p></div><button onClick={()=>setStudyOpen(false)} aria-label="Закрыть">×</button></div><div className="study-tabs"><button className={studyTab==="quiz"?"active":""} onClick={()=>setStudyTab("quiz")}>Мини-тесты <b>{quizItems.length}</b></button><button className={studyTab==="flashcards"?"active":""} onClick={()=>setStudyTab("flashcards")}>Карточки <b>{flashcardItems.length}</b></button></div>{studyTab==="quiz"?<div className="study-quiz"><div className="study-summary"><article><b>{quizItems.length}</b><span>вопросов</span></article><article><b>{answeredQuizItems.length}</b><span>отвечено</span></article><article><b>{checkedQuizItems.length?`${correctQuizItems.length}/${checkedQuizItems.length}`:"—"}</b><span>результат</span></article><article><b>{checkedQuizItems.length?`${Math.round(correctQuizItems.length/checkedQuizItems.length*100)}%`:"—"}</b><span>точность</span></article></div>{quizItems.length===0?<div className="history-empty">На доске пока нет мини-тестов.</div>:<div className="study-question-list">{quizItems.map((item,index)=><article key={item.id} className={`study-question ${item.quizRevealed?"checked":""}`}><div><span>Вопрос {index+1}</span><strong>{item.text||"Вопрос"}</strong><small>{item.quizSelected==null?"Нет ответа":item.quizRevealed?(item.quizSelected===item.quizCorrect?"✓ Верно":"× Ошибка"):`Выбран ${String.fromCharCode(65+(item.quizSelected??0))}`}</small></div><button onClick={()=>{setStudyOpen(false);setSelected([item.id]);setView(v=>({...v,x:-(item.x+item.width/2)*v.zoom+window.innerWidth/2,y:-(item.y+item.height/2)*v.zoom+window.innerHeight/2}))}}>Показать</button></article>)}</div>}<div className="study-actions"><button className="primary" disabled={!answeredQuizItems.length} onClick={checkQuizResults}>Проверить ответы</button><button className="secondary" disabled={!answeredQuizItems.length&&!checkedQuizItems.length} onClick={resetAllQuizAnswers}>Пройти заново</button></div></div>:<div className="study-flashcards"><div className="study-summary"><article><b>{flashcardItems.length}</b><span>карточек</span></article><article><b>{knownFlashcards}</b><span>знаю</span></article><article><b>{againFlashcards}</b><span>повторить</span></article><article><b>{flashcardItems.length?`${Math.round(knownFlashcards/flashcardItems.length*100)}%`:"—"}</b><span>освоено</span></article></div>{currentStudyCard?<div className="study-card-stage"><div className="study-card-counter">{Math.min(studyCardIndex+1,flashcardItems.length)} / {flashcardItems.length}</div><div className="study-card-wrap"><FlashcardView item={currentStudyCard} onFlip={()=>flipFlashcard(currentStudyCard)}/></div><div className="study-card-grade"><button className="again" onClick={()=>markStudyCard("again")}>Повторить</button><button className="known" onClick={()=>markStudyCard("known")}>Знаю</button></div><div className="study-card-nav"><button onClick={()=>setStudyCardIndex(i=>(i-1+flashcardItems.length)%flashcardItems.length)}>← Предыдущая</button><button onClick={()=>setStudyCardIndex(i=>(i+1)%flashcardItems.length)}>Следующая →</button></div></div>:<div className="history-empty">На доске пока нет карточек.</div>}<div className="study-actions"><button className="secondary" disabled={!knownFlashcards&&!againFlashcards} onClick={resetFlashcardProgress}>Сбросить прогресс</button></div></div>}</section></div>}
       {discussionOpen&&<aside className="board-chat-drawer" role="complementary" aria-label="Чат доски"><div className="board-chat-head"><div><h2>Чат доски</h2><p>{title}</p></div><button className="board-chat-minimize" disabled={discussionBusy} onClick={()=>{setDiscussionOpen(false);setChatOpen(false)}} title="Свернуть чат" aria-label="Свернуть чат">−</button></div>{discussionError&&<div className="access-notice">{discussionError}</div>}<div className="discussions-list">{discussionBusy&&discussionRows.length===0&&<div className="history-empty">Загружаем…</div>}{!discussionBusy&&discussionRows.length===0&&<div className="history-empty">Сообщений пока нет. Напишите первое ниже.</div>}{discussionRows.filter(x=>!x.parent_id).map(row=>{const focused=discussionFocusId===row.id||discussionRows.some(x=>x.id===discussionFocusId&&x.parent_id===row.id);return <div id={`discussion-${row.id}`} className={`discussion-thread ${row.resolved?"resolved":""} ${focused?"focused":""}`} key={row.id}><article className="discussion-card"><div className="discussion-meta"><strong>{row.author_name}</strong><span>{new Date(row.created_at).toLocaleString("ru-RU")}{row.resolved?" · решено":""}</span></div><div className="discussion-body">{row.body}</div><div className="discussion-actions"><button onClick={()=>setDiscussionReplyTo(row.id)}>Ответить</button>{canEdit&&<button disabled={discussionBusy} onClick={()=>void toggleDiscussionResolved(row)}>{row.resolved?"Открыть снова":"Решено"}</button>}</div></article>{discussionRows.filter(x=>x.parent_id===row.id).map(reply=><article className={`discussion-card discussion-reply ${discussionFocusId===reply.id?"focused-reply":""}`} key={reply.id}><div className="discussion-meta"><strong>{reply.author_name}</strong><span>{new Date(reply.created_at).toLocaleString("ru-RU")}</span></div><div className="discussion-body">{reply.body}</div></article>)}</div>})}</div><div className="discussion-compose">{discussionReplyTo&&<div className="discussion-replying">Ответ на сообщение <button onClick={()=>setDiscussionReplyTo(null)}>отменить</button></div>}{discussionParticipants.length>0&&<div className="discussion-mentions"><span>Упомянуть:</span>{discussionParticipants.filter(x=>x.user_id!==authUser.id).slice(0,8).map(person=><button type="button" key={person.user_id} onClick={()=>insertDiscussionMention(person)}>@{person.display_name}</button>)}</div>}<textarea value={discussionDraft} onChange={e=>setDiscussionDraft(e.target.value)} maxLength={4000} placeholder={discussionReplyTo?"Напишите ответ…":"Сообщение в чат…"} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();void sendDiscussion()}}}/><button disabled={discussionBusy||!discussionDraft.trim()} onClick={()=>void sendDiscussion()}>Отправить</button><small>Ctrl+Enter · сообщения относятся только к этой доске</small></div></aside>}
-      {historyOpen&&applicationServices&&<div className="access-backdrop history-backdrop"
-        onMouseDown={e=>{if(e.target===e.currentTarget&&!historyBusy)setHistoryOpen(false)}}>
-        <section className="access-modal history-modal" role="dialog" aria-modal="true" aria-label="История действий">
-          <div className="access-head">
-            <div><h2>История изменений</h2><p>Подтверждённые действия участников за последние 7 дней</p></div>
-            <button disabled={historyBusy} onClick={()=>setHistoryOpen(false)} aria-label="Закрыть">×</button>
-          </div>
-          <div className="history-title-line">
-            <button type="button" disabled={historyBusy} onClick={()=>void openHistory()}>Обновить</button>
-            {snapshotAccess&&!historyError&&<button type="button" disabled={historyBusy}
-              onClick={()=>void copySnapshot()}>Создать копию текущей доски</button>}
-          </div>
-          {snapshotAccess&&<p className="share-note">Копия сохранит видимые объекты и вложения с текущим фоном.
-            Участники и их права доступа останутся на исходной доске. У старых записей может быть доступна только сводка.</p>}
-          {historyBusy&&<div className="history-empty" role="status">{copyingSnapshot?"Создаём отдельную доску…":"Загружаем…"}</div>}
-          {snapshotNotice&&<div className="access-notice" role="status">{snapshotNotice}</div>}
-          {historyError&&<div className="access-notice">{historyError}</div>}
-          {!historyBusy&&!historyError&&!vnextHistory.entries.length&&<div className="history-empty">В доступном журнале пока нет записей.</div>}
-          {!historyError&&<div className="history-list">{vnextHistory.entries.map(entry=>
-            <div className="history-row history-rich-row" key={entry.id}>
-              <div className="history-main">
-                <div className="history-title-line"><strong>{entry.author}</strong><span className="history-author">Операций: {entry.operation_count}</span></div>
-                <span>{new Date(entry.recorded_at).toLocaleString("ru-RU")} · диапазон №{entry.first_sequence}–{entry.last_sequence}</span>
-                {snapshotAccess&&entry.last_sequence>=snapshotAccess.checkpoint&&<button type="button" disabled={historyBusy}
-                  onClick={()=>void copySnapshot(entry)}>Восстановить №{entry.last_sequence} в копии</button>}
-              </div>
-            </div>)}</div>}
-          <p className="share-note">Действия сгруппированы по участникам. Сводка может быть неполной и обновляется с задержкой.</p>
-        </section>
-      </div>}
-      {historyOpen&&!applicationServices&&<div className="access-backdrop history-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!historyBusy)setHistoryOpen(false)}}><section className="access-modal history-modal" role="dialog" aria-modal="true" aria-label="История версий"><div className="access-head"><div><h2>История изменений</h2><p>Кто и что менял между серверными сохранениями</p></div><button disabled={historyBusy} onClick={()=>setHistoryOpen(false)} aria-label="Закрыть">×</button></div>{historyBusy&&<div className="history-empty">Загружаем…</div>}{historyError&&<div className="access-notice">{historyError}</div>}{!historyBusy&&!historyError&&historyRows.length===0&&<div className="history-empty">История пока пуста. Изменения появятся после серверного сохранения доски.</div>}<div className="history-list">{historyRows.map((entry,index)=>{const changes=entry.added_count+entry.removed_count+entry.changed_count;return <div className="history-row history-rich-row" key={entry.id}><div className="history-main"><div className="history-title-line"><strong>{index===0?"Текущая сохранённая":`Версия №${entry.version}`}</strong><span className="history-author">{entry.saved_by_name||"Участник"}</span></div><span>{new Date(entry.saved_at).toLocaleString("ru-RU")} · объектов: {entry.item_count}{entry.ink_count ? " · штрихов: "+entry.ink_count : ""}</span><div className="history-delta" aria-label="Изменения версии">{entry.added_count>0&&<b className="history-added">+{entry.added_count} добавлено</b>}{entry.changed_count>0&&<b className="history-changed">~{entry.changed_count} изменено</b>}{entry.removed_count>0&&<b className="history-removed">−{entry.removed_count} удалено</b>}{changes===0&&<b className="history-unchanged">Без изменений объектов</b>}</div></div>{canEdit&&(!isStudent||isBoardOwner)&&<button disabled={historyBusy||index===0} onClick={()=>void restoreHistoryVersion(entry)}>{index===0?"Текущая":"Восстановить"}</button>}</div>})}</div><p className="share-note">Хранятся последние 100 серверных снимков. Сводка сравнивает объекты с предыдущей версией. Восстановление создаёт новое состояние и не удаляет историю.</p></section></div>}
+      {historyOpen&&<div className="access-backdrop history-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!historyBusy)setHistoryOpen(false)}}><section className="access-modal history-modal" role="dialog" aria-modal="true" aria-label="История версий"><div className="access-head"><div><h2>История изменений</h2><p>Кто и что менял между серверными сохранениями</p></div><button disabled={historyBusy} onClick={()=>setHistoryOpen(false)} aria-label="Закрыть">×</button></div>{historyBusy&&<div className="history-empty">Загружаем…</div>}{historyError&&<div className="access-notice">{historyError}</div>}{!historyBusy&&!historyError&&historyRows.length===0&&<div className="history-empty">История пока пуста. Изменения появятся после серверного сохранения доски.</div>}<div className="history-list">{historyRows.map((entry,index)=>{const changes=entry.added_count+entry.removed_count+entry.changed_count;return <div className="history-row history-rich-row" key={entry.id}><div className="history-main"><div className="history-title-line"><strong>{index===0?"Текущая сохранённая":`Версия №${entry.version}`}</strong><span className="history-author">{entry.saved_by_name||"Участник"}</span></div><span>{new Date(entry.saved_at).toLocaleString("ru-RU")} · объектов: {entry.item_count}{entry.ink_count ? " · штрихов: "+entry.ink_count : ""}</span><div className="history-delta" aria-label="Изменения версии">{entry.added_count>0&&<b className="history-added">+{entry.added_count} добавлено</b>}{entry.changed_count>0&&<b className="history-changed">~{entry.changed_count} изменено</b>}{entry.removed_count>0&&<b className="history-removed">−{entry.removed_count} удалено</b>}{changes===0&&<b className="history-unchanged">Без изменений объектов</b>}</div></div>{canEdit&&(!isStudent||isBoardOwner)&&<button disabled={historyBusy||index===0} onClick={()=>void restoreHistoryVersion(entry)}>{index===0?"Текущая":"Восстановить"}</button>}</div>})}</div><p className="share-note">Хранятся последние 100 серверных снимков. Сводка сравнивает объекты с предыдущей версией. Восстановление создаёт новое состояние и не удаляет историю.</p></section></div>}
       {recentChangesOpen&&recentChanges.length>0&&!publicPresentation&&
          <aside className="board-recent-changes" aria-label="Последние изменения доски">
            <div className="board-recent-head">
@@ -11379,7 +10461,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
            <button type="button" className="board-recent-full" onClick={()=>{setRecentChangesOpen(false);void openHistory()}}>Вся история изменений</button>
          </aside>}
       {publicPresentation&&<div className="public-presentation-badge">Публичная презентация · ← → для навигации · F — полный экран</div>}
-      {!online&&<div className="offline-banner" role="status"><strong>Офлайн</strong><span>{authorityEditor?"Восстанавливаем соединение. Редактирование продолжится после подключения.":"Можно продолжать работу с уже открытой локальной доской. Серверная синхронизация возобновится после подключения."}</span></div>}{updateReady&&<div className="update-banner" role="status"><span>Доступна новая версия Lektrus.</span><button type="button" onClick={applyUpdate}>Обновить</button><button type="button" className="secondary" onClick={()=>setUpdateReady(null)}>Позже</button></div>}<header className={`topbar lectris-layout-${lectrisLayout}`}>
+      {!online&&<div className="offline-banner" role="status"><strong>Офлайн</strong><span>{("Можно продолжать работу с уже открытой локальной доской. Серверная синхронизация возобновится после подключения.")}</span></div>}{updateReady&&<div className="update-banner" role="status"><span>Доступна новая версия Lektrus.</span><button type="button" onClick={applyUpdate}>Обновить</button><button type="button" className="secondary" onClick={()=>setUpdateReady(null)}>Позже</button></div>}<header className={`topbar lectris-layout-${lectrisLayout}`}>
         <div className="topbar-left">
           <button
             className="back-to-boards board-home-button"
@@ -11397,14 +10479,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             className="board-title"
             value={title}
             onChange={(e) => { if (canChangeBoardMetadata) setTitle(e.target.value); }}
-            onKeyDown={(e) => {e.stopPropagation();if(applicationServices&&e.key==="Enter")e.currentTarget.blur();}}
-            onBlur={e=>{if(applicationServices){metadataTitleEditing.current=false;persistVNextMetadata({title:e.currentTarget.value});}}}
+            onKeyDown={(e) => {e.stopPropagation();}}
             onFocus={() => {
-              if(applicationServices)metadataTitleEditing.current=true;
+
               setSpace(false);
               end(true);
             }}
-            maxLength={applicationServices?160:300}
+            maxLength={(300)}
           />:<div className="lektrus-board-identity">
             <h1 className="lektrus-board-title-static" title={title}>{title}</h1>
             <div className="lektrus-board-subject-static" title={lectrisBoardOrganization.subject||"Без предмета"} aria-label={"Предмет: "+(lectrisBoardOrganization.subject||"Без предмета")}><span className="lektrus-board-subject-value">{lectrisBoardOrganization.subject||"Без предмета"}</span></div>
@@ -11414,7 +10495,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
         </div>
         <div className="topbar-right">
-          {!layoutEditing&&!publicPresentation&&(showAdminControls||!!authorityEditor)&&onAdminInvisibleChange&&<button type="button" className="board-admin-visibility compact-top-action" aria-label="Невидимка" aria-pressed={adminInvisible} title={adminInvisible?"Невидимка включена · показать присутствие":"Присутствие видно · включить невидимку"} onClick={()=>onAdminInvisibleChange(!adminInvisible)}><Icon name={adminInvisible?"eye-off":"eye"} size={17}/></button>}
+          {!layoutEditing&&!publicPresentation&&(showAdminControls)&&onAdminInvisibleChange&&<button type="button" className="board-admin-visibility compact-top-action" aria-label="Невидимка" aria-pressed={adminInvisible} title={adminInvisible?"Невидимка включена · показать присутствие":"Присутствие видно · включить невидимку"} onClick={()=>onAdminInvisibleChange(!adminInvisible)}><Icon name={adminInvisible?"eye-off":"eye"} size={17}/></button>}
           {rollbackEditor&&<><LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id}/>
             <InkRetainedRecoveryMenu board={boardSummary.id} account={authUser.id} writer="application-ink-v1"/></>}
           {!layoutEditing&&!publicPresentation&&!canEdit&&<span className="board-access-status" role="status" aria-label={membershipRecovering?"Проверяем права доступа":"Только просмотр"} title={membershipRecovering?"Проверяем новые права доступа":boardSummary.planReadOnly?"Только просмотр · выберите эту доску в разделе «Тарифы»":"Только просмотр · наблюдатель"}><Icon name="eye" size={16}/><span>{membershipRecovering?"Проверяем доступ…":"Только просмотр"}</span></span>}
@@ -11449,7 +10530,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               <button type="button" className="lectris-interface-settings-entry" onClick={e=>{setControlSettingsOpen(true);e.currentTarget.closest("details")?.removeAttribute("open")}}><Icon name="settings" size={16}/>Управление и интерфейс<span aria-hidden="true">→</span></button>
             </div>
           </details>{installState.eligible&&installState.available&&!installState.installed&&<button type="button" className="install-app-button" disabled={installState.busy} onClick={()=>void installApp()} title="Установить Lektrus на устройство">{isCoarsePointer?"Установить приложение":"Установить"}</button>}
-          {(documentSyncEnabled||applicationServices) && <details className="presence-menu" data-dismiss-outside ref={visitPresenceMenuRef}>
+          {(documentSyncEnabled) && <details className="presence-menu" data-dismiss-outside ref={visitPresenceMenuRef}>
             <summary title={realtimeStatus === "online" ? "Подключено · пользователи на доске" : realtimeStatus === "reconnecting" ? "Подключение к доске..." : "Нет подключения"}>
               <span className={`presence-live-dot connection-${realtimeStatus}`} aria-hidden="true"/>
               <span className="presence-count">{realtimeStatus==="online"?visiblePresenceUsers.length:"…"}</span>
@@ -11457,7 +10538,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             <div className="presence-popover">
               <div className="presence-popover-head">
                 <strong>Сейчас на доске</strong>
-                {canManageBoard&&(!applicationServices||!adminHidden&&realtimeStatus==="online"&&authorityEditor?.focus?.available()) && visiblePresenceUsers.some((user) => user.userId !== authUser.id) && <button
+                {canManageBoard && visiblePresenceUsers.some((user) => user.userId !== authUser.id) && <button
                   type="button"
                   className="presence-gather-button"
                   title="Переместить всех остальных участников к вашей текущей области доски"
@@ -11468,10 +10549,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                     const center = world({ x: rect.width / 2, y: rect.height / 2 });
                     const targets = visiblePresenceUsers.filter((user) => user.userId !== authUser.id);
 
-                    if(applicationServices){
-                      const sent=authorityEditor?.focus?.send(targets.map(user=>user.userId),center.x,center.y,view.zoom);
-                      setNotice(sent?"Запрос на перемещение участников отправлен":"Не удалось отправить запрос на перемещение");return;
-                    }
+
                     for (const user of targets) {
                       viewControlChannel.current?.sendFocus(user.userId, center.x, center.y, view.zoom);
                     }
@@ -11482,14 +10560,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   Собрать всех
                 </button>}
               </div>
-              {(documentSyncEnabled||applicationServices)&&canManageBoard&&<button type="button" className="presence-visit-link" onClick={()=>{visitPresenceMenuRef.current?.removeAttribute("open");setVisitHistoryOpen(true);void loadVisitHistory()}}>История посещений <span>↗</span></button>}
+              {(documentSyncEnabled)&&canManageBoard&&<button type="button" className="presence-visit-link" onClick={()=>{visitPresenceMenuRef.current?.removeAttribute("open");setVisitHistoryOpen(true);void loadVisitHistory()}}>История посещений <span>↗</span></button>}
               {visiblePresenceUsers.length ? visiblePresenceUsers.map((user) => <div className="presence-person" key={user.userId}>
                 <span className="presence-avatar" data-participant-color aria-hidden="true" style={{"--participant-color":presenceColors.get(user.userId)??fallbackParticipantColor(user.userId)} as CSSProperties}><UserAvatar/></span>
                 <span className="presence-person-copy">
                   <b>{user.name}{user.userId === authUser.id ? " · Вы" : ""}</b>
                   <small>{user.participantRole?PARTICIPANT_ROLE_LABELS[user.participantRole]:BOARD_ROLE_LABELS[user.role]}{remoteWork[user.userId]?.editingId ? " · редактирует объект" : remoteWork[user.userId]?.selectedIds.length ? ` · выбрано: ${remoteWork[user.userId].selectedIds.length}` : ""}</small>
                 </span>
-                {canManageBoard&&(!applicationServices||!adminHidden&&realtimeStatus==="online"&&authorityEditor?.focus?.available()) && user.userId !== authUser.id && <button
+                {canManageBoard && user.userId !== authUser.id && <button
                   type="button"
                   className="presence-focus-button"
                   title={`Переместить экран пользователя ${user.name} к вашей текущей области доски`}
@@ -11497,30 +10575,27 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                     const rect = board.current?.getBoundingClientRect();
                     if (!rect) return;
                     const center = world({ x: rect.width / 2, y: rect.height / 2 });
-                    if(applicationServices){
-                      const sent=authorityEditor?.focus?.send([user.userId],center.x,center.y,view.zoom);
-                      setNotice(sent?`${user.name}: запрос на перемещение отправлен`:"Не удалось отправить запрос на перемещение");return;
-                    }
+
                     viewControlChannel.current?.sendFocus(user.userId, center.x, center.y, view.zoom);
                     setNotice(`${user.name}: экран перемещён к вам`);
                   }}
                 >
                   Ко мне
                 </button>}
-              </div>) : applicationServices&&realtimeStatus!=="online" ? <div className="presence-person presence-person-empty"><span className="presence-person-copy"><b>Подключение к списку участников…</b></span></div> : adminHidden ? <div className="presence-person presence-person-empty"><span className="presence-person-copy"><b>Других участников нет</b><small>Невидимка включена · вы не отображаетесь другим</small></span></div> : applicationServices ? <div className="presence-person presence-person-empty"><span className="presence-person-copy"><b>Нет видимых участников</b></span></div> : <div className="presence-person">
+              </div>) : (adminHidden ? <div className="presence-person presence-person-empty"><span className="presence-person-copy"><b>Других участников нет</b><small>Невидимка включена · вы не отображаетесь другим</small></span></div> : (<div className="presence-person">
                 <span className="presence-avatar" aria-hidden="true"><UserAvatar/></span>
                 <span className="presence-person-copy">
                   <b>{authUser.name} · Вы</b>
                   <small>{boardSummary.participantRole?PARTICIPANT_ROLE_LABELS[boardSummary.participantRole]:BOARD_ROLE_LABELS[boardSummary.role]}</small>
                 </span>
-              </div>}
+              </div>))}
             </div>
           </details>}
           {visitHistoryOpen&&<BoardVisitHistoryDialog boardTitle={boardSummary.title} visits={visitRows} loading={visitLoading} error={visitError} onClose={()=>setVisitHistoryOpen(false)} onRefresh={()=>void loadVisitHistory()}/>}
           {remoteEditingCount > 0 && <span className="collab-editing-status" title="Сейчас другие участники редактируют объекты">
             ✎ {remoteEditingCount}
           </span>}
-          {(!demoMode||authorityEditor)&&canManageBoard && <button className="lesson-button board-invite-button compact-top-action" aria-label="Добавить участника" title="Добавить участника" onClick={() => setSharing(true)}><svg className="top-action-svg add-person-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 18c.5-3.2 2.5-5 5.5-5s5 1.8 5.5 5"/><path d="M18 7v6M15 10h6"/></svg></button>}
+          {(!demoMode)&&canManageBoard && <button className="lesson-button board-invite-button compact-top-action" aria-label="Добавить участника" title="Добавить участника" onClick={() => setSharing(true)}><svg className="top-action-svg add-person-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 18c.5-3.2 2.5-5 5.5-5s5 1.8 5.5 5"/><path d="M18 7v6M15 10h6"/></svg></button>}
           {discussionEnabled && <button type="button" className={`lesson-button board-chat-button ${chatOpen ? "active" : ""}`} onClick={()=>void openDiscussions()} title="Чат этой доски" aria-label={`Чат этой доски${chatUnread?` · новых сообщений ${chatUnread}`:""}`}><Icon name="comments" size={16}/><span>Чат</span>{chatUnread>0&&<b className="top-badge">{chatUnread>99?"99+":chatUnread}</b>}</button>}
           <details className="topbar-more-menu" data-dismiss-outside>
             <summary className="top-button topbar-more-trigger" title="Дополнительные действия" aria-label="Дополнительные действия"><Icon name="more" /></summary>
@@ -11539,9 +10614,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               </div>
               <div className="topbar-menu-section">
                 {canEdit&&<button type="button" className="lektrus-background-menu-entry" aria-controls="lektrus-background-settings" aria-expanded={backgroundMenuOpen&&backgroundMenuDetached} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setBackgroundMenuDetached(true);setBackgroundMenuOpen(true)}}><Icon name="grid" size={16}/><span>Фон доски</span></button>}
-                {importedAuthority?.nativeObjects===false&&<small>Перенесённая доска: доступны рисование, стирание, перемещение и история. Изменение содержимого объектов пока недоступно.</small>}
+                {false}
                 {(quizItems.length>0||flashcardItems.length>0)&&<button onClick={()=>setStudyOpen(true)}><Icon name="quiz" size={16}/><span>Учебный режим</span><b>{quizItems.length+flashcardItems.length}</b></button>}
-                {!authUser.isGuest&&<button type="button" title={applicationServices?"Журнал подтверждённых действий":undefined} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void openHistory()}}><Icon name="reset" size={16}/><span>История изменений</span></button>}
+                {!authUser.isGuest&&<button type="button" title={(undefined)} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void openHistory()}}><Icon name="reset" size={16}/><span>История изменений</span></button>}
                 <button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");startPresentation()}}><Icon name="present" size={16}/><span>Презентация</span></button>
                 <button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void exportItemsToPng("all")}}><Icon name="download" size={16}/><span>Экспорт PNG</span></button>
                 {canSaveTemplate&&<button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");openSaveTemplate()}}><Icon name="templates" size={16}/><span>Сохранить как шаблон</span></button>}
@@ -11552,34 +10627,25 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <button type="button" disabled={usePersonalUndo?!personalRedoAvailable():index.current===history.current.length-1} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");undo(1)}}><Icon name="redo" size={16}/><span>Повторить</span><b>Ctrl+Y</b></button></>}
               </div>
               <div className="topbar-menu-section">
-                {canEdit&&authorityEditor?.recoverPath&&<button type="button" onClick={e=>{
-                  e.currentTarget.closest("details")?.removeAttribute("open");
-                  const picker=document.createElement("input");picker.type="file";picker.accept=".json";
-                  picker.onchange=()=>{
-                    const file=picker.files?.[0];
-                    if(file)void authorityEditor.recoverPath?.(file).catch(()=>setNotice("Проверьте файл, аккаунт и исходный штрих. Дождитесь подтверждения очереди."));
-                  };
-                  picker.click();
-                }}><Icon name="open" size={16}/><span>Восстановить движения ластика</span></button>}
-                {importedAuthority&&<LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id} migration inline/>}
-                {selfhostMode&&!demoMode&&!layoutEditing&&!authorityEditor&&!rollbackEditor&&<LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id+":permission"} board={boardSummary.id} account={authUser.id} permission volatileRaw={membershipVolatileDraft} inline/>}
-                {(canEdit&&!demoMode||nativeImport)&&<button disabled={importBusy} onClick={()=>{finishEdit();fileInput.current?.click()}}><Icon name="open" size={16}/><span>Импорт доски</span></button>}
+                {null}
+                {selfhostMode&&!demoMode&&!layoutEditing&&!rollbackEditor&&<LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id+":permission"} board={boardSummary.id} account={authUser.id} permission volatileRaw={membershipVolatileDraft} inline/>}
+                {(canEdit&&!demoMode)&&<button disabled={importBusy} onClick={()=>{finishEdit();fileInput.current?.click()}}><Icon name="open" size={16}/><span>Импорт доски</span></button>}
                 {canEdit&&previous&&<button onClick={()=>{if(window.confirm("Вернуть доску, сохранённую перед последним импортом? Текущие изменения заменятся.")&&applyDocument(previous)){setNotice("Доска до импорта восстановлена")}}}><Icon name="undo" size={16}/><span>Вернуть до импорта</span></button>}
                 <button onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void exportBoard()}}><Icon name="download" size={16}/><span>Скачать копию</span></button>
               </div>
               {showAdminControls && <div className="topbar-menu-section">
                 <button type="button" onClick={()=>setDeveloperSettingsOpen(true)}><Icon name="settings" size={16}/><span>Настройки разработчика</span></button>
-                {(applicationServices||selfhostMode&&!demoMode)&&!layoutEditing&&<button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void exportSyncJournal()}}><Icon name="download" size={16}/><span>Выгрузить журнал синхронизации</span></button>}
+                {((selfhostMode&&!demoMode))&&!layoutEditing&&<button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void exportSyncJournal()}}><Icon name="download" size={16}/><span>Выгрузить журнал синхронизации</span></button>}
               </div>}
               <div className="topbar-menu-section">
-                <button className="topbar-menu-danger" disabled={leavingBoard} onClick={()=>void saveBeforeLeaving(!authorityEditor)}><Icon name="close" size={16}/><span>{authorityEditor?"К доскам":demoMode?"Закрыть демо":"Выйти из аккаунта"}</span></button>
+                <button className="topbar-menu-danger" disabled={leavingBoard} onClick={()=>void saveBeforeLeaving(true)}><Icon name="close" size={16}/><span>{(demoMode?"Закрыть демо":"Выйти из аккаунта")}</span></button>
               </div>
             </div>
           </details>
           <input
             ref={mediaInput}
             type="file"
-            accept={authorityEditor?"image/png,image/jpeg,image/webp,.pdf,application/pdf":"image/*,.pdf,application/pdf"}
+            accept={("image/*,.pdf,application/pdf")}
             multiple
             hidden
             aria-label="Добавить фото или PDF"
@@ -11943,7 +11009,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                         if(!canChangeObjectLocks)return;
                         const ids = new Set(family.map((candidate) => candidate.id));
                         const shouldLock = family.some((candidate) => isLockableBoardItem(candidate)&&!candidate.locked);
-                        if(authorityEditor){changeNativeLocks(family.filter(isLockableBoardItem).map(candidate=>candidate.id),shouldLock);return;}
+
                         commit(itemsRef.current.map((candidate) => ids.has(candidate.id)&&isLockableBoardItem(candidate) ? { ...candidate, locked: shouldLock } : candidate));
                       }}
                       title={item.locked ? "Разблокировать" : "Заблокировать"}
@@ -11976,16 +11042,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <LektrusFractionEditor
             key={fractionEditorId}
             item={pendingMathItem?.id===fractionEditorId?pendingMathItem:items.find(item=>item.id===fractionEditorId)!}
-            onCancel={()=>{if(authorityEditor&&checklistSaving.current)return;setFractionEditorId(null);setPendingMathItem(null)}}
+            onCancel={()=>{setFractionEditorId(null);setPendingMathItem(null)}}
             onClose={draft=>{
-              if(authorityEditor){
-                if(checklistSaving.current)return;
-                const close=()=>{setFractionEditorId(null);setPendingMathItem(null)};
-                if(pendingMathItem?.id===fractionEditorId){close();return;}
-                saveNativeStudy(fractionEditorId,null,{text:draft.title.slice(0,100),fractionMode:draft.mode,
-                  fractionNumerator:draft.numerator,fractionDenominator:draft.denominator},close);
-                return;
-              }
+
               if(pendingMathItem?.id===fractionEditorId){setFractionEditorId(null);setPendingMathItem(null);return;}
               const origin=detachedEditorOrigin.current;
               if(origin?.base.id===fractionEditorId)saveDetachedEditor(origin.base,{...origin.base,text:draft.title.slice(0,100),fractionMode:draft.mode,fractionNumerator:draft.numerator,fractionDenominator:draft.denominator},false,["text","fractionMode","fractionNumerator","fractionDenominator"]);
@@ -11993,40 +11052,34 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             }}
             onSave={draft=>{
               const origin=detachedEditorOrigin.current;
-              if(authorityEditor){
-                if(!origin||origin.base.id!==fractionEditorId)return;
-                saveNativeStudy(fractionEditorId,pendingMathItem?.id===fractionEditorId?pendingMathItem:null,
-                  {text:draft.title.slice(0,100),fractionMode:draft.mode,fractionNumerator:draft.numerator,fractionDenominator:draft.denominator},
-                  ()=>{setFractionEditorId(null);setPendingMathItem(null)});
-                return;
-              }
+
               if(origin?.base.id===fractionEditorId)saveDetachedEditor(origin.base,{...origin.base,text:draft.title.slice(0,100),fractionMode:draft.mode,fractionNumerator:draft.numerator,fractionDenominator:draft.denominator},true,["text","fractionMode","fractionNumerator","fractionDenominator"]);
               setFractionEditorId(null);setPendingMathItem(null);
             }}
           />,document.body)}
         <Suspense fallback={<div className="board-server-overlay" role="status"><div className="board-server-card"><strong>Открываем предметный инструмент…</strong><span>Загружаем только необходимые модели.</span></div></div>}>
         {atomEditorItem&&<LektrusAtomEditor key={atomEditorItem.id} item={atomEditorItem}
-          onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setAtomEditorItem(null)}}
+          onCancel={()=>{setAtomEditorItem(null)}}
           onClose={next=>{
-            if(authorityEditor){closeNativeScience(next,()=>setAtomEditorItem(null));return;}
+
             if(detachedEditorOrigin.current?.existing&&saveDetachedEditor(atomEditorItem,next,false,["text","scienceAtomModel","graphFigureId","graphPurpose","graphAxisMode","graphPoints","graphSegments","graphCircles","graphGrid"]))setNotice("Модель атома сохранена");
             setAtomEditorItem(null);
           }}
           onSave={next=>{
-            if(authorityEditor){saveNativeScience(next,()=>setAtomEditorItem(null));return;}
+
             if(saveDetachedEditor(atomEditorItem,next,true,["text","scienceAtomModel","graphFigureId","graphPurpose","graphAxisMode","graphPoints","graphSegments","graphCircles","graphGrid"]))setNotice("Модель атома сохранена");
             setAtomEditorItem(null);
           }}/>}
         {periodicEditorItem&&<LektrusPeriodicTableEditor key={periodicEditorItem.id}
           item={periodicEditorItem}
-          onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setPeriodicEditorItem(null)}}
+          onCancel={()=>{setPeriodicEditorItem(null)}}
           onClose={next=>{
-            if(authorityEditor){closeNativeScience(next,()=>setPeriodicEditorItem(null));return;}
+
             if(detachedEditorOrigin.current?.existing&&saveDetachedEditor(periodicEditorItem,next,false,["text","sciencePeriodicHighlights","sciencePeriodicLayout","sciencePeriodicShowNames"]))setNotice("Периодическая таблица сохранена");
             setPeriodicEditorItem(null);
           }}
           onSave={next=>{
-            if(authorityEditor){saveNativeScience(next,()=>setPeriodicEditorItem(null));return;}
+
             if(saveDetachedEditor(periodicEditorItem,next,true,["text","sciencePeriodicHighlights","sciencePeriodicLayout","sciencePeriodicShowNames"]))setNotice("Периодическая таблица сохранена");
             setPeriodicEditorItem(null);
           }}/>}
@@ -12034,9 +11087,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           shared={getCurrentItemIndex(items).has(circuitEditorItem.id)}
           item={remoteLiveItems[circuitEditorItem.id]??getCurrentItemIndex(items).get(circuitEditorItem.id)??circuitEditorItem}
           onLiveChange={(before,next)=>livePhysicalEditorUpdate(circuitEditorItem.id,"scienceCircuit",before,next)}
-          onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setCircuitEditorItem(null)}}
-          onClose={next=>{if(authorityEditor){closeNativeScience(next,()=>setCircuitEditorItem(null));return;}finalizePhysicalEditor(next,false);setCircuitEditorItem(null);}}
-          onSave={next=>{if(authorityEditor){saveNativeScience(next,()=>setCircuitEditorItem(null));return;}finalizePhysicalEditor(next,true);setCircuitEditorItem(null);
+          onCancel={()=>{setCircuitEditorItem(null)}}
+          onClose={next=>{finalizePhysicalEditor(next,false);setCircuitEditorItem(null);}}
+          onSave={next=>{finalizePhysicalEditor(next,true);setCircuitEditorItem(null);
             setNotice("Электрическая схема синхронизирована")}}/>}
         {schoolEditorItem&&<LektrusSchoolDiagramEditor key={schoolEditorItem.id}
           item={remoteLiveItems[schoolEditorItem.id]??items.find(item=>item.id===schoolEditorItem.id)??schoolEditorItem}
@@ -12125,15 +11178,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         {scienceEditorItem&&<>{scienceEditorItem.scienceMechanics?
           <LektrusMechanicsEditor key={scienceEditorItem.id} shared={getCurrentItemIndex(items).has(scienceEditorItem.id)} item={remoteLiveItems[scienceEditorItem.id]??getCurrentItemIndex(items).get(scienceEditorItem.id)??scienceEditorItem}
             onLiveChange={(before,next)=>livePhysicalEditorUpdate(scienceEditorItem.id,"scienceMechanics",before,next)}
-            onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setScienceEditorItem(null)}}
-            onClose={next=>{if(authorityEditor){closeNativeScience(next,()=>setScienceEditorItem(null));return;}finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
-            onSave={next=>{if(authorityEditor){saveNativeScience(next,()=>setScienceEditorItem(null));return;}finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Механика синхронизирована")}}/>:
+            onCancel={()=>{setScienceEditorItem(null)}}
+            onClose={next=>{finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
+            onSave={next=>{finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Механика синхронизирована")}}/>:
         (scienceEditorItem.scienceOptics||["physics-optics","physics-refraction","physics-lens","physics-diverging-lens","physics-plane-mirror","physics-total-reflection","physics-prism"].includes(scienceEditorItem.graphFigureId??""))?
           <LektrusOpticsEditor key={scienceEditorItem.id} shared={getCurrentItemIndex(items).has(scienceEditorItem.id)} item={remoteLiveItems[scienceEditorItem.id]??getCurrentItemIndex(items).get(scienceEditorItem.id)??scienceEditorItem}
             onLiveChange={(before,next)=>livePhysicalEditorUpdate(scienceEditorItem.id,"scienceOptics",before,next)}
-            onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setScienceEditorItem(null)}}
-            onClose={next=>{if(authorityEditor){closeNativeScience(next,()=>setScienceEditorItem(null));return;}finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
-            onSave={next=>{if(authorityEditor){saveNativeScience(next,()=>setScienceEditorItem(null));return;}finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Оптика синхронизирована")}}/>:
+            onCancel={()=>{setScienceEditorItem(null)}}
+            onClose={next=>{finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
+            onSave={next=>{finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Оптика синхронизирована")}}/>:
           ["physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes(scienceEditorItem.graphFigureId??"")?
           <LektrusPhysicsGraphEditor key={scienceEditorItem.id}
             shared={getCurrentItemIndex(items).has(scienceEditorItem.id)}
@@ -12141,9 +11194,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               !canEditMathDefinition(getCurrentItemIndex(items).get(scienceEditorItem.id),authUser.id,isStudent,isBoardOwner)}
             item={remoteLiveItems[scienceEditorItem.id]??getCurrentItemIndex(items).get(scienceEditorItem.id)??scienceEditorItem}
             onLiveChange={(before,next)=>liveMotionGraphUpdate(scienceEditorItem.id,before,next)}
-            onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setScienceEditorItem(null)}}
-            onClose={next=>{if(authorityEditor){closeNativeScience(next,()=>setScienceEditorItem(null));return;}finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
-            onSave={next=>{if(authorityEditor){saveNativeScience(next,()=>setScienceEditorItem(null));return;}finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Физический график синхронизирован")}}/>:
+            onCancel={()=>{setScienceEditorItem(null)}}
+            onClose={next=>{finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
+            onSave={next=>{finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Физический график синхронизирован")}}/>:
           <Suspense fallback={<div className="board-server-overlay" role="status"><div className="board-server-card"><strong>Открываем предметный инструмент…</strong><span>Загружаем только необходимые модели.</span></div></div>}><LektrusScienceEditor key={scienceEditorItem.id}
           canTeach={roleCapabilities.canUseTeacherTools}
           item={scienceEditorItem.graphFigureId?.startsWith("chem-organic-")||
@@ -12156,10 +11209,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           onFormulaLiveChange={(before,next)=>liveChemicalEquationUpdate(before,next)}
           onExperimentLiveChange={liveChemistryBenchUpdate}
           subject={scienceEditorItem.graphFigureId?.startsWith("chem-")?"chem":"physics"}
-          onCancel={()=>!authorityEditor&&scienceEditorItem.graphFigureId?.startsWith("chem-formula-")?
+          onCancel={()=>(scienceEditorItem.graphFigureId?.startsWith("chem-formula-"))?
             closeChemicalEquationEditor(false):setScienceEditorItem(null)}
           onClose={next=>{
-            if(authorityEditor){closeNativeScience(next,()=>setScienceEditorItem(null));return;}
+
             if(next.graphFigureId?.startsWith("chem-formula-")){closeChemicalEquationEditor(false);return;}
             if(itemsRef.current.some(i=>i.id===next.id)){
               if(next.graphFigureId?.startsWith("chem-organic-")||
@@ -12172,7 +11225,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             setScienceEditorItem(null);
           }}
           onSave={next=>{
-            if(authorityEditor){saveNativeScience(next,()=>setScienceEditorItem(null));return;}
+
             if(next.graphFigureId?.startsWith("chem-formula-")){closeChemicalEquationEditor(true);return;}
             if(next.graphFigureId?.startsWith("chem-organic-")||
                next.graphFigureId==="chem-experiment-free"){
@@ -12185,7 +11238,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           }}/></Suspense>}</>}
         </Suspense>
         {chartEditorItem&&createPortal(<LektrusDataChartEditor key={chartEditorItem.id+":"+chartEditorEpoch}
-          item={chartEditorItem} onClose={()=>{if(!authorityEditor||!checklistSaving.current){setChartConflict(null);setChartEditorItem(null)}}}
+          item={chartEditorItem} onClose={()=>{{setChartConflict(null);setChartEditorItem(null)}}}
           conflict={chartConflict?.id===chartEditorItem.id?{message:chartConflict.message,
             downloadPrevious:()=>downloadStudyRecovery([chartConflict.draft]),
             download:next=>{
@@ -12213,13 +11266,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               else setChartEditorItem(null);
             }:undefined}:undefined}
           onSave={next=>{
-            if(authorityEditor){
-              const origin=detachedEditorOrigin.current;
-              if(!origin||origin.base.id!==chartEditorItem.id)return;
-              saveNativeStudy(chartEditorItem.id,origin.existing?null:origin.base,
-                {text:next.text,chartStyle:next.chartStyle,chartEntries:next.chartEntries},()=>setChartEditorItem(null));
-              return;
-            }
+
             if(!membershipCanSend()||!canEditChecklist)return;
             const origin=detachedEditorOrigin.current;
             if(origin?.base.id===chartEditorItem.id&&origin.existing){
@@ -12585,7 +11632,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <button onClick={() => addTableRowAt(tableDraft.rows)} disabled={tableDraft.rows >= 20}><Icon name="plus" size={14}/> Добавить строку</button>
                 <button onClick={() => removeTableRowAt(tableDraft.rows - 1)} disabled={tableDraft.rows <= 1}>× Последняя строка</button>
               </div>
-              <div className="table-editor-footer"><span>{tableDraft.header ? "Первая строка выделена как заголовок." : "Все строки отображаются одинаково."}</span><div><button className="secondary" disabled={tableSaving} onClick={() => { pendingAuthorityTable.current=null;setTableEditorId(null); setTableDraft(null); }}>Отмена</button><button className="primary" disabled={tableSaving} onClick={saveTableEditor}><Icon name="check" size={15}/> {tableSaving?"Сохранение…":"Сохранить"}</button></div></div>
+              <div className="table-editor-footer"><span>{tableDraft.header ? "Первая строка выделена как заголовок." : "Все строки отображаются одинаково."}</span><div><button className="secondary" disabled={tableSaving} onClick={() => { setTableEditorId(null); setTableDraft(null); }}>Отмена</button><button className="primary" disabled={tableSaving} onClick={saveTableEditor}><Icon name="check" size={15}/> {tableSaving?"Сохранение…":"Сохранить"}</button></div></div>
             </div>
           </div>
         )}
@@ -12631,7 +11678,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <button type="button" className={`mobile-tools-more ${mobileToolsOpen?"active":""}`} aria-label="Все инструменты" title="Все инструменты" aria-expanded={mobileToolsOpen} onClick={()=>setMobileToolsOpen(v=>!v)}><Icon name={mobileToolsOpen?"chevron-left":"plus"} size={20}/></button>
         </nav>}
         {canEdit&&mobileToolsOpen&&<section className="mobile-tools-sheet" aria-label="Все инструменты">
-          <div className="mobile-tools-sheet-head"><strong>Инструменты</strong><div className="mobile-tools-sheet-head-actions"><button type="button" title="Настроить основные инструменты" aria-label="Настроить основные инструменты" onClick={()=>{setMobileToolsOpen(false);setLectrisCustomizeOpen(true)}}><Icon name="settings" size={18}/></button>{showBoardAi&&<button type="button" onClick={()=>{setMobileToolsOpen(false);setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode(nativeAssignments?"assignment":"assistant");setBoardAiOpen(true);setBoardAiPreview([]);setBoardAiDetected("")}} aria-label="AI-помощник" title="AI-помощник"><Icon name="robot" size={18}/></button>}<button type="button" className="mobile-command-search" onClick={()=>{setMobileToolsOpen(false);setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}} aria-label="Найти инструмент" title="Найти инструмент"><Icon name="search" size={18}/></button><button type="button" onClick={()=>setMobileToolsOpen(false)} aria-label="Закрыть">×</button></div></div>
+          <div className="mobile-tools-sheet-head"><strong>Инструменты</strong><div className="mobile-tools-sheet-head-actions"><button type="button" title="Настроить основные инструменты" aria-label="Настроить основные инструменты" onClick={()=>{setMobileToolsOpen(false);setLectrisCustomizeOpen(true)}}><Icon name="settings" size={18}/></button>{showBoardAi&&<button type="button" onClick={()=>{setMobileToolsOpen(false);setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode(("assistant"));setBoardAiOpen(true);setBoardAiPreview([]);setBoardAiDetected("")}} aria-label="AI-помощник" title="AI-помощник"><Icon name="robot" size={18}/></button>}<button type="button" className="mobile-command-search" onClick={()=>{setMobileToolsOpen(false);setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}} aria-label="Найти инструмент" title="Найти инструмент"><Icon name="search" size={18}/></button><button type="button" onClick={()=>setMobileToolsOpen(false)} aria-label="Закрыть">×</button></div></div>
           <div className="mobile-tools-groups">
             {mobileToolGroups.map(group=>({...group,label:!realBoardUI&&group.tools.includes("linkmedia")?"Фото / PDF":group.label,tools:group.tools.filter(id=>id!=="formula"&&toolAllowedForRole(id))})).filter(group=>group.tools.length>0).map(group=><div className="mobile-tools-group" key={group.label}><span>{group.label}</span>{["Текст","Фигуры","Таблицы и диаграммы"].includes(group.label)?<div className="lektrus-mobile-elements-catalogue"><LektrusElementsCatalogue {...elementCatalogueProps} mode={group.label==="Текст"?"text":group.label==="Фигуры"?"shapes":"data"}/></div>:<div>{group.tools.map(id=>{const t=tools.find(x=>x.id===id)!;return <button key={id} type="button" className={tool===id?"active":""} title={id==="linkmedia"?"Видео прикрепляется по ссылке":t.label} aria-label={id==="linkmedia"?"Видео":t.label} onClick={()=>{finishEdit();if(id==="eraser")setSpace(false);setTool(id);setMobileToolsOpen(false)}}><Icon name={t.icon} size={19}/><small>{toolShortLabel[id]}</small></button>})}</div>}</div>)}
           </div>
@@ -12655,7 +11702,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <button type="button" className="toolbar-more" aria-label={desktopToolsExpanded?"Закрыть меню инструментов":"Открыть все инструменты"} title={desktopToolsExpanded?"Закрыть меню инструментов":"Ещё инструменты"} aria-controls="lektrus-tool-overflow" aria-haspopup="dialog" onClick={()=>setDesktopToolsExpanded(v=>!v)} aria-expanded={desktopToolsExpanded}>
             <Icon name={desktopToolsExpanded?"chevron-left":"plus"} size={16}/><span className="tool-tooltip">{desktopToolsExpanded?"Свернуть":"Ещё инструменты"}</span>
           </button>
-          {showBoardAi&&<button type="button" className="toolbar-ai-button" title="AI-помощник по доске" aria-label="AI-помощник по доске" onClick={()=>{finishEdit();setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode(nativeAssignments?"assignment":"assistant");setBoardAiOpen(true);setBoardAiPreview([]);setBoardAiDetected("")}}>
+          {showBoardAi&&<button type="button" className="toolbar-ai-button" title="AI-помощник по доске" aria-label="AI-помощник по доске" onClick={()=>{finishEdit();setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode(("assistant"));setBoardAiOpen(true);setBoardAiPreview([]);setBoardAiDetected("")}}>
             <Icon name="robot" size={18}/><span className="tool-tooltip">AI-помощник</span>
           </button>}
           <button type="button" className="toolbar-command-search" title="Найти инструмент · Ctrl+K" aria-label="Найти инструмент" onClick={()=>{setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}}>
@@ -12751,7 +11798,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             }else if(isSchoolDiagramId(id)){
               setSchoolEditorItem(item);
             }else if(id.startsWith("physics-")||id.startsWith("chem-")){
-              if(!authorityEditor&&item.graphFigureId?.startsWith("chem-formula-")){
+              if((item.graphFigureId?.startsWith("chem-formula-"))){
                 provisionalChemistryBoards.current.add(item.id);
                 commit([...itemsRef.current,item]);
                 setSelected([item.id]);
@@ -12776,7 +11823,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           const request=attachmentRequests[Math.min(attachmentRequestIndex,attachmentRequests.length-1)];
           return <aside className="teacher-media-request" onPointerDown={e=>e.stopPropagation()}>
             <div className="teacher-media-request-head"><div><b>Ученик хочет добавить вложение</b><span>{request.studentName} · {request.name}</span></div><strong>{attachmentRequestIndex+1}/{attachmentRequests.length}</strong></div>
-            <AttachmentRequestPreview request={request} boardId={boardSummary.id} native={!!authorityEditor}/>
+            <AttachmentRequestPreview request={request} boardId={boardSummary.id}/>
             {attachmentRequests.length>1&&<div className="teacher-media-request-nav"><button disabled={attachmentRequestIndex<=0} onClick={()=>setAttachmentRequestIndex(i=>Math.max(0,i-1))}>‹</button><span>Запросы на согласование</span><button disabled={attachmentRequestIndex>=attachmentRequests.length-1} onClick={()=>setAttachmentRequestIndex(i=>Math.min(attachmentRequests.length-1,i+1))}>›</button></div>}
             <div className="teacher-media-request-actions"><button onClick={()=>void openAttachmentRequest(request)}>Открыть</button><button className="reject" onClick={()=>rejectAttachmentRequest(request)}>Отклонить</button><button className="approve" onClick={()=>approveAttachmentRequest(request)}>Одобрить</button></div>
           </aside>
@@ -12790,7 +11837,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             <header><div className="board-ai-title"><Icon name="robot" size={22}/><div><strong>AI-помощник по доске</strong><span>Команды, поиск, анализ и учебные материалы</span></div></div><button type="button" onClick={()=>setBoardAiOpen(false)} aria-label="Закрыть">×</button></header>
             <nav className="board-ai-mode-tabs" aria-label="Режим помощника">
               <button type="button" className={boardAiMode==="assistant"?"active":""} onClick={()=>setBoardAiMode("assistant")}>Работа с доской</button>
-              <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments&&!nativeAssignments} onClick={()=>setBoardAiMode("assignment")}>Подготовить задание</button>
+              <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments} onClick={()=>setBoardAiMode("assignment")}>Подготовить задание</button>
             </nav>
             {boardAiMode==="assistant"?<div className="board-ai-assistant">
               <div className="board-ai-chat-log" role="log" aria-live="polite">
@@ -12807,7 +11854,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               </form>
               <small className="board-ai-local-note">Работает локально. Изменения можно отменить; помощник пока понимает поддерживаемые команды, а не произвольный разговор.</small>
             </div>:<>
-            {(canCreateAssignments||nativeAssignments)&&<>
+            {(canCreateAssignments)&&<>
             <label className="board-ai-field"><span>Предмет</span><select value={boardAiSubject} onChange={e=>{setBoardAiSubject(e.target.value);setBoardAiPreview([]);setBoardAiDetected("")}}><option value="">Определить по теме</option>{LEKTRUS_SCHOOL_SUBJECTS.map(name=><option key={name} value={name}>{name}</option>)}</select></label>
             <label className="board-ai-field"><span>Тема</span><input value={boardAiTopic} onChange={e=>{setBoardAiTopic(e.target.value);setBoardAiPreview([]);setBoardAiDetected("")}} placeholder={aiTopicPlaceholder(boardAiSubject)}/></label>
             <div className="board-ai-options"><label><span>Уровень</span><select value={boardAiLevel} onChange={e=>{setBoardAiLevel(e.target.value as CurriculumAiLevel);setBoardAiPreview([])}}><option value="easy">Базовый</option><option value="medium">Средний</option><option value="hard">Углублённый</option></select></label><label><span>Количество</span><select value={boardAiCount} onChange={e=>{setBoardAiCount(Number(e.target.value));setBoardAiPreview([])}}><option value={3}>3</option><option value={5}>5</option><option value={6}>6</option><option value={8}>8</option><option value={10}>10</option><option value={15}>15</option></select></label></div>
@@ -12834,36 +11881,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           onPointerDownCapture={(e) => {
             motion.begin();
             const target=e.target as HTMLElement;
-            if(authorityEditor&&["pen","marker","eraser"].includes(tool)&&!space&&!presentation&&e.button===0&&
-                !target.closest("button,input,textarea,select,[data-board-interactive]")){
-              e.preventDefault();e.stopPropagation();
-              if(!canEdit||!e.isPrimary||authorityInkPointer.current||gesture.current)return;
-              if(pendingSticker.current){setNotice("Сохраняем рисунок на стикере.");return}
-              const kind=tool==="eraser"?"cut":"draw",s=authorityEditor.session;
-              if(!s.canStartGesture(kind)){
-                const state=s.status();
-                setNotice(authorityGestureNotice(state,false));
-                return;
-              }
-              const p=world(local(e.clientX,e.clientY));
-              try{
-                e.currentTarget.setPointerCapture(e.pointerId);
-                const style={kind:tool==="marker"?"marker" as const:"pen" as const,
-                  color:tool==="marker"?markerColor:penColor,weight:tool==="marker"?markerWeight:weight};
-                const sticker=writableStickers.length?beginStickerGesture(s,itemsRef.current,writableStickers,p,
-                  kind==="draw"?{draw:{id:createId(),...style},zoom:view.zoom}:{radius:eraserSize/(2*view.zoom),eraser:eraserMode}):undefined;
-                if(kind==="cut")s.beginErase([p.x,p.y],eraserSize/(2*view.zoom),eraserMode);
-                else if(sticker?.draw)setPreview(sticker.preview());
-                else s.startDraw(style,[p.x,p.y]);
-                authorityInkPointer.current={sticker,id:e.pointerId,kind,last:p,touch:e.pointerType==="touch"};
-                if(!adminHidden&&!motion.send(p,kind==="cut"?3:style.kind==="marker"?2:1))
-                  authorityEditor.cursors?.send(p.x,p.y);
-                if(kind==="draw")moveInkCursor(e.clientX,e.clientY,e.pointerType,e.target);
-                else {const at=local(e.clientX,e.clientY);setLiveEraserCursor(at.x,at.y,e.pointerType,true)}
-                if(selected.length)setSelected([]);
-              }catch(error){if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);setNotice(String(error))}
-              return;
-            }
+
             // A vertex belongs to its own deletion gesture; an empty portion
             // of a figure can instead open the full editor with two taps.
             if(e.pointerType==="touch"){
@@ -13072,7 +12090,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             board.current?.setPointerCapture(e.pointerId);
           }}
           onPointerMoveCapture={(e) => {
-            if(sampleAuthorityInk(e)){e.preventDefault();e.stopPropagation();return;}
             if(!touchPoints.current.has(e.pointerId)&&e.pointerType==="touch")return;
             if(e.pointerType==="touch"&&touchMove(e)){e.preventDefault();e.stopPropagation();return;}
             if(inertSurfaceDragPointer.current===e.pointerId){
@@ -13118,7 +12135,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             setLiveEraserCursor(screen.x,screen.y,e.pointerType,true);
           }}
           onPointerUpCapture={(e) => {
-            if(authorityInkPointer.current?.id===e.pointerId){sampleAuthorityInk(e);finishAuthorityInk(true);e.preventDefault();e.stopPropagation();return;}
             if(tool==="select"&&e.pointerType!=="touch")applyBoardSelectionCursor(board.current,"idle");
             if(inertSurfaceDragPointer.current===e.pointerId){
               inertSurfaceDragPointer.current=null;
@@ -13196,7 +12212,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             if(board.current?.hasPointerCapture(e.pointerId))board.current.releasePointerCapture(e.pointerId);
           }}
           onPointerCancelCapture={(e) => {
-            if(authorityInkPointer.current?.id===e.pointerId){finishAuthorityInk();e.preventDefault();e.stopPropagation();return;}
             if(tool==="select")applyBoardSelectionCursor(board.current,"idle");
             if(inertSurfaceDragPointer.current===e.pointerId){
               inertSurfaceDragPointer.current=null;
@@ -13301,7 +12316,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           }}
           onPointerCancel={(e) => { if(inertSurfaceDragPointer.current===e.pointerId)inertSurfaceDragPointer.current=null; if(tool==="select")applyBoardSelectionCursor(board.current,"idle"); if(e.pointerType==="touch"&&touchEnd(e))return; if(rightPress.current?.pointer===e.pointerId){rightPress.current=null;setRightPointerActive(false)} if(gesture.current?.pointer===e.pointerId)end(true); }}
           onLostPointerCapture={(e) => {
-            if(authorityInkPointer.current?.id===e.pointerId)finishAuthorityInk();
             if(inertSurfaceDragPointer.current===e.pointerId)inertSurfaceDragPointer.current=null;
             if(tool==="select")applyBoardSelectionCursor(board.current,"idle");
             // Releasing a previous object's capture must not cancel a NEW
@@ -13344,8 +12358,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               transform: boardWorldTransform(view),
             }}
           >
-            {tool==="select" && !committedDisplayItems.length && canEdit && (!authorityEditor||
-              authorityWelcomeReady(authorityEditor.getItems(),authorityEditor.session.status())) && (
+            {tool==="select" && !committedDisplayItems.length && canEdit && (true) && (
               <div className="welcome-card">
                 <div className="welcome-badge">Пустая доска</div>
                 <h1>С чего начнём?</h1>
@@ -13370,8 +12383,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               })}
             </svg>
             {renderEntries.map((entry) => {
-              if(entry.kind==="live")return authorityEditor?.liveInk?
-                <AuthorityLiveInk key={entry.key} id={entry.key} source={authorityEditor.liveInk} cursors={remoteCursorStore} author={authUser.id}/>:null;
               if (entry.kind === "ink") return (
                 <ViewerInkLayer key={entry.key} strokes={entry.strokes} bounds={entry.bounds}
                   view={view} viewport={boardViewportSize} maxPixels={rasterBudgets.get(entry.key)} pixelRatio={rasterDpr} onPaintWork={selfhostMode?reportInkRasterWork:undefined} />
@@ -13479,20 +12490,19 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 {item.kind === "shape" && <Shape type={item.shapeType} color={item.color}/>}
                 {item.kind === "connector" && <Connector item={item}/>}
                 {(item.kind === "image" || item.kind === "pdf") && <Media
-                  item={item} boardId={boardSummary.id} rollbackAsset={authorityEditor?.readAsset??rollbackEditor?.readAsset}
+                  item={item} boardId={boardSummary.id} rollbackAsset={(rollbackEditor?.readAsset)}
                   selected={selectedIds.has(item.id)}
-                  autoFitEnabled={canCropImage(item)&&imageCropEditorId!==item.id&&(!authorityEditor||
-                    !!authorityEditor.nativeObjects&&!isStudent&&selected.length===1&&!presentation)}
-                  canAutoFitNow={authorityEditor?()=>authorityEditor.session.canStartGesture("objectMove"):undefined}
+                  autoFitEnabled={canCropImage(item)&&imageCropEditorId!==item.id}
+                  canAutoFitNow={(undefined)}
                   onAutoFit={autoFitExistingImage}
                 />}
                 {item.kind === "image" && imageCropEditorId === item.id && canCropImage(item) && <InlineImageCrop
-                  item={item} boardId={boardSummary.id} rollbackAsset={authorityEditor?.readAsset??rollbackEditor?.readAsset}
+                  item={item} boardId={boardSummary.id} rollbackAsset={(rollbackEditor?.readAsset)}
                   registerApply={apply=>{imageCropApplyRef.current=apply}}
                   onApply={async(crop,origin)=>{
                     const current=itemsRef.current.find(candidate=>candidate.id===item.id&&candidate.kind==="image");
                     if(!current||!canCropImage(current)){setImageCropEditorId(null);return;}
-                    if(!authorityEditor){
+                    {
                       if(!membershipCanSend()||boardResumePendingRef.current){setNotice("Сохранение обрезки сейчас недоступно");return;}
                       if(current.assetId!==origin.assetId){
                         setImageCropEditorId(null);setNotice("Исходное изображение заменено. Откройте обрезку заново.");return;
@@ -13511,7 +12521,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                       // remains editable after reopening the same board.
                       commit(itemsRef.current.map(candidate=>candidate.id===current.id?
                         {...candidate,...framed}:candidate));
-                      if(!authorityEditor){
+                      {
                         const applied=itemsRef.current.find(candidate=>candidate.id===current.id);
                         if(!applied||applied.assetId!==origin.assetId||
                            !(["x","y","width","height"] as const).every(k=>applied.imageCrop?.[k]===crop[k])){
@@ -13521,7 +12531,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                     }
                     setImageCropEditorId(null);
                     setSelected([current.id]);
-                    if(authorityEditor||!same)setNotice("Обрезка изменена · оригинал сохранён");
+                    if((!same))setNotice("Обрезка изменена · оригинал сохранён");
                   }}/>}
                 {item.kind === "linkmedia" && <LinkMediaPlayer item={item}/>}
                 {item.kind === "frame" && editing !== item.id && <BoardFrameTitle item={item}/>}
@@ -13579,7 +12589,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                         {labSimulation:simulationOnly,publishLiveEdits:false});
                       workChannel.current?.publishEdit(latest.id,labLiveEditorDiff(latest,updated));
                     }:undefined}
-                  physicalPreviews={authorityEditor?.physicalPreviews}
+                  physicalPreviews={undefined}
                   onPhysicalPartMove={!presentation&&!item.locked&&!space&&!selectionLocked&&
                    canEdit&&!structurallyLockedForStudent(item)&&tool==="select"&&
                    !!(item.scienceMechanics||item.scienceOptics||item.scienceCircuit)
@@ -13588,18 +12598,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                      if(!latest||latest.locked)return;
                      const changed=movePhysicalPart(latest,target,position.x,position.y);
                      if(changed===latest)return;
-                     if(authorityEditor){
-                       if(!authorityEditor.nativeObjects||JSON.stringify(latest)!==JSON.stringify(item)){
-                         setNotice("Модель изменилась у другого участника. Повторите действие.");return;
-                       }
-                       commitSubjectChange(latest,changed);
-                       return;
-                     }
+
                      if(!pendingEditorBases.current.has(latest.id))pendingEditorBases.current.set(latest.id,latest);
                      commit(itemsRef.current.map(candidate=>candidate.id===latest.id?changed:candidate) ,{publishLiveEdits:false});
                      workChannel.current?.publishEdit(latest.id,editorDiff(latest,changed));
                    }:undefined}
-                  onPhysicalPartPreview={!authorityEditor&&!presentation&&!item.locked&&!space&&canEdit&&
+                  onPhysicalPartPreview={(!presentation)&&!item.locked&&!space&&canEdit&&
                     !structurallyLockedForStudent(item)&&tool==="select"
                     ?(target,position)=>{
                       const latest=itemsRef.current.find(candidate=>candidate.id===item.id);
@@ -13783,26 +12787,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               </div>
               );
             })}
-            {liveTail&&authorityEditor?.liveInk&&<AuthorityInkTail tail={liveTail}
-              source={authorityEditor.liveInk} cursors={remoteCursorStore} author={authUser.id}/>}
-            {authorityGroupPreview.map(item=><div key={item.id} data-native-group-preview={item.id} aria-hidden="true"
-              style={{position:"absolute",pointerEvents:"none",boxSizing:"border-box",zIndex:20,
-                left:item.x,top:item.y,width:item.width,height:item.height,
-                transform:`rotate(${item.rotation??0}deg)`,border:"2px dashed #5355c9"}}/>)}
-            {preview && authorityEditor&&(gesture.current?.mode==="resize"||gesture.current?.mode==="rotate") ? (
-              <div data-native-resize-preview={gesture.current?.mode==="resize"?"true":undefined}
-                data-native-rotate-preview={gesture.current?.mode==="rotate"?"true":undefined} aria-hidden="true"
-                style={{position:"absolute",pointerEvents:"none",boxSizing:"border-box",zIndex:20,
-                  left:preview.x,top:preview.y,width:preview.width,height:preview.height,
-                  transform:`rotate(${preview.rotation??0}deg)`,border:"2px dashed #5355c9"}}/>
-            ) : preview && (
+            {undefined}
+            {(preview && (
               <div
                 className={`gesture-preview preview-${preview.kind}`}
                 style={{ left: preview.x, top: preview.y, width: preview.width, height: preview.height }}
               >
                 {preview.kind === "connector" ? <Connector item={preview} /> : <Ink item={preview} />}
               </div>
-            )}
+            ))}
           </div>
           {presentation && presentationLaser && presentationLaserPos && !presentationBlackout && <div className="presentation-laser-dot" style={{ left: presentationLaserPos.x, top: presentationLaserPos.y }} aria-hidden="true" />}
           {presentation && presentationSpotlight && presentationSpotlightPos && !presentationBlackout && (
@@ -13815,7 +12808,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           {presentation && presentationBlackout && <div className="presentation-blackout" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={() => setPresentationBlackout(false)}><div><strong>Экран затемнён</strong><span>B или двойной щелчок — вернуться к слайду</span></div></div>}
           <div ref={fastPanSelection} className="board-selection-pan-layer">
           {singleSelected?.kind === "connector" && selectedConnectorEndpoints && !editing && !selectionLocked &&
-            (!authorityEditor||authorityEditor.nativeObjects&&(!isStudent||singleSelected.createdBy===authUser.id)) && (
+            (true) && (
             <div className="connector-endpoint-overlay" aria-label="Редактирование соединительной линии">
               <svg className="connector-selection-line" aria-hidden="true">
                 {singleSelected.connectorRouting === "elbow" ? (
@@ -13861,7 +12854,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <Icon name="hand" size={13} />
                 <span>Переместить</span>
               </button>
-              {(!authorityEditor||authorityEditor.nativeObjects&&canResizeNativeBoardObject(singleSelected,isStudent,authUser.id))&&<>
+              {(<>
               <div className="screen-rotate-connector" />
               <button
                 className="screen-rotate-handle"
@@ -13871,8 +12864,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 aria-label="Повернуть объект"
               >
                 <Icon name="rotate-right" size={14} />
-              </button></>}
-              {(!authorityEditor||authorityEditor.nativeObjects&&canResizeNativeBoardObject(singleSelected,isStudent,authUser.id))&&(["nw","n","ne","e","se","s","sw","w"] as const).map((h) => (
+              </button></>)}
+              {((["nw","n","ne","e","se","s","sw","w"] as const).map((h) => (
                 <button
                   key={h}
                   className={`screen-resize-handle screen-handle-${h}`}
@@ -13881,7 +12874,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   title="Изменить размер · Shift на углу — сохранить пропорции"
                   aria-label="Изменить размер"
                 />
-              ))}
+              )))}
             </div>
           )}
           {selectedItems.length > 1 && selectionScreenBounds && !objectEditorOpen && !selectionLocked && (
@@ -13898,7 +12891,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <Icon name="hand" size={13} />
                 <span>Группа</span>
               </button>
-              {(!authorityEditor||authorityEditor.nativeObjects&&selectedItems.length<=32&&selectedItems.every(item=>canResizeNativeBoardObject(item,isStudent,authUser.id)))&&<>
+              {(<>
               <div className="screen-rotate-connector" />
               <button
                 className="screen-rotate-handle"
@@ -13918,7 +12911,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   title="Масштабировать всю группу"
                   aria-label="Масштабировать группу"
                 />
-              ))}</>}
+              ))}</>)}
               <div className="group-count-badge">{selectedItems.length}</div>
             </div>
           )}
@@ -13997,7 +12990,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   <span>{singleSelected.text.trim() || "Без названия"}</span>
                 </button>
               )}
-              {singleSelected?.kind === "frame" && canEdit && (!authorityEditor||canEditFrame) && (
+              {singleSelected?.kind === "frame" && canEdit && (true) && (
                 <span className="frame-order-controls">
                   <label title="Номер слайда">№ <input type="number" min={1} max={Math.max(1,items.filter(item=>item.kind==="frame"&&!item.hidden).length)}
                     value={1+items.filter(item=>item.kind==="frame"&&!item.hidden).sort((a,b)=>(a.presentationOrder??items.indexOf(a))-(b.presentationOrder??items.indexOf(b))).findIndex(item=>item.id===singleSelected.id)}
@@ -14036,11 +13029,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 </span>
               )}
               {singleSelected?.kind === "cover" && !isStudent && !selectionLocked && (
-                <span className="cover-selection-controls"><button type="button" className={singleSelected.coverOpen ? "active" : ""} onClick={() => toggleCover(singleSelected)} title="Прозрачность шторки"><Icon name={singleSelected.coverOpen ? "eye-off" : "eye"} size={15}/><span>{singleSelected.coverOpen ? "Закрыть" : "Прозрачная"}</span></button>{authorityEditor?<input key={singleSelected.id+":"+selectedCoverGeneration} type="range" min="0" max="100" defaultValue={Math.round((singleSelected.coverOpen?0:(singleSelected.coverOpacity??1))*100)}
-                  onPointerUp={e=>commitNativeCoverOpacity(singleSelected.id,selectedCoverGeneration,Number(e.currentTarget.value)/100)}
-                  onKeyUp={e=>commitNativeCoverOpacity(singleSelected.id,selectedCoverGeneration,Number(e.currentTarget.value)/100)}
-                  onPointerCancel={e=>{e.currentTarget.value=String(Math.round((singleSelected.coverOpen?0:singleSelected.coverOpacity??1)*100))}}
-                  aria-label="Непрозрачность шторки"/>:<input type="range" min="0" max="100" value={Math.round((singleSelected.coverOpen?0:(singleSelected.coverOpacity??1))*100)} onChange={e=>{const opacity=Number(e.target.value)/100;commit(itemsRef.current.map(i=>i.id===singleSelected.id?{...i,coverOpen:opacity===0,coverOpacity:opacity}:i))}} aria-label="Непрозрачность шторки"/>}</span>
+                <span className="cover-selection-controls"><button type="button" className={singleSelected.coverOpen ? "active" : ""} onClick={() => toggleCover(singleSelected)} title="Прозрачность шторки"><Icon name={singleSelected.coverOpen ? "eye-off" : "eye"} size={15}/><span>{singleSelected.coverOpen ? "Закрыть" : "Прозрачная"}</span></button>{(<input type="range" min="0" max="100" value={Math.round((singleSelected.coverOpen?0:(singleSelected.coverOpacity??1))*100)} onChange={e=>{const opacity=Number(e.target.value)/100;commit(itemsRef.current.map(i=>i.id===singleSelected.id?{...i,coverOpen:opacity===0,coverOpacity:opacity}:i))}} aria-label="Непрозрачность шторки"/>)}</span>
               )}
               {singleSelected?.kind === "fraction" && !selectionLocked && canEditFractionDefinition(singleSelected) && !structurallyLockedForStudent(singleSelected) && (<span className="graph-selection-controls"><button type="button" onClick={()=>openFractionEditor(singleSelected)} title="Редактировать дробь"><Icon name="shape" size={15}/><span>Дробь</span></button></span>)}
               {singleSelected?.kind==="graph"&&isSubjectBoard(singleSelected)&&
@@ -14080,7 +13069,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   <button type="button" onClick={() => changeFontSize(2)} aria-label="Увеличить размер">A+</button>
                 </span>
               )}
-              {singleSelected?.kind==="connector"&&!selectionLocked&&(!authorityEditor||authorityEditor.nativeObjects&&(!isStudent||singleSelected.createdBy===authUser.id))&&<span className="lektrus-connector-quick">
+              {singleSelected?.kind==="connector"&&!selectionLocked&&<span className="lektrus-connector-quick">
                   <details className="connector-quick-menu" data-dismiss-outside><summary title="Тип линии и направление" aria-label="Тип линии и направление"><Icon name={(singleSelected.connectorStyle??"arrow")==="line"?"line":singleSelected.connectorStyle==="double"?"arrow-double":"arrow-one"} size={16}/><span>Тип</span></summary><div className="connector-quick-popover"><strong>Тип линии</strong><div className="connector-quick-choices">{(["line","arrow","double"] as ConnectorStyle[]).map(v=><button key={v} type="button" className={(singleSelected.connectorStyle??"arrow")===v?"active":""} onClick={()=>setSelectedConnectorStyle(v)} title={v==="line"?"Линия":v==="arrow"?"Стрелка":"Двусторонняя"}><Icon name={v==="line"?"line":v==="arrow"?"arrow-one":"arrow-double"} size={17}/></button>)}</div><label>Направление<select value={singleSelected.connectorRouting??"straight"} onChange={e=>setSelectedConnectorRouting(e.target.value as ConnectorRouting)}><option value="straight">Прямая</option><option value="elbow">Ломаная</option></select></label></div></details>
                   <details className="connector-quick-menu" data-dismiss-outside><summary title="Цвет линии" aria-label="Цвет линии"><span className="connector-quick-swatch" style={{background:singleSelected.color??"#5355c9"}}/><span>Цвет</span></summary><div className="connector-quick-popover"><strong>Цвет линии</strong><LektrusColorPicker userId={authUser.id} compact label="Цвет линии" value={singleSelected.color??"#5355c9"} onChange={recolorSelected}/></div></details>
                   <details className="connector-quick-menu" data-dismiss-outside><summary title="Толщина линии" aria-label="Толщина линии"><Icon name="line" size={16}/><span>{singleSelected.weight??3}px</span></summary><div className="connector-quick-popover"><strong>Толщина линии</strong><label><input type="range" min={1} max={16} value={singleSelected.weight??3} onChange={e=>commit(itemsRef.current.map(item=>item.id===singleSelected.id?{...item,weight:Number(e.target.value)}:item))}/><output>{singleSelected.weight??3}px</output></label></div></details>
@@ -14164,7 +13153,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                     <button disabled={!pdfPageCount||(singleSelected.pdfPage??1)>=pdfPageCount} onClick={() => spreadPdfPages(singleSelected, 3)}><Icon name="slides" size={16}/><span>Разложить до 3 страниц</span></button>
                     <button disabled={!pdfPageCount||(singleSelected.pdfPage??1)>=pdfPageCount} onClick={() => spreadPdfPages(singleSelected, 5)}><Icon name="slides" size={16}/><span>Разложить до 5 страниц</span></button>
                   </>)}
-                  {selectedItems.length >= 1 && (!authorityEditor||canEditFrame) && selectedItems.every((item) => item.kind !== "frame") && (
+                  {selectedItems.length >= 1 && (true) && selectedItems.every((item) => item.kind !== "frame") && (
                     <button onClick={createFrameAroundSelection}><Icon name="frame" size={16} /><span>Фрейм вокруг выделения</span></button>
                   )}
                   {selectedItems.length >= 2 && !selectionHasGroup && !selectionLocked && (
@@ -14226,7 +13215,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <>
                   <button onClick={() => { duplicateSelected(); setContextMenu(null); }}>Дублировать <span>Ctrl+D</span></button>
                   <button onClick={() => { copySelected(); setContextMenu(null); }}>Копировать <span>Ctrl+C</span></button>
-                  {singleSelected?.kind==="connector"&&!selectionLocked&&(!authorityEditor||authorityEditor.nativeObjects&&(!isStudent||singleSelected.createdBy===authUser.id))&&<section className="lektrus-connector-context" role="group" aria-label="Редактирование линии и стрелки">
+                  {singleSelected?.kind==="connector"&&!selectionLocked&&<section className="lektrus-connector-context" role="group" aria-label="Редактирование линии и стрелки">
                     <strong>Линия и стрелка</strong>
                     <div className="lektrus-connector-context-types" role="group" aria-label="Тип линии">
                       {(["line","arrow","double"] as ConnectorStyle[]).map(style=><button key={style} className={(singleSelected.connectorStyle??"arrow")===style?"active":""} onClick={()=>setSelectedConnectorStyle(style)} title={style==="line"?"Линия":style==="arrow"?"Стрелка":"Двусторонняя стрелка"}><Icon name={style==="line"?"line":style==="arrow"?"arrow-one":"arrow-double"} size={17}/></button>)}
@@ -14431,20 +13420,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 }
 
 
-export type LegacyBoardProps=Omit<Parameters<typeof LegacyBoardApp>[0],"rollbackEditor"|"authorityEditor">&{applicationRollback?:boolean};
-export type AuthorityEditorProps={authorityEditor:BoardAppAuthorityEditor;editor:LegacyBoardProps};
-
-// Mounted only by the authenticated native authority host or controlled fixture.
-// Legacy document persistence remains disabled for this editor.
-export function ControlledAuthorityBoard({authorityEditor,editor}:AuthorityEditorProps){
-  if(authorityEditor.board!==editor.boardSummary.id||authorityEditor.author!==editor.authUser.id||
-    !Number.isSafeInteger(authorityEditor.epoch)||authorityEditor.epoch<1||editor.globalRolePreview&&editor.globalRolePreview!=="actual")
-    throw Error("boardapp_authority_scope");
-  const [document]=useState(()=>({...authorityEditor.initialDocument,items:authorityEditor.getItems()??[],ink:undefined}));
-  return <LegacyBoardApp {...editor} initialPrepared={undefined} initialRemoteVersion={null} selfhostMode={false}
-    demoMode={true} demoInitialDocument={document} isAppAdmin={authorityEditor.applicationServices===true&&editor.isAppAdmin===true} adminMaintenance={false}
-    globalRolePreview="actual" onGlobalRolePreviewChange={undefined} authorityEditor={authorityEditor}/>;
-}
+export type LegacyBoardProps=Omit<Parameters<typeof LegacyBoardApp>[0],"rollbackEditor">&{applicationRollback?:boolean};
 type RollbackProps={rollbackGrant:LegacyRollbackGrant;editor:LegacyBoardProps;application?:true};
 
 function FreshRollbackBoard({rollbackGrant,editor,application}:RollbackProps){

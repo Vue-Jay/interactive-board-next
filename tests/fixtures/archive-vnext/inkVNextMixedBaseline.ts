@@ -2,7 +2,7 @@
  * No production route, gesture surface or second writer is mounted here.
  */
 import {decodeFrozenMixedOrder} from "./inkVNextMixedOrder";
-import {createConfirmedInkStore} from "../../../src/inkVNextStore";
+import {createConfirmedInkStore} from "./inkVNextStore";
 import {createFrozenInkNode} from "./inkVNextRenderer";
 const NS="http://www.w3.org/2000/svg";
 type LegacyRenderer=(item:Readonly<Record<string,unknown>>,document:Document)=>SVGElement;

@@ -1,11 +1,11 @@
 /** Shared isolated BoardApp pilot surface. It never mounts the legacy
  * document writer. The embedding owner MUST obtain an exclusive server grant.
  */
-import type {createInkSession} from "../../../src/inkVNextSession";
+import type {createInkSession} from "./inkVNextSession";
 import {mountInkSurface,type InkSurfaceTool} from "./inkVNextSurface";
 import {mountMixedInkRenderer} from "./inkVNextMixedRenderer";
 import {renderBoardInkLegacy,type prepareBoardInkLegacy} from "./BoardInkLegacyVisuals";
-import type {MixedOrderFrame} from "../../../src/inkVNextMixedLiveOrder";
+import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 type Session=ReturnType<typeof createInkSession>;
 type Legacy=ReturnType<typeof prepareBoardInkLegacy>;
 

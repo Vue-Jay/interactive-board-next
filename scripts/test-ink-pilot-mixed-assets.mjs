@@ -104,7 +104,7 @@ const load=name=>{
   modules["./"+name]=exports;
 };
 load("controlledWriterEntry");load("inkPilotPreviewSlotResources");
-modules["./pdfPagination"]={openPilotPdfPreview:backend};
+modules["./pilotPdfBackend"]={openPilotPdfPreview:backend};
 load("inkPilotPdfConnection");
 const {createPilotPdfConnection}=modules["./inkPilotPdfConnection"];
 const activeConfig={...scope,legacyDocument:doc,pdfAttachmentGrant:grant,importedInkIds:[],canWrite:true};

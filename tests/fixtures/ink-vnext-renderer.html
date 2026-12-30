@@ -3,16 +3,16 @@
 <body><svg width="800" height="600" viewBox="0 0 800 600"><g id="world"></g></svg>
 <script type="module">
 import {portableContents,withStoredAttachments} from "/src/backupStore.ts";
-import {createConfirmedInkStore} from "/src/inkVNextStore.ts";
+import {createConfirmedInkStore} from "/tests/fixtures/archive-vnext/inkVNextStore.ts";
 import {mountInkRenderer,createFrozenInkNode} from "/tests/fixtures/archive-vnext/inkVNextRenderer.ts";
 import {mountMixedInkRenderer} from "/tests/fixtures/archive-vnext/inkVNextMixedRenderer.ts";
-import {createStreamingObjectMove} from "/src/inkVNextObjectMove.ts";
+import {createStreamingObjectMove} from "/tests/fixtures/archive-vnext/inkVNextObjectMove.ts";
 import {runMixedSlotsRegression} from "./ink-vnext-mixed-slots.js";
 import {runMixedStreamingRegression} from "./ink-vnext-mixed-stream.js";
 import {runMixedLocalRegression} from "./ink-vnext-mixed-local.js";
 import {runMixedGestureSlotsRegression,runMixedGestureRendererRegression} from "./ink-vnext-mixed-gesture.js";
 import {mountFrozenMixedBaseline} from "/tests/fixtures/archive-vnext/inkVNextMixedBaseline.ts";
-import {openInkOutbox,openInkRecovery,matchesQueuedInkIntent} from "/src/inkVNextOutbox.ts";
+import {openInkOutbox,openInkRecovery,matchesQueuedInkIntent} from "/tests/fixtures/archive-vnext/inkVNextOutbox.ts";
 import {pilotRasterDimensions,verifyPilotRasterDecode} from "/tests/fixtures/archive-vnext/inkPilotRasterPolicy.ts";
 const check=(condition,message)=>{if(!condition)throw Error(message)};
 const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -332,7 +332,7 @@ try{
   catch(e){damaged=e.message==="pilot_raster_decode"}
   check(damaged,"native decoder rejects damaged bytes");
   // Real PDF.js worker with a tiny valid two-page PDF and exact page pixels.
-  const {renderPilotPdfPages,createPilotPdfBudget}=await import("/src/inkPilotPdfPreview.ts");
+  const {renderPilotPdfPages,createPilotPdfBudget}=await import("/tests/fixtures/archive-vnext/inkPilotPdfPreview.ts");
   const {openPilotPdfPreview}=await import("/src/pdfPagination.ts");
   const stream=body=>"<< /Length "+body.length+" >>\nstream\n"+body+"endstream";
   const objects=["<< /Type /Catalog /Pages 2 0 R >>",

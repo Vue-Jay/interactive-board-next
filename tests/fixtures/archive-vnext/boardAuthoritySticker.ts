@@ -1,7 +1,7 @@
-import {stroke,type Item,type Point} from "./boardModel";
-import {durableStrokePath,writeDurableInk,type InkStyle} from "./boardDurableInk";
-import {eraseStickerInk,eraserSweepBounds,stickerAt} from "./stickerInk";
-import type {EraserMode} from "./inkEraser";
+import {stroke,type Item,type Point} from "../../../src/boardModel";
+import {durableStrokePath,writeDurableInk,type InkStyle} from "../../../src/boardDurableInk";
+import {eraseStickerInk,eraserSweepBounds,stickerAt} from "../../../src/stickerInk";
+import type {EraserMode} from "../../../src/inkEraser";
 import type {BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 
 type Session=BoardAppAuthorityEditor["session"];

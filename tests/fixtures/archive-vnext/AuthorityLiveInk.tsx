@@ -1,7 +1,7 @@
 import {memo,useLayoutEffect,useRef,useSyncExternalStore} from "react";
 import type {ConfirmedStroke,InkChunk,InkPoint} from "./inkVNextStore";
 import {createInkPlayback} from "./boardLiveInkFrame";
-import type {RemoteCursorStore} from "./boardRemoteCursors";
+import type {RemoteCursorStore} from "../../../src/boardRemoteCursors";
 
 export type LiveInkSource={
   get:(id:string)=>ConfirmedStroke|undefined;

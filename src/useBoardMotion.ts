@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {createInkPlayback} from "./boardLiveInkFrame";
+import {createInkPlayback} from "./boardInkPlayback";
 import {startBoardPair,type Motion} from "./boardPair";
 import type {BoardPresenceUser} from "./boardPresence";
 import type {RemoteCursorStore} from "./boardRemoteCursors";

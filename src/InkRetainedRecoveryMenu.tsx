@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {openInkRecovery,type RetainedInkOutbox} from "./inkVNextOutbox";
+import {openInkRecovery,type RetainedInkOutbox} from "./retainedInkRecovery";
 
 type Scope={account:string;board:string;writer:string};
 type Reader=Awaited<ReturnType<typeof openInkRecovery>>;

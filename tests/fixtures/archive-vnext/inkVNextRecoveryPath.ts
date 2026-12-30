@@ -1,6 +1,6 @@
-import {inkOutboxScope,matchesQueuedInkIntent,type QueuedInkBatch} from "../../../src/inkVNextOutbox";
-import type {InkCutCommand} from "../../../src/inkVNextCutHistory";
-import type {InkPoint} from "../../../src/inkVNextStore";
+import {inkOutboxScope,matchesQueuedInkIntent,type QueuedInkBatch} from "./inkVNextOutbox";
+import type {InkCutCommand} from "./inkVNextCutHistory";
+import type {InkPoint} from "./inkVNextStore";
 
 type Sweep={start:InkPoint;end:InkPoint;radius:number};
 type Export={

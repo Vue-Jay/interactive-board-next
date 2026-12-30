@@ -690,14 +690,13 @@ async def set_shared_board_metadata(board_id: UUID, request: Request, user, chan
     # Use the ordinary version-checked save path, not an unversioned JSON overwrite.
     async with request.app.state.pool.acquire() as conn:
         async with conn.transaction():
-            board, role = await board_access(conn, board_id, user["id"], lock=True)
+            board, role = await board_access(conn, board_id, user["id"], lock=True, entry_protocol=True)
             participant = await board_participant(conn, board_id, user, role)
             if not can_edit_board_metadata(user, participant):
                 error(403, "Название и предмет доступны владельцу, сопреподавателю и администратору.")
             if not user["is_admin"] and await conn.fetchval("SELECT billing_readonly($1)", board_id):
                 error(403, "Доска доступна только для просмотра.")
-            frozen=await conn.fetchval("SELECT COALESCE((to_jsonb(b)->>\'ink_vnext_legacy_frozen\')::boolean,false) FROM boards b WHERE id=$1",board_id)
-            if frozen:
+            if board["legacy_frozen"] or board["native_ink"]:
                 error(409,"Эта доска создана в снятом с эксплуатации режиме.")
             version = await conn.fetchval("SELECT version FROM board_documents WHERE board_id=$1", board_id)
             if version is None:
@@ -775,12 +774,12 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
             # One snapshot for authorization, exclusive writer state, and
             # document/version. Only a pristine legacy board may enter the
             # normal legacy editor. No source body or patches on refusal.
-            if board["has_ink_fence"] or board["has_ink_epoch"]:
+            if board["has_ink_fence"] or board["has_ink_epoch"] or board["native_ink"]:
                 from ink_writer_admission import read_admission_on_connection
                 admission = (await read_admission_on_connection(conn, board_id, allow_empty_legacy=True)
                     if board["has_ink_fence"] and board["has_ink_epoch"]
                     else {"state":"blocked","epoch":None,"version":None})
-                if admission["state"] != "legacy":
+                if admission["state"] != "legacy" or board["native_ink"] or board["legacy_frozen"]:
                     rollback_entry=admission["state"]=="rollback_grant_required" and board["native_ink"]
                     # Preserve the existing client code for the scoped
                     # recovery route. Ordinary legacy entry remains denied.
@@ -1330,9 +1329,11 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
         conn = await stack.enter_async_context(request.app.state.pool.acquire())
         mark("pool_ms")
         async with conn.transaction():
-            board, role = await board_access(conn, board_id, user["id"], lock=True)
+            board, role = await board_access(conn, board_id, user["id"], lock=True, entry_protocol=True)
             if role not in ("owner", "editor") and not user["is_admin"]:
                 error(403, "Недостаточно прав для изменения доски.")
+            if (board["legacy_frozen"] or board["native_ink"]) and rollback_grant is None:
+                error(409,"Эта доска создана в снятом с эксплуатации режиме.")
             if rollback_grant is not None:
                 from ink_legacy_writer_release import permit_legacy_rollback_write
                 try:
@@ -2039,7 +2040,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
             return
         claims = jwt_claims(token)
         user = await lookup_board_session(websocket.app.state.pool, board_id, token, include_version=True)
-        if user.get("legacy_frozen",False):
+        if user.get("legacy_frozen",False) or user.get("native_ink",False):
             await websocket.close(code=4403)
             return
         # Invisible presence is a privilege of the authenticated administrator.
@@ -2377,7 +2378,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 # Frozen/released recovery boards only accept committed
                 # document revisions through the explicit grant writer.
                 # No old transient geometry/attachment events may reach peers.
-                if refreshed_user.get("legacy_frozen") and message.get("type") in (
+                if (refreshed_user.get("legacy_frozen") or refreshed_user.get("native_ink")) and message.get("type") in (
                     "live_ink","live_erase","ink_motion","ink_motion_ack","object_transform",
                     "object_preview","editor_mutation","work_state","attachment_request","attachment_result"):
                     await websocket.send_json({"type":"event_error","reason":"legacy_protocol_frozen"})

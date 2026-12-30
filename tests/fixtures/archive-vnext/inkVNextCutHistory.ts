@@ -9,7 +9,7 @@ import type {QueuedInkBatch} from "./inkVNextOutbox";
 import {matchesQueuedInkIntent} from "./inkVNextOutbox";
 import {cutHistoryFits,INK_CUT_HISTORY_MAX} from "./inkVNextCutLimits";
 import {hasLockedInkTarget} from "./inkVNextGuardAdmission";
-import {sameMasks,type InkMask} from "./inkAreaMask";
+import {sameMasks,type InkMask} from "../../../src/inkAreaMask";
 export type InkCutCommand=Readonly<{
   type:"cut_sweep"|"cut_whole";op_id:string;stroke_id:string;generation:number;offset:number;
   x:number;y:number;end_x:number;end_y:number;radius:number;children:readonly string[];area?:true;via?:readonly InkPoint[];

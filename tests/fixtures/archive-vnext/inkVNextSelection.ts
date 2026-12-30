@@ -1,6 +1,6 @@
 /** Ink side of a selection in the ordinary-object history. A revision is
  * rebound only after the whole transaction has retired from the outbox. */
-import {sameMasks,type InkMask} from "./inkAreaMask";
+import {sameMasks,type InkMask} from "../../../src/inkAreaMask";
 import {rawInkPoints} from "./inkVNextStore";
 import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 

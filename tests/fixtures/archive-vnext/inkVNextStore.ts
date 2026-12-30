@@ -4,7 +4,7 @@
  * on append. A renderer may subscribe to one stroke and to membership only.
  */
 import {emptyLayout,readLayout,type BoardLayout} from "./inkVNextLayout";
-import {MAX_INK_MASKS,MASK_PATH_SEGMENTS,maskPathsFit,sameMasks,type InkMask} from "./inkAreaMask";
+import {MAX_INK_MASKS,MASK_PATH_SEGMENTS,maskPathsFit,sameMasks,type InkMask} from "../../../src/inkAreaMask";
 import {pilotStickerPointCount} from "./inkPilotSourcePartition";
 import {validInkEffectBatchTypes,INK_BATCH_MAX,INK_CUT_HISTORY_MAX} from "./inkVNextCutLimits";
 export const INK_PROTOCOL="lektrus-ink-v1";

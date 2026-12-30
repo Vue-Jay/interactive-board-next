@@ -4,7 +4,7 @@
  * Local drawing is explicitly pending, not a second preview overlay.
  * This module does not mount on the legacy BoardApp.
  */
-import {sameMasks,type InkMask} from "./inkAreaMask";
+import {sameMasks,type InkMask} from "../../../src/inkAreaMask";
 import type {ConfirmedInkStore,ConfirmedStroke,InkChunk,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 const LIMIT_POINTS=500_000, LIMIT_LOCAL_STROKES=2048, PACKET=200;

@@ -135,7 +135,7 @@ assert.match(app,/\{canChangeObjectLocks&&family\.some\(isLockableBoardItem\)&&<
  "Layer lock command is not shown for ink-only layer");
 assert.match(app,/\{canChangeObjectLocks&&selectedItems\.some\(isLockableBoardItem\)&&<button/,
  "Selection lock command is hidden for ink-only selections");
-assert.match(app,/const canChangeObjectLocks=canEdit&&!isStudent&&\(!authorityEditor\|\|!!authorityEditor\.nativeObjects\)/,
+assert.match(app,/const canChangeObjectLocks=canEdit&&!isStudent;/,
  "Guest and student controls never advertise a forbidden lock change");
 assert.match(app,/canToggleLock=\{canChangeObjectLocks\}/,
  "Inspector uses the same lock permissions as the selection toolbar");
@@ -147,7 +147,7 @@ assert.match(model,/typeof i\.createdBy === "string"/,"Serialized item keeps aut
 assert.match(model,/if \(i\.createdBy != null &&/,"Malformed authors are rejected");
 assert.match(app,/blockedBoardItemRemovals\(current,next,authUser\.id,isStudent/,
  "Every commit guards deletions, not just Delete key");
-assert.match(app,/stampNewBoardItemAuthors\(current,authorityEditor\?next:syncBoundConnectors\(next\),authUser\.id\)/,
+assert.match(app,/stampNewBoardItemAuthors\(current,\(syncBoundConnectors\(next\)\),authUser\.id\)/,
  "Commit stamps objects in one place");
 assert.match(app,/item=>canRemoveBoardItem\(item,authUser\.id,isStudent,isBoardOwner\)/,
  "Eraser applies shared-ink policy, not ownership restriction");

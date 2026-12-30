@@ -1,8 +1,8 @@
 /** Ordinary BoardApp selection commands bound to the existing authoritative
  * session. No document commit, CAS, alternate socket or speculative write. */
-import type {DocumentData,Item} from "./boardModel";
+import type {DocumentData,Item} from "../../../src/boardModel";
 import type {createInkSession} from "./inkVNextSession";
-import type {RemoteCursor} from "./boardBroadcast";
+import type {RemoteCursor} from "../../../src/boardBroadcast";
 import type {InkFocusCommand} from "./inkVNextTransport";
 type Session=Pick<ReturnType<typeof createInkSession>,
   "getLayout"|"setLayout"|"setObjects"|"getConfirmedObjectPose"|"canStartGesture"|"beginObjectMove"|"updateObjectMove"|
@@ -14,7 +14,7 @@ export type BoardAppAuthorityEditor={
   initialDocument:DocumentData;
   liveInk?:import("./AuthorityLiveInk").LiveInkSource;
   session:Session;
-  physicalPreviews?:import("./inkPhysicalPreview").PhysicalPreviews;
+  physicalPreviews?:import("../../../src/inkPhysicalPreview").PhysicalPreviews;
   cursors?:{send:(x:number,y:number)=>void;subscribe:(fn:(rows:RemoteCursor[])=>void)=>()=>void};
   focus?:{available:()=>boolean;send:(targets:readonly string[],x:number,y:number,zoom:number)=>boolean;subscribe:(fn:(command:InkFocusCommand)=>void)=>()=>void};
   recoverPath?:(file:File)=>Promise<void>;

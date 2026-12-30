@@ -4,8 +4,8 @@ import {controlledAdmissionUrl} from "./controlledWriterEntry";
 import {createPilotRasterAssets,type PilotRasterEntry} from "./inkPilotRasterAssets";
 import {checkPilotRasterGeometry,MAX_RASTER_BOARD_PIXELS} from "./inkPilotRasterPolicy";
 import {planPilotPdfSource,pilotPdfViewport,MAX_PILOT_PDF_BYTES,MAX_PILOT_PDF_TOTAL_BYTES,
-  MAX_PILOT_PDF_PAGES,MAX_PILOT_PDF_PIXELS} from "../../../src/inkPilotPdfPolicy";
-import {createPilotPdfBudget,renderPilotPdfPages,type PilotPdfBackend} from "../../../src/inkPilotPdfPreview";
+  MAX_PILOT_PDF_PAGES,MAX_PILOT_PDF_PIXELS} from "./inkPilotPdfPolicy";
+import {createPilotPdfBudget,renderPilotPdfPages,type PilotPdfBackend} from "./inkPilotPdfPreview";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ID=/^[A-Za-z0-9_-]{1,160}$/,SHA=/^[a-f0-9]{64}$/;
 const rasterMimes=new Set(["image/png","image/jpeg","image/webp"]);

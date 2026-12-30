@@ -8,10 +8,10 @@ import {Shape,BoardTextDisplay,BoardStickyText,BoardFrameTitle,BoardStickerInk} 
 import {parseDocument,type Item} from "../../../src/boardModel";
 import type {MixedSlotBody} from "./inkVNextMixedSlots";
 import {checkedPilotView} from "./inkPilotCamera";
-import {partitionPilotSource,pilotLegacyMetadata,pilotStickerPointCount} from "../../../src/inkPilotSourcePartition";
+import {partitionPilotSource,pilotLegacyMetadata,pilotStickerPointCount} from "./inkPilotSourcePartition";
 import {renderRetainedPilotInk} from "./inkPilotRetainedVisual";
 import {checkPilotRasterSource,checkPilotRasterGeometry} from "./inkPilotRasterPolicy";
-import {checkedPilotPdfPage,planPilotPdfSource} from "../../../src/inkPilotPdfPolicy";
+import {checkedPilotPdfPage,planPilotPdfSource} from "./inkPilotPdfPolicy";
 const NS="http://www.w3.org/2000/svg";
 export function prepareBoardInkLegacy(version:number,raw:unknown,importedIds:readonly string[]=[]){
   return prepareLegacy(version,raw,importedIds,false);

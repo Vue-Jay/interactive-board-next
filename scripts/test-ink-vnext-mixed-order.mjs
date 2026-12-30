@@ -41,7 +41,7 @@ rejects(b=>b.entries[3].stroke.points=Array(500000).fill([0,0]),"mixed_point_cap
 console.log("Ink vNext mixed order: detached metadata, disjoint ownership and malformed baseline rejection passed");
 
 const partitionExports={};
-vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkPilotSourcePartition.ts",import.meta.url),"utf8"),
+vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../tests/fixtures/archive-vnext/inkPilotSourcePartition.ts",import.meta.url),"utf8"),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:partitionExports});
 const {partitionPilotSource,pilotLegacyMetadata}=partitionExports;
 const source=[{id:"a",kind:"text"},{id:"old",kind:"pen",points:[{x:1,y:2}]},{id:"b",kind:"shape"}];

@@ -9,7 +9,7 @@ import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 import {matchesQueuedInkIntent} from "./inkVNextOutbox";
 import {clipInkArea,clipInkSweep,hitsInkSweep} from "./inkVNextClipping";
-import {MASK_PATH_SEGMENTS,maskPathsFit,addInkMask,filterInkMasks,transformMasks,sameMasks,type InkMask} from "./inkAreaMask";
+import {MASK_PATH_SEGMENTS,maskPathsFit,addInkMask,filterInkMasks,transformMasks,sameMasks,type InkMask} from "../../../src/inkAreaMask";
 import {createInkSpatialIndex} from "./inkVNextSpatial";
 import type {InkCutCommand,RetiredInkCut} from "./inkVNextCutHistory";
 import {createCutHistoryBudget,INK_BATCH_MAX} from "./inkVNextCutLimits";

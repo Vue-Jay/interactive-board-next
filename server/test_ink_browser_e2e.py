@@ -2155,7 +2155,7 @@ async def _check_compacted_fifo(page,config,pool,board):
               "weight":3,"points":[[0,0]]},
              {"type":"finish","stroke_id":key,"generation":1,"offset":1}]
         return await page.evaluate("""async ([c,ops])=>{
-            const {openInkOutbox}=await import("/src/inkVNextOutbox.ts");
+            const {openInkOutbox}=await import("/tests/fixtures/archive-vnext/inkVNextOutbox.ts");
             const box=await openInkOutbox(c.author,c.board,c.writer);
             try{return await box.enqueueDraw(ops)}finally{box.close()}
         }""",[config,ops])
@@ -2279,7 +2279,7 @@ async def _check_compacted_fifo(page,config,pool,board):
                "generation":1,"dx":8,"dy":2},
               {"type":"erase","op_id":"local-erase","stroke_id":"extra","generation":1}]
     row=await page.evaluate("""async ([c,ops])=>{
-        const {openInkOutbox,matchesQueuedInkIntent}=await import("/src/inkVNextOutbox.ts");
+        const {openInkOutbox,matchesQueuedInkIntent}=await import("/tests/fixtures/archive-vnext/inkVNextOutbox.ts");
         const box=await openInkOutbox(c.author,c.board,c.writer);
         try{
             const row=await box.enqueueEdit(ops);
@@ -2999,7 +2999,7 @@ async def check_normal_app_recovery_and_mobile(pool,chromium,pages,origin,api_or
     socket_url=api_origin.replace("http:","ws:")+f"/api/v1/boards/{board}/ink-vnext/events"
     scope=dict(board=str(board),author=str(STUDENT),writer="application-ink-v1",epoch=1)
     read_rows="""async s=>{
-        const {openInkOutbox}=await import("/src/inkVNextOutbox.ts");
+        const {openInkOutbox}=await import("/tests/fixtures/archive-vnext/inkVNextOutbox.ts");
         const box=await openInkOutbox(s.author,s.board,s.writer,indexedDB,s.epoch);
         try{return (await box.readCurrent()).batches}finally{box.close()}
     }"""
@@ -4722,7 +4722,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                                  finish("retained-offline-native","retained-offline-finish",2)]
                         old_scope={"account":str(STUDENT),"board":str(board),"writer":"application-ink-v1","epoch":1}
                         retained=await b.evaluate("""async ({scope,ops})=>{
-                          const {openInkOutbox}=await import("/src/inkVNextOutbox.ts");
+                          const {openInkOutbox}=await import("/tests/fixtures/archive-vnext/inkVNextOutbox.ts");
                           const outbox=await openInkOutbox(scope.account,scope.board,scope.writer,indexedDB,scope.epoch);
                           try{return await outbox.enqueue(ops)}finally{outbox.close()}
                         }""",{"scope":old_scope,"ops":pending})
@@ -4847,7 +4847,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert (await client.get(pdf_path,headers=member)).content==pdf.getvalue()
                         assert (await recover(pool,board)).sequence==head
                         assert await b.evaluate("""async scope=>{
-                          const {openInkRecovery}=await import("/src/inkVNextOutbox.ts");
+                          const {openInkRecovery}=await import("/tests/fixtures/archive-vnext/inkVNextOutbox.ts");
                           const reader=await openInkRecovery(scope.account,scope.board,scope.writer);
                           try{return (await reader.read(scope.epoch)).batches}finally{reader.close()}
                         }""",old_scope)==[retained]

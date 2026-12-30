@@ -1,6 +1,6 @@
 import type {Item} from "../../../src/boardModel";
-import type {MixedOrderFrame} from "../../../src/inkVNextMixedLiveOrder";
-import type {ConfirmedObjectPose,ConfirmedStroke} from "../../../src/inkVNextStore";
+import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
+import type {ConfirmedObjectPose,ConfirmedStroke} from "./inkVNextStore";
 import {projectAuthorityStroke} from "./boardAppAuthorityProjection";
 import {projectNativeConnectors} from "../../../src/boardConnectorProjection";
 

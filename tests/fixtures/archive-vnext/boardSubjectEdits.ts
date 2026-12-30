@@ -1,4 +1,4 @@
-import type {Item} from "./boardModel";
+import type {Item} from "../../../src/boardModel";
 import type {BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 
 type Session=BoardAppAuthorityEditor["session"];

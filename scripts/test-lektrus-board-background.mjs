@@ -27,23 +27,22 @@ const cases=[
 for(const [boardRole,accountRole,participantRole,isGuest,manager] of cases){
   const {canManageBoard}=roleExports.boardRoleCapabilities({preview:"actual",boardRole,accountRole,participantRole,isGuest,isAppAdmin:false,adminMaintenance:false});
   assert.equal(canManageBoard,manager);
-  for(const authority of [undefined,{}, {applicationServices:true}])for(const shared of [false,true]){
+  for(const shared of [false,true]){
     const writes=[];
     const base={mode:"dots",color:"#ffffff",opacity:100};
     const personal={...base,mode:"plain"};
     const setter=kind=>value=>writes.push([kind,typeof value==="function"?value(kind==="shared"?base:personal):value]);
-    const api=exercise(authority,shared,canManageBoard,base,personal,setter("shared"),setter("personal"),setter("sharing"),x=>x,true,patch=>writes.push(["remote",patch]));
-    const real=authority?.applicationServices===true;
-    const allowed=shared?manager&&(!authority||real):!authority||real;
+    const api=exercise(undefined,shared,canManageBoard,base,personal,setter("shared"),setter("personal"),setter("sharing"),x=>x,true,patch=>writes.push(["remote",patch]));
+    const allowed=shared?manager:true;
     assert.equal(api.canChangeBoardBackground,allowed);
     api.updateBoardBackground({opacity:35});
-    assert.deepEqual(writes,allowed?[[shared?"shared":"personal",{...(shared?base:personal),opacity:35}],...(shared&&real?[["remote",{background:{opacity:35}}]]:[])]:[]);
+    assert.deepEqual(writes,allowed?[[shared?"shared":"personal",{...(shared?base:personal),opacity:35}]]:[]);
     writes.length=0;
     api.changeBackgroundSharing(!shared);
-    assert.deepEqual(writes,manager&&(!authority||real)?[["sharing",!shared],...(real?[["remote",{backgroundShared:!shared}]]:[])]:[]);
+    assert.deepEqual(writes,manager?[["sharing",!shared]]:[]);
   }
 }
-assert.match(app,/aria-label="Сделать фон общим для всех" disabled=\{!!authorityEditor&&\(!applicationServices\|\|!authorityMetadataReady\)\}/);
+assert.match(app,/aria-label="Сделать фон общим для всех" checked=\{backgroundIsShared\}/);
 assert.match(app,/if\(!realBoardUI\|\|backgroundIsShared\|\|!personalBackground\)return/);
 assert.match(app,/if\(!realBoardUI\)return null;\s*try\{\s*const raw=localStorage.getItem\(personalBackgroundKey\)/);
 

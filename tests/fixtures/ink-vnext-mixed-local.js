@@ -1,6 +1,6 @@
 import {mountMixedInkRenderer} from "/tests/fixtures/archive-vnext/inkVNextMixedRenderer.ts";
-import {createConfirmedInkStore} from "/src/inkVNextStore.ts";
-import {createLocalInkProjection} from "/src/inkVNextLocal.ts";
+import {createConfirmedInkStore} from "/tests/fixtures/archive-vnext/inkVNextStore.ts";
+import {createLocalInkProjection} from "/tests/fixtures/archive-vnext/inkVNextLocal.ts";
 
 export function runMixedLocalRegression(world){
   const check=(ok,message)=>{if(!ok)throw Error(message)};

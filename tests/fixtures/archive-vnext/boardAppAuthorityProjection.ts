@@ -6,8 +6,8 @@
 import {transformMasks} from "../../../src/inkAreaMask";
 import type {Item} from "../../../src/boardModel";
 import {syncBoundConnectors} from "../../../src/boardConnectorProjection";
-import {worldInkPoint,type ConfirmedInkStore,type ConfirmedStroke} from "../../../src/inkVNextStore";
-import {createMixedLiveOrder,type MixedOrderFrame} from "../../../src/inkVNextMixedLiveOrder";
+import {worldInkPoint,type ConfirmedInkStore,type ConfirmedStroke} from "./inkVNextStore";
+import {createMixedLiveOrder,type MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 type Store=Pick<ConfirmedInkStore,"get"|"getIds"|"getSequence"|"hasSnapshot"|"objectMotion"|"getObjectPoseIds"|"getObjectPose">;
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 const ink=(item:Item)=>item.kind==="pen"||item.kind==="marker";

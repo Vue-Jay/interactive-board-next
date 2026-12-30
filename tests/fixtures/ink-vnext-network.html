@@ -3,9 +3,9 @@
 <style>body{margin:0}svg{display:block;background:white}</style></head>
 <body><svg id="surface" width="800" height="600" viewBox="0 0 800 600"><g id="world"></g></svg>
 <script type="module">
-import {openOwnedInkSession} from "/src/inkVNextSession.ts";
+import {openOwnedInkSession} from "/tests/fixtures/archive-vnext/inkVNextSession.ts";
 import {mountInkSurface} from "/tests/fixtures/archive-vnext/inkVNextSurface.ts";
-import {rawInkPoints} from "/src/inkVNextStore.ts";
+import {rawInkPoints} from "/tests/fixtures/archive-vnext/inkVNextStore.ts";
 
 import {createPhaseTrace} from "./ink-phase-trace.mjs";
 import {watchErasedIds} from "./ink-erase-watch.mjs";
@@ -188,7 +188,7 @@ window.networkInk={
   },
   async seedRetainedEpochs(config){
     if(session||pilotRoot)throw Error("fixture_session_open");
-    const {openInkOutbox}=await import("/src/inkVNextOutbox.ts");
+    const {openInkOutbox}=await import("/tests/fixtures/archive-vnext/inkVNextOutbox.ts");
     const keys=[config.author,config.board,config.writer];
     const op=id=>[{type:"begin",op_id:id,stroke_id:id,generation:1,kind:"pen",color:"#123456",weight:3,points:[[15,15]]}];
     return navigator.locks.request("lektrus-ink-writer:"+JSON.stringify(keys),async()=>{

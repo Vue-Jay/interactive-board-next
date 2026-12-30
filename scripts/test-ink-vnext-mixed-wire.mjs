@@ -3,7 +3,7 @@ import {readFileSync} from "node:fs";
 import ts from "typescript";
 import vm from "node:vm";
 const exports={};
-vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkVNextMixedWire.ts",import.meta.url),"utf8"),
+vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../tests/fixtures/archive-vnext/inkVNextMixedWire.ts",import.meta.url),"utf8"),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports});
 const {createInkMixedOrderSync,decodeMixedOrderFrame}=exports;
 let sequence=0,nonce=0,canSend=true;

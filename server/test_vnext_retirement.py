@@ -67,6 +67,23 @@ async def test_retirement_keeps_legacy_and_archive_separate(client):
     assert plain.status_code == 200 and plain.json()["document"]["title"] == document["title"]
     assert (await client.get(path, headers=student)).status_code == 404
 
+    # Incomplete marker combinations can exist in a restored or manually
+    # interrupted old database. They may not silently become Legacy writers.
+    async with pool.acquire() as conn:
+        native_only, frozen_only = uuid4(), uuid4()
+        await conn.execute("""INSERT INTO boards(id,owner_id,title,ink_vnext_native,ink_vnext_legacy_frozen)
+            VALUES($1,$3,'Incomplete native',true,false),($2,$3,'Incomplete frozen',false,true)""",
+            native_only,frozen_only,TEACHER)
+    for partial in (native_only,frozen_only):
+        partial_path=f"/api/v1/boards/{partial}"
+        for query in ("", "?entry_protocol=true", "?version_only=true"):
+            assert (await client.get(partial_path+"/document"+query,headers=owner)).status_code==409
+        assert (await client.put(partial_path+"/document",headers=owner,json={"expected_version":0,"document":document})).status_code==409
+        assert (await client.patch(partial_path,headers=owner,json={"title":"Not Legacy"})).status_code==409
+        assert (await client.post(partial_path+"/assets/test",headers={**owner,"Content-Type":"image/png"},content=b"x")).status_code==409
+        async with pool.acquire() as conn:
+            assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_documents WHERE board_id=$1)",partial)
+
     archived_path = f"/api/v1/boards/{native}/document"
     for query in ("", "?entry_protocol=true", "?version_only=true", "?since_version=1"):
         denied = await client.get(archived_path + query, headers=owner)
