@@ -14,20 +14,10 @@ FROM python:3.12.10-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 LEKTRUS_ASSETS_DIR=/data/assets HOME=/home/lektrus
 ENV LEKTRUS_DEPLOYMENT_ORIGINS=https://lektrus.ru,https://www.lektrus.ru,https://lectrus.ru,https://www.lectrus.ru,https://lektrus-vuejay.msk1.amvera.tech
 ENV LEKTRUS_PUBLIC_ORIGIN=https://lektrus.ru LEKTRUS_ANDROID_RELEASE_DIR=/data/android-releases
-# Release defaults: initialize the versioned schema and enable the native
-# writer for newly created boards. Existing Legacy boards are not migrated.
-# To pause new native creation, set LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS=true
-# without disabling the gateway for already migrated/native boards.
+# The alternate writer is retired from the normal application. Preserve
+# the versioned schema and gateway only for historical board recovery.
 ENV LEKTRUS_APPLY_SCHEMA=true LEKTRUS_INK_VNEXT_NEW_BOARDS=true LEKTRUS_INK_VNEXT_INSTALL_SCHEMA=true
-# Trial-only default: the Publisher passes VITE_LEKTRUS_KEEP_TRIAL_ORIGIN=true
-# for lectrus.ru. Pause vNext creation there; keep the native gateway enabled
-# for existing vNext boards. A normal release build keeps its original default.
-ARG VITE_LEKTRUS_KEEP_TRIAL_ORIGIN=false
-ENV LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS=${VITE_LEKTRUS_KEEP_TRIAL_ORIGIN}
-# Only an authenticated administrator with a fresh version-bound clearance
-# can migrate an individual compatible board. No automatic inventory migration.
-# Operators can pause new cutovers with an explicit false runtime override.
-ENV LEKTRUS_ADMIN_MIGRATION_ENABLED=true
+ENV LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS=true LEKTRUS_ADMIN_MIGRATION_ENABLED=false
 WORKDIR /srv/lektrus
 COPY server/requirements.txt .
 RUN apt-get update \

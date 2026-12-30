@@ -20,36 +20,11 @@ from share_links import GUEST_HOURS, GUEST_DISPOSABLE, guest_storage_stats, clea
 from materials import material_path
 from board_templates import template_path
 from feedback_mail import feedback_email_address, send_test_emails
-from admin_migration_admission import forward_cutover_paused
 
 
 def require_admin(user):
     if not bool(user["is_admin"]):
         raise HTTPException(403, "Недостаточно прав администратора.")
-
-
-class MigrationPreparationInput(BaseModel):
-    expected_version: int = Field(strict=True, ge=1, le=2**53-1)
-    expected_digest: str = Field(pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64)
-    expected_attachment_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64)
-
-
-class MigrationConfirmationInput(MigrationPreparationInput):
-    pending_policy: Literal["checked_devices_retain_offline_never_replay_v1"]
-
-
-class MigrationActivationInput(MigrationPreparationInput):
-    clearance_id: UUID
-
-
-class MigrationRollbackInput(BaseModel):
-    expected_epoch: int = Field(strict=True,ge=1,le=2**53-4)
-    expected_head: int = Field(strict=True,ge=1,le=2**53-1)
-    expected_version: int = Field(strict=True,ge=1,le=2**53-2)
-    expected_document_digest: str = Field(pattern=r"^[0-9a-f]{64}$",min_length=64,max_length=64)
-    expected_participant_digest: str = Field(pattern=r"^[0-9a-f]{64}$",min_length=64,max_length=64)
-    history_policy: Literal["retained_in_vnext_not_legacy"]
-    pending_policy: Literal["retain_old_queues_never_replay"]
 
 
 class TeacherApplicationInput(BaseModel):
@@ -533,7 +508,7 @@ def make_admin_router(current_user) -> APIRouter:
             "title": row["title"], "owner_name": row["owner_name"],
             "owner_email": row["owner_email"], "member_count": row["member_count"],
             "engine_marker": row["engine_marker"],
-            "migration_forward_paused": forward_cutover_paused(),
+            "migration_forward_paused": True,
             "created_at": row["created_at"].isoformat(),
             "updated_at": row["updated_at"].isoformat(),
             "deleted_at": row["deleted_at"].isoformat() if row["deleted_at"] else None,
@@ -547,157 +522,12 @@ def make_admin_router(current_user) -> APIRouter:
         # Never enumerate inactive boards or open a room for the observer.
         by_board={board:{m["user_id"]:m for m in _unique_presence(board)}
                   for board in tuple(_subscriber_users)}
-        gateway=getattr(request.app.state,"ink_vnext_gateway",None)
-        if gateway is not None:
-            for board,users in gateway.presence_snapshot().items():
-                entries=by_board.setdefault(board,{})
-                for meta in users:
-                    entries.setdefault(meta["user_id"],meta)
         response.headers["Cache-Control"]="no-store"
         return {str(board):sorted(
             ({"user_id":m["user_id"],"name":m["name"],"role":m["role"],
               "participant_role":m.get("participant_role")} for m in users.values()),
             key=lambda m:(m["role"]!="owner",m["name"].casefold()))
             for board,users in by_board.items() if users}
-
-    @router.get("/api/v1/admin/boards/{board_id}/migration-preflight")
-    async def admin_migration_preflight(board_id: UUID, request: Request, user=Depends(current_user)):
-        require_admin(user)
-        if forward_cutover_paused():
-            return {"board_id":str(board_id),"version":None,"status":"blocked","reason":"migration_activation_disabled"}
-        from admin_board_migration import preliminary_board_check
-        from app import _subscribers
-        from board_sync_journal import server_sync_journal
-        result = await preliminary_board_check(request.app.state.pool, board_id,legacy_busy=lambda board:bool(_subscribers.get(board)))
-        server_sync_journal(request.app).submit(board_id,user["id"],{"event":"migration_preflight","engine":"legacy",
-            "version":result["version"],"outcome":result["status"],"reason":result["reason"]})
-        return result
-
-    @router.post("/api/v1/admin/boards/{board_id}/migration-prepare")
-    async def admin_migration_prepare(board_id: UUID, payload: MigrationPreparationInput,
-                                      request: Request, user=Depends(current_user)):
-        require_admin(user)
-        if forward_cutover_paused():
-            return {"board_id":str(board_id),"version":payload.expected_version,"status":"blocked","reason":"migration_activation_disabled"}
-        from admin_board_migration import preliminary_board_check
-        from app import _subscribers
-        from board_sync_journal import server_sync_journal
-        try:
-            result = await preliminary_board_check(request.app.state.pool, board_id,
-                legacy_busy=lambda board:bool(_subscribers.get(board)),
-                preparation=(user["id"],payload.expected_version,payload.expected_digest,payload.expected_attachment_digest))
-        except (asyncpg.SerializationError,asyncpg.DeadlockDetectedError,asyncpg.LockNotAvailableError):
-            raise HTTPException(409,"Доска изменилась или занята. Повторите проверку совместимости.")
-        server_sync_journal(request.app).submit(board_id,user["id"],{"event":"migration_prepare","engine":"legacy",
-            "version":result["version"],"outcome":result["status"],"reason":result["reason"]})
-        return result
-
-    @router.post("/api/v1/admin/boards/{board_id}/migration-confirm")
-    async def admin_migration_confirm(board_id: UUID, payload: MigrationConfirmationInput,
-                                      request: Request, user=Depends(current_user)):
-        require_admin(user)
-        if forward_cutover_paused():
-            return {"board_id":str(board_id),"version":payload.expected_version,"status":"blocked","reason":"migration_activation_disabled"}
-        from admin_migration_clearance import confirm_migration_clearance
-        from app import _subscribers
-        from board_sync_journal import server_sync_journal
-        try:
-            result = await confirm_migration_clearance(request.app.state.pool,board_id,user["id"],
-                payload.expected_version,payload.expected_digest,payload.expected_attachment_digest,
-                payload.pending_policy,legacy_busy=lambda board:bool(_subscribers.get(board)))
-        except (asyncpg.SerializationError,asyncpg.DeadlockDetectedError,asyncpg.LockNotAvailableError):
-            raise HTTPException(409,"Доска изменилась или занята. Повторите проверку совместимости.")
-        except (ValueError,TypeError,KeyError,OverflowError) as exc:
-            import re
-            reason=str(exc)
-            if not re.fullmatch(r"[a-z_]{1,100}",reason):
-                reason="invalid_legacy_document"
-            result={"board_id":str(board_id),"version":payload.expected_version,"status":"blocked","reason":reason}
-        if result["status"]=="confirmed":
-            from admin_migration_cutover import cutover_available
-            from admin_migration_admission import persistent_cutover_available
-            gateway=getattr(request.app.state,"ink_vnext_gateway",None)
-            result["activation_available"]=cutover_available(gateway,board_id)
-            result["persistent_available"]=persistent_cutover_available(gateway)
-        server_sync_journal(request.app).submit(board_id,user["id"],{"event":"migration_confirm","engine":"legacy",
-            "version":result["version"],"outcome":result["status"],"reason":result["reason"]})
-        return result
-
-    @router.post("/api/v1/admin/boards/{board_id}/migration-activate")
-    async def admin_migration_activate(board_id: UUID, payload: MigrationActivationInput,
-                                       request: Request, user=Depends(current_user)):
-        require_admin(user)
-        from admin_migration_cutover import activate_admin_migration
-        from app import _subscribers
-        from board_sync_journal import server_sync_journal
-        try:
-            result=await activate_admin_migration(request.app.state.pool,board_id,user["id"],payload.clearance_id,
-                payload.expected_version,payload.expected_digest,payload.expected_attachment_digest,
-                gateway=getattr(request.app.state,"ink_vnext_gateway",None),
-                legacy_busy=lambda board:bool(_subscribers.get(board)))
-        except (asyncpg.SerializationError,asyncpg.DeadlockDetectedError,asyncpg.LockNotAvailableError,asyncpg.UniqueViolationError):
-            raise HTTPException(409,"Доска изменилась или занята. Повторите проверку совместимости.")
-        except (ValueError,TypeError,KeyError,OverflowError) as exc:
-            import re
-            reason=str(exc)
-            if not re.fullmatch(r"[a-z_]{1,100}",reason):
-                reason="invalid_legacy_document"
-            result={"board_id":str(board_id),"version":payload.expected_version,"status":"blocked","reason":reason}
-        server_sync_journal(request.app).submit(board_id,user["id"],{"event":"migration_activate",
-            "engine":"vnext" if result["status"]=="activated" else "legacy",
-            "version":result["version"],"outcome":result["status"],"reason":result["reason"]})
-        return result
-
-    @router.get("/api/v1/admin/boards/{board_id}/migration-rollback-preflight")
-    async def admin_migration_rollback_preflight(board_id: UUID, request: Request,user=Depends(current_user)):
-        require_admin(user)
-        from app import UNIFIED_ONLY
-        if UNIFIED_ONLY:
-            raise HTTPException(409,"Для отката сначала включите режим совместимости.")
-        from admin_migration_rollback import admin_rollback_preflight
-        from app import _subscribers
-        try:
-            return await admin_rollback_preflight(request.app.state.pool,board_id,user["id"],
-                gateway=getattr(request.app.state,"ink_vnext_gateway",None),
-                legacy_busy=lambda board:bool(_subscribers.get(board)))
-        except PermissionError:
-            raise HTTPException(403,"Недостаточно прав администратора.")
-        except (asyncpg.SerializationError,asyncpg.DeadlockDetectedError,asyncpg.LockNotAvailableError):
-            raise HTTPException(409,"Доска изменилась или занята.")
-        except (ValueError,TypeError,KeyError,OverflowError) as exc:
-            import re
-            reason=str(exc)
-            return {"board_id":str(board_id),"status":"blocked","reason":reason if re.fullmatch(r"[a-z_]{1,100}",reason) else "invalid_legacy_document"}
-
-
-    @router.post("/api/v1/admin/boards/{board_id}/migration-rollback")
-    async def admin_migration_rollback(board_id: UUID,payload:MigrationRollbackInput,request:Request,user=Depends(current_user)):
-        require_admin(user)
-        from app import UNIFIED_ONLY
-        if UNIFIED_ONLY:
-            raise HTTPException(409,"Для отката сначала включите режим совместимости.")
-        from admin_migration_rollback import admin_reverse_migration
-        from app import _subscribers
-        from board_sync_journal import server_sync_journal
-        try:
-            result=await admin_reverse_migration(request.app.state.pool,board_id,user["id"],
-                epoch=payload.expected_epoch,head=payload.expected_head,version=payload.expected_version,
-                digest=payload.expected_document_digest,participant_digest=payload.expected_participant_digest,
-                history_policy=payload.history_policy,pending_policy=payload.pending_policy,
-                gateway=getattr(request.app.state,"ink_vnext_gateway",None),
-                legacy_busy=lambda board:bool(_subscribers.get(board)))
-        except PermissionError:
-            raise HTTPException(403,"Недостаточно прав администратора.")
-        except (asyncpg.SerializationError,asyncpg.DeadlockDetectedError,asyncpg.LockNotAvailableError,asyncpg.UniqueViolationError):
-            raise HTTPException(409,"Доска изменилась или занята. Повторите проверку отката.")
-        except (ValueError,TypeError,KeyError,OverflowError) as exc:
-            import re
-            reason=str(exc)
-            result={"board_id":str(board_id),"status":"blocked","reason":reason if re.fullmatch(r"[a-z_]{1,100}",reason) else "invalid_legacy_document","version":payload.expected_version}
-        server_sync_journal(request.app).submit(board_id,user["id"],{"event":"migration_rollback",
-            "engine":"legacy-rollback" if result["status"]=="restored" else "vnext",
-            "version":result["version"],"outcome":result["status"],"reason":result["reason"]})
-        return result
 
     @router.get("/api/v1/admin/users/{user_id}/boards")
     async def admin_list_user_workspace(user_id: UUID, request: Request,
@@ -728,7 +558,7 @@ def make_admin_router(current_user) -> APIRouter:
             "title": row["title"], "owner_name": row["owner_name"],
             "owner_email": row["owner_email"], "member_count": row["member_count"],
             "engine_marker": row["engine_marker"],
-            "migration_forward_paused": forward_cutover_paused(),
+            "migration_forward_paused": True,
             "created_at": row["created_at"].isoformat(),
             "updated_at": row["updated_at"].isoformat(),
             "deleted_at": row["deleted_at"].isoformat() if row["deleted_at"] else None,

@@ -187,14 +187,8 @@ html body .lectris-workspace .lectris-workspace-stage .admin-redesign .admin-gue
 .admin-redesign .admin-board-id{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .admin-redesign .admin-board-id code{font-size:11px;overflow-wrap:anywhere;user-select:all;min-width:0;max-width:100%}
 .admin-redesign .admin-board-id button{font-size:11px;min-height:30px;padding:3px 8px}
-.admin-migration-panel{display:grid;gap:12px;min-width:0}
-.admin-migration-panel .admin-board-card{flex-wrap:wrap}
-.admin-migration-panel .admin-migration-actions{display:flex;gap:8px;flex-wrap:wrap}
-.admin-migration-panel .admin-migration-summary{display:flex;gap:12px;flex-wrap:wrap}
-.admin-migration-panel .admin-migration-status{overflow-wrap:anywhere;max-width:100%}
 
 .admin-board-online{display:flex;flex-direction:column;gap:3px;margin:3px 0;min-width:0}
 .admin-board-online[data-state="online"]>small:first-child{color:#16803c!important;font-weight:650}
 .admin-board-online i{display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:6px;vertical-align:1px}
 .admin-board-online-names{display:flex!important;flex-wrap:wrap;gap:3px 10px;overflow-wrap:anywhere}
-.admin-migration-batch{display:flex;align-items:center;gap:12px;flex-wrap:wrap;overflow-wrap:anywhere}

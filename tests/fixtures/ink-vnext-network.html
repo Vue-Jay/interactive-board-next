@@ -90,7 +90,7 @@ window.networkInk={
   async openControlledBoardApp(config){
     if(session||pilotRoot)throw Error("pilot_already_open");
     const [{default:BoardApp},{createRoot},React]=await Promise.all([
-      import("/src/BoardApp.tsx"),import("react-dom/client"),import("react")]);
+      import("/tests/fixtures/archive-vnext/ControlledWriterScreen.tsx"),import("react-dom/client"),import("react")]);
     surface.style.display="none";
     const mount=document.createElement("div");document.body.appendChild(mount);
     pilotRoot=createRoot(mount);
@@ -98,7 +98,7 @@ window.networkInk={
     renderControlled=next=>{
     let tokenCalls=0;
     const config=next;
-    pilotRoot.render(React.createElement(BoardApp,{controlledInkPilot:{
+    pilotRoot.render(React.createElement(BoardApp,{config:{
       author:config.author,board:config.board,writer:config.writer,url:config.url,
       token:async()=>{
         if(config.holdReconnect&&++tokenCalls>2)
@@ -117,12 +117,12 @@ window.networkInk={
   async openBoardAppPilot(config){
     if(session||pilotRoot)throw Error("pilot_already_open");
     const [{default:BoardApp},{createRoot},React]=await Promise.all([
-      import("/src/BoardApp.tsx"),import("react-dom/client"),import("react")]);
+      import("/tests/fixtures/archive-vnext/BoardInkPilotApp.tsx"),import("react-dom/client"),import("react")]);
     surface.style.display="none";
     const mount=document.createElement("div");document.body.appendChild(mount);
     pilotRoot=createRoot(mount);
     const exit=()=>{pilotRoot.unmount();pilotRoot=null;renderControlled=null;mount.remove();surface.style.display=""};
-    renderControlled=config=>pilotRoot.render(React.createElement(BoardApp,{inkPilot:{
+    renderControlled=config=>pilotRoot.render(React.createElement(BoardApp,{config:{
       author:config.author,board:config.board,writer:config.writer,url:config.url,
       token:async()=>config.token,pilotEpoch:config.mixedOrder.epoch,legacyVersion:config.mixedOrder.version,
       legacyDocument:config.mixedOrder.document,importedInkIds:config.mixedOrder.importedInkIds,sourceDigest:config.mixedOrder.sourceDigest,

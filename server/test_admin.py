@@ -229,11 +229,8 @@ async def test_admin_can_manage_accounts_boards_and_feedback_but_students_cannot
     assert boards.status_code == 200, boards.text
     assert any(row["id"] == str(board_id) and row["member_count"] == 1 and row["engine_marker"] == "legacy" for row in boards.json())
     preflight_path = f"/api/v1/admin/boards/{board_id}/migration-preflight"
-    assert (await client.get(preflight_path, headers=ordinary_student)).status_code == 403
-    preliminary = await client.get(preflight_path, headers=admin)
-    assert preliminary.status_code == 200, preliminary.text
-    assert preliminary.json()["status"] == "blocked"
-    assert preliminary.json()["reason"] == "no_document"
+    assert (await client.get(preflight_path, headers=ordinary_student)).status_code == 404
+    assert (await client.get(preflight_path, headers=admin)).status_code == 404
 
     workspace = await client.get(
         f"/api/v1/admin/users/{STUDENT}/boards", headers=admin
@@ -254,55 +251,22 @@ async def test_admin_can_manage_accounts_boards_and_feedback_but_students_cannot
     assert saved.status_code == 200, saved.text
     assert saved.json()["version"] == 1
     before = (await client.get(f"/api/v1/boards/{board_id}/document", headers=admin)).json()
-    preliminary = await client.get(preflight_path, headers=admin)
-    assert preliminary.status_code == 200, preliminary.text
-    result=preliminary.json()
-    digest=result.pop("source_digest")
-    assert len(digest)==64 and all(c in "0123456789abcdef" for c in digest)
-    assert result == {"board_id":str(board_id),"version":1,"status":"candidate","reason":"preliminary_only","object_count":0,"asset_count":0,"editable_objects":True}
-    assert (await client.get(f"/api/v1/boards/{board_id}/document", headers=admin)).json() == before
     prepare_path=f"/api/v1/admin/boards/{board_id}/migration-prepare"
-    payload={"expected_version":1,"expected_digest":digest}
-    assert (await client.post(prepare_path,json=payload)).status_code==401
-    assert (await client.post(prepare_path,json=payload,headers=ordinary_student)).status_code==403
-    assert (await client.post(prepare_path,json={**payload,"expected_version":True},headers=admin)).status_code==422
-    for wrong in ({**payload,"expected_version":2},{**payload,"expected_digest":"0"*64}):
-        blocked=await client.post(prepare_path,json=wrong,headers=admin)
-        assert blocked.status_code==200 and blocked.json()["reason"]=="source_changed"
+    for headers in (None, ordinary_student, admin):
+        assert (await client.post(prepare_path,json={"expected_version":1},headers=headers)).status_code==404
     async with app.state.pool.acquire() as conn:
         assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_migration_preparations WHERE board_id=$1)",board_id)
-    prepared=await client.post(prepare_path,json=payload,headers=admin)
-    assert prepared.status_code==200,prepared.text
-    receipt=prepared.json()
-    assert receipt["status"]=="prepared" and receipt["source_digest"]==digest
-    assert receipt["reason"]=="document_prepared_only"
-    assert (await client.post(prepare_path,json=payload,headers=admin)).json()==receipt
-    async with app.state.pool.acquire() as conn:
-        copy=await conn.fetchrow("""SELECT p.source_version,p.source_digest,p.prepared_by,
-            p.source_document=lektrus_board_document(d) AS same_document,
-            p.source_order IS NOT DISTINCT FROM d.item_order AS same_order
-            FROM board_migration_preparations p JOIN board_documents d USING(board_id)
-            WHERE p.board_id=$1""",board_id)
-        assert tuple(copy)==(1,digest,STUDENT,True,True)
     assert (await client.get(f"/api/v1/boards/{board_id}/document",headers=admin)).json()==before
-    assert any(row["id"]==str(board_id) and row["engine_marker"]=="legacy" for row in
-               (await client.get("/api/v1/admin/boards",headers=admin)).json())
     export_path=f"/api/v1/boards/{board_id}/sync-journal"
     assert (await client.get(export_path,headers=ordinary_student)).status_code==403
     exported=await client.get(export_path,headers=admin)
     assert exported.status_code==200,exported.text
     report=exported.json()
     assert report["latest_server_version"]==1 and report["vnext_state"] is None
-    assert any(e["event"]=="migration_preflight" and e["outcome"]=="candidate" and e["actor_id"]==str(STUDENT) for e in report["events"])
     assert any(e["event"]=="save_ack" and e["engine"]=="legacy" for e in report["events"])
-    assert any(e["event"]=="migration_prepare" and e["outcome"]=="prepared" and e["actor_id"]==str(STUDENT) for e in report["events"])
     changed=await client.put(f"/api/v1/boards/{board_id}/document",headers=teacher,
         json={"expected_version":1,"document":{**before["document"],"title":"Изменённая версия"}})
     assert changed.status_code==200,changed.text
-    stale=await client.post(prepare_path,json=payload,headers=admin)
-    assert stale.status_code==200 and stale.json()["reason"]=="source_changed"
-    async with app.state.pool.acquire() as conn:
-        assert await conn.fetchval("SELECT source_version FROM board_migration_preparations WHERE board_id=$1",board_id)==1
 
     until = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
     grant = await client.patch(
@@ -745,189 +709,8 @@ def test_admin_migration_many_images_and_precise_blockers():
 
 
 @pytest.mark.asyncio
-async def test_admin_migration_prepares_exact_referenced_file_bytes_atomically(client,tmp_path,monkeypatch):
-    import hashlib
-    import io
-    from PIL import Image
-    from admin_board_migration import preliminary_board_check
-    from admin_migration_clearance import PENDING_POLICY,require_migration_clearance
-    monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path))
-    async with app.state.pool.acquire() as conn:
-        await conn.execute("UPDATE account_users SET is_admin=true WHERE id=$1",STUDENT)
-    _,owner=await sign_in(client,"teacher@example.test")
-    _,admin=await sign_in(client,"student@example.test")
-    _,student=await sign_in(client,"outsider@example.test")
-    created=await client.post("/api/v1/boards",headers=owner,json={"title":"Attached migration"})
-    assert created.status_code==201,created.text
-    board=UUID(created.json()["id"])
-    base=f"/api/v1/boards/{board}"
-    preflight=f"/api/v1/admin/boards/{board}/migration-preflight"
-    prepare=f"/api/v1/admin/boards/{board}/migration-prepare"
-    png=io.BytesIO()
-    Image.new("RGB",(96,48),(42,92,180)).save(png,format="PNG")
-    body=png.getvalue()
-    for asset_id in ("photo","unreferenced"):
-        uploaded=await client.post(base+"/assets/"+asset_id,headers={**owner,"Content-Type":"image/png"},content=body)
-        assert uploaded.status_code==201,uploaded.text
-    item={"id":"image","kind":"image","assetId":"photo","name":"pic.png","mime":"image/png","text":"",
-          "x":160,"y":180,"width":160,"height":80,"imageSourceAspect":2,"createdBy":str(TEACHER)}
-    document={"version":1,"title":"Attached migration","view":{"x":0,"y":0,"zoom":1},
-              "items":[item,dict(item,id="duplicate",x=400)]}
-    saved=await client.put(base+"/document",headers=owner,json={"expected_version":0,"document":document})
-    assert saved.status_code==200,saved.text
-    before=(await client.get(base+"/document",headers=owner)).json()
-    checked=await client.get(preflight,headers=admin)
-    assert checked.status_code==200,checked.text
-    result=checked.json()
-    assert result["status"]=="candidate",result
-    import ink_frozen_assets
-    with monkeypatch.context() as limit:
-        limit.setattr(ink_frozen_assets,"MAX_PREPARATION_ASSET_BYTES",len(body)-1)
-        oversized=await client.get(preflight,headers=admin)
-        assert oversized.status_code==200 and oversized.json()["reason"]=="attachment_backup_capacity",oversized.text
-    assert (result["object_count"],result["asset_count"],result["attachment_bytes"])==(2,1,len(body))
-    digest=result["attachment_digest"]
-    assert len(digest)==64
-    payload={"expected_version":1,"expected_digest":result["source_digest"],"expected_attachment_digest":digest}
-    assert (await client.post(prepare,json=payload,headers=student)).status_code==403
-    for wrong in (None,"0"*64):
-        rejected=await client.post(prepare,json={**payload,"expected_attachment_digest":wrong},headers=admin)
-        assert rejected.status_code==200 and rejected.json()["reason"]=="source_changed",rejected.text
-    async with app.state.pool.acquire() as conn:
-        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_migration_preparations WHERE board_id=$1)",board)
-        storage=await conn.fetchval("SELECT storage_name FROM board_assets WHERE board_id=$1 AND asset_id='photo'",board)
-    physical=tmp_path/str(board)/storage.hex
-    response=await client.post(prepare,json=payload,headers=admin)
-    assert response.status_code==200,response.text
-    receipt=response.json()
-    assert receipt["status"]=="prepared" and receipt["reason"]=="document_and_assets_prepared",receipt
-    assert receipt["attachment_digest"]==digest
-    assert (await client.post(prepare,json=payload,headers=admin)).json()==receipt
-    confirm=f"/api/v1/admin/boards/{board}/migration-confirm"
-    acknowledgement={**payload,"pending_policy":PENDING_POLICY}
-    assert (await client.post(confirm,json=acknowledgement)).status_code==401
-    assert (await client.post(confirm,json=acknowledgement,headers=student)).status_code==403
-    assert (await client.post(confirm,json=payload,headers=admin)).status_code==422
-    assert (await client.post(confirm,json={**acknowledgement,"pending_policy":True},headers=admin)).status_code==422
-    async with app.state.pool.acquire() as conn:
-        await conn.execute("""INSERT INTO board_attachment_approvals(board_id,request_id,student_id,asset_id,request_event)
-            VALUES($1,'pending-test',$2,'unreferenced','{}'::jsonb)""",board,OUTSIDER)
-    blocked=await client.post(confirm,json=acknowledgement,headers=admin)
-    assert blocked.status_code==200 and blocked.json()["reason"]=="pending_attachment_approvals",blocked.text
-    async with app.state.pool.acquire() as conn:
-        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_migration_clearances WHERE board_id=$1)",board)
-        await conn.execute("DELETE FROM board_attachment_approvals WHERE board_id=$1",board)
-    from app import _subscribers
-    monkeypatch.setitem(_subscribers,board,{object():"fake-active-session"})
-    busy=await client.post(confirm,json=acknowledgement,headers=admin)
-    assert busy.status_code==200 and busy.json()["reason"]=="active_legacy_sockets",busy.text
-    monkeypatch.delitem(_subscribers,board)
-    confirmed=await client.post(confirm,json=acknowledgement,headers=admin)
-    assert confirmed.status_code==200,confirmed.text
-    clearance=confirmed.json()
-    assert clearance["status"]=="confirmed" and clearance["offline_verified"] is False,clearance
-    clearance_id=UUID(clearance["clearance_id"])
-    async def guard(conn,actor=STUDENT,key=clearance_id):
-        return await require_migration_clearance(conn,board,actor,key,1,payload["expected_digest"],digest,
-            legacy_busy=lambda _:False)
-    async with app.state.pool.acquire() as conn:
-        with pytest.raises(RuntimeError,match="migration_transaction_required"):
-            await guard(conn)
-        async with conn.transaction():
-            assert await guard(conn)
-        async with conn.transaction():
-            with pytest.raises(ValueError,match="migration_clearance_required"):
-                await guard(conn,key=uuid4())
-        await conn.execute("INSERT INTO board_members(board_id,user_id,role) VALUES($1,$2,'viewer')",board,OUTSIDER)
-        async with conn.transaction():
-            with pytest.raises(ValueError,match="migration_clearance_required"):
-                await guard(conn)
-        await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",board,OUTSIDER)
-        await conn.execute("""UPDATE board_migration_clearances SET confirmed_at=now()-interval '11 minutes',
-            expires_at=now()-interval '1 minute' WHERE board_id=$1""",board)
-        async with conn.transaction():
-            with pytest.raises(ValueError,match="migration_clearance_required"):
-                await guard(conn)
-    renewed=await client.post(confirm,json=acknowledgement,headers=admin)
-    assert renewed.status_code==200 and renewed.json()["status"]=="confirmed",renewed.text
-    clearance_id=UUID(renewed.json()["clearance_id"])
-    async with app.state.pool.acquire() as conn:
-        async with conn.transaction():
-            assert await guard(conn,key=clearance_id)
-        copied=await conn.fetch("""SELECT asset_id,content_type,size_bytes,sha256,storage_name,payload
-            FROM board_migration_preparation_assets WHERE board_id=$1""",board)
-        assert [tuple(row) for row in copied]==[("photo","image/png",len(body),hashlib.sha256(body).hexdigest(),storage,body)]
-        assert await conn.fetchval("SELECT attachment_digest FROM board_migration_preparations WHERE board_id=$1",board)==digest
-    assert physical.read_bytes()==body
-    assert (await client.get(base+"/document",headers=owner)).json()==before
-    assert (await client.get(base+"/assets/photo",headers=owner)).content==body
-    assert any(row["id"]==str(board) and row["engine_marker"]=="legacy" for row in
-               (await client.get("/api/v1/admin/boards",headers=admin)).json())
-    journal=(await client.get(base+"/sync-journal",headers=admin)).json()
-    assert any(e["event"]=="migration_prepare" and e["reason"]=="document_and_assets_prepared" for e in journal["events"])
-    assert any(e["event"]=="migration_confirm" and e["outcome"]=="confirmed" for e in journal["events"])
-    # The source file fails integrity after a new document save; old backup
-    # remains immutable and no partial replacement can be committed.
-    changed=await client.put(base+"/document",headers=owner,json={"expected_version":1,
-        "document":{**before["document"],"title":"Second version"}})
-    assert changed.status_code==200,changed.text
-    stale_confirmation=await client.post(confirm,json=acknowledgement,headers=admin)
-    assert stale_confirmation.status_code==200 and stale_confirmation.json()["reason"]=="source_changed",stale_confirmation.text
-    async with app.state.pool.acquire() as conn,conn.transaction():
-        with pytest.raises(ValueError,match="source_changed"):
-            await guard(conn,key=clearance_id)
-    next_source=(await client.get(preflight,headers=admin)).json()
-    next_payload={"expected_version":2,"expected_digest":next_source["source_digest"],
-                  "expected_attachment_digest":next_source["attachment_digest"]}
-    physical.write_bytes(b"x"*len(body))
-    bad=await client.post(prepare,json=next_payload,headers=admin)
-    assert bad.status_code==200 and bad.json()["reason"]=="mixed_asset_digest",bad.text
-    async with app.state.pool.acquire() as conn:
-        assert await conn.fetchval("SELECT source_version FROM board_migration_preparations WHERE board_id=$1",board)==1
-        assert await conn.fetchval("SELECT payload FROM board_migration_preparation_assets WHERE board_id=$1",board)==body
-    physical.write_bytes(body)
-    # Force a real DB failure in the replacement after deleting old children.
-    # The transaction must restore the prior parent and bytes.
-    async with app.state.pool.acquire() as conn:
-        await conn.execute("""CREATE FUNCTION reject_migration_asset_test() RETURNS trigger LANGUAGE plpgsql
-            AS $$ BEGIN RAISE EXCEPTION 'injected_migration_copy_failure'; END; $$;
-            CREATE TRIGGER reject_migration_asset_test BEFORE INSERT ON board_migration_preparation_assets
-            FOR EACH ROW EXECUTE FUNCTION reject_migration_asset_test()""")
-    try:
-        with pytest.raises(asyncpg.RaiseError,match="injected_migration_copy_failure"):
-            await preliminary_board_check(app.state.pool,board,
-                preparation=(STUDENT,2,next_payload["expected_digest"],next_payload["expected_attachment_digest"]))
-    finally:
-        async with app.state.pool.acquire() as conn:
-            await conn.execute("DROP TRIGGER reject_migration_asset_test ON board_migration_preparation_assets; DROP FUNCTION reject_migration_asset_test()")
-            assert await conn.fetchval("SELECT source_version FROM board_migration_preparations WHERE board_id=$1",board)==1
-            assert await conn.fetchval("SELECT payload FROM board_migration_preparation_assets WHERE board_id=$1",board)==body
-    updated=await client.post(prepare,json=next_payload,headers=admin)
-    assert updated.status_code==200 and updated.json()["status"]=="prepared",updated.text
-    assert updated.json()["version"]==2
-    deleted=await client.delete(base+"/assets/photo",headers=owner)
-    assert deleted.status_code==204,deleted.text
-    assert not physical.exists()
-    # Re-upload under the same asset ID but different storage identity.
-    # A fresh audit cannot replace the frozen preparation of the same version.
-    uploaded=await client.post(base+"/assets/photo",headers={**owner,"Content-Type":"image/png"},content=body)
-    assert uploaded.status_code==201,uploaded.text
-    changed_inventory=(await client.get(preflight,headers=admin)).json()
-    assert changed_inventory["status"]=="candidate" and changed_inventory["version"]==2,changed_inventory
-    assert changed_inventory["attachment_digest"]!=digest
-    same_version=await client.post(prepare,json={**next_payload,"expected_attachment_digest":changed_inventory["attachment_digest"]},headers=admin)
-    assert same_version.status_code==200 and same_version.json()["reason"]=="source_changed",same_version.text
-    async with app.state.pool.acquire() as conn:
-        assert await conn.fetchval("SELECT payload FROM board_migration_preparation_assets WHERE board_id=$1",board)==body
-        assert await conn.fetchval("SELECT storage_name FROM board_migration_preparation_assets WHERE board_id=$1",board)==storage
-        await conn.execute("DELETE FROM boards WHERE id=$1",board)
-        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_migration_preparation_assets WHERE board_id=$1)",board)
-
-
-@pytest.mark.asyncio
 async def test_admin_board_presence_snapshot_deduplicates_and_is_private(client,monkeypatch):
     from app import _subscriber_users
-    from types import SimpleNamespace
     async with app.state.pool.acquire() as conn:
         await conn.execute("UPDATE account_users SET is_admin=true WHERE id=$1", TEACHER)
     _, administrator=await sign_in(client,"teacher@example.test")
@@ -935,8 +718,8 @@ async def test_admin_board_presence_snapshot_deduplicates_and_is_private(client,
     board,other=uuid4(),uuid4()
     teacher={"user_id":str(TEACHER),"name":"Teacher","role":"owner","participant_role":"owner"}
     learner={"user_id":str(STUDENT),"name":"Student","role":"editor","participant_role":"student"}
-    monkeypatch.setitem(_subscriber_users,board,{object():teacher,object():teacher})
-    monkeypatch.setattr(app.state,"ink_vnext_gateway",SimpleNamespace(presence_snapshot=lambda:{board:[teacher,learner],other:[learner,learner]}),raising=False)
+    monkeypatch.setitem(_subscriber_users,board,{object():teacher,object():teacher,object():learner})
+    monkeypatch.setitem(_subscriber_users,other,{object():learner,object():learner})
     path="/api/v1/admin/board-presence"
     assert (await client.get(path)).status_code==401
     assert (await client.get(path,headers=student)).status_code==403
@@ -945,7 +728,6 @@ async def test_admin_board_presence_snapshot_deduplicates_and_is_private(client,
     assert snapshot.json()[str(board)]==[teacher,learner]
     assert snapshot.json()[str(other)]==[learner]
     _subscriber_users[board].clear()
-    monkeypatch.setattr(app.state.ink_vnext_gateway,"presence_snapshot",lambda:{})
     assert str(board) not in (await client.get(path,headers=administrator)).json()
 
 

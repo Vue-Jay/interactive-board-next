@@ -1,0 +1,31 @@
+# Retirement of the vNext editor — first safe removal package
+
+Base: `fe621f65debe6d8d7bc808a343255174414498c3`. This is a local candidate, not deployment approval.
+
+## What changes
+
+- New and existing ordinary boards use the Legacy editor; removed native editor mounts, pilot selectors, migration administration UI, and public native entry/metadata/presence/socket/history/replace/snapshot routes. Native creation and gateway startup cannot be reactivated with stale environment flags.
+- Administrator inventory still shows historical engine markers. Normal board/role/trash/restore operations are retained. The old migration deep link opens the Boards tab, not a dead screen.
+- An archived native/frozen board fails closed on ordinary document reads and writes, including version-only reads, rename, native socket admission, upload, template operations, pairing and attachment decisions. Its database representation is never converted silently to a writable Legacy document. Old imports cannot be reactivated.
+- Retained legacy recovery admission for an already released native archive with a scoped grant. This is not a native writer, does not create boards, and does not change archive state. Other retired recovery tooling must be run only against a backup restored in isolation using the historical release.
+- This change does not drop tables, mutate existing archive rows, edit applied migrations, or modify existing SQL constraints. The opt-in historical schema installer is deliberately retained; use an isolated copy of the exact old release for archive recovery. Do not remove archive assets or restore an old release into the live service without separate validated backup/recovery steps.
+
+## Code physically removed / separated
+
+Deleted `src/AdminBoardMigrationPanel.tsx`, `src/ApplicationInkBoard.tsx`, `src/NativeAuthorityBoard.tsx`. Moved former isolated pilot UI fixtures `BoardInkPilotApp.tsx`, `BoardInkObserverApp.tsx`, `ControlledWriterScreen.tsx` out of production source into `tests/fixtures/archive-vnext`. Deleted old HTTP/WebSocket routes, native upload/reservation and template-copy branches, and old native attachment registration and presence merge from production handlers. The packaged runtime smoke no longer treats a native application as a supported user journey.
+
+Historical integration tests dependent on public native endpoints belong to the exact historical release, not to ordinary Legacy acceptance. Retained Legacy browser shards, ordinary API tests, and introduced explicit retirement tests covering retired routes, stale enabling environment flags, ordinary create/write/read/authorization, and archive retention across trash/restore.
+
+## Still to dismantle (not a claim of full source deletion)
+
+The current source retains a shared `BoardApp.tsx` implementation containing 372 references to `authorityEditor`, 32 `src/inkVNext*.ts` modules and 92 server `ink*.py` modules (including shared geometry/recovery and historical test utilities). Some old authority paths remain in the BoardApp bundle because the pooled Legacy implementation still contains branches and types. They are no longer reachable through any normal application route, but the code is not all physically removed. Remove these branches by extracting shared geometry, assets and role/persistence helpers, then removing test-only authority entry points; do not delete modules based on their names. Historical SQL and archive records should remain untouched even after source removal.
+
+The production service no longer starts or registers an operation gateway. Old gateway modules and lower-level offline writer/recovery tools remain in the repository to keep historical regression fixtures and maintain recovery evidence; isolating them outside the shipped package is a subsequent package. The old release SHA retains the complete executable source and historical acceptance suite.
+
+## Evidence
+
+- TypeScript app and Vite self-hosted web build pass; generated production chunks include BoardApp but no separate pilot/authority/migration editor chunks.
+- Chromium real browser fixture smoke: ordinary Legacy admin inspection, all seven admin tabs at five widths, guests and profile, no native API or mutations.
+- Role/permissions preview contract: 96 scenarios pass.
+- Local disposable PostgreSQL 16.2 broad ordinary API suite: 138 passed. This run preceded the final native upload/attachment/pair removal, which is independently retested: 37/37 ordinary API/asset/retirement tests and 5/5 final targeted admin/pair/retirement tests pass.
+- No production database, remote Git branch, deploy or real user account has been modified. Physical-device Android and production acceptance remain out of scope.

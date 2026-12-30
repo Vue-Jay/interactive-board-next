@@ -3,11 +3,11 @@ import {controlledAdmissionUrl} from "./controlledWriterEntry";
 import {createPilotMixedAssets} from "./inkPilotMixedAssets";
 import {createPilotPreviewSlotResources} from "./inkPilotPreviewSlotResources";
 import {openPilotPdfPreview} from "./pdfPagination";
-import type {BoardInkPilotProps} from "./BoardInkPilotApp";
+type PdfConnectionConfig={board:string;author:string;url:string;applicationOrigin?:string;legacyVersion:number;legacyDocument:unknown;importedInkIds?:readonly string[];sourceDigest?:string;rasterGrant?:unknown;pdfAttachmentGrant?:unknown;pilotEpoch:number;canWrite:boolean;objectMotion?:boolean};
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 // Preserve array order, but do not depend on JSON object key order across the wire.
 const canonicalJson=(v:unknown)=>JSON.stringify(v,(_key,value)=>record(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value);
-export function createPilotPdfConnection(config:BoardInkPilotProps,root:SVGGElement,pageHost:string){
+export function createPilotPdfConnection(config:PdfConnectionConfig,root:SVGGElement,pageHost:string){
   const endpoint=new URL(controlledAdmissionUrl(config.url,pageHost,config.board,config.applicationOrigin));
   if(config.applicationOrigin===undefined)endpoint.pathname="/test/pdf-active";
   if(!config.sourceDigest||config.pdfAttachmentGrant===undefined||config.rasterGrant!==undefined)throw Error("pilot_pdf_connection_scope");

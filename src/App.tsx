@@ -35,9 +35,7 @@ import { cacheBoardPreview, cachedBoardPreview, previewFromRemoteDocument, sched
 import {ServiceUnavailableScreen} from "./ServiceUnavailableScreen";
 import {useServiceAvailability} from "./useServiceAvailability";
 import {ensureCurrentWebBuild} from "./webBuildGate";
-import {readApplicationInkEntry,type ApplicationInkEntry} from "./applicationInkEntry";
 import {BoardLoadingScreen,BrowserBoardLandscape,wantsBrowserBoardLandscape,requestBrowserBoardLandscape,releaseBrowserBoardLandscape} from "./BrowserBoardLandscape";
-const ApplicationInkBoard=lazy(()=>import("./ApplicationInkBoard"));
 
 const INTERFACE_STUDIO_BOARD_ID="00000000-0000-4000-8000-00000000a11a";
 
@@ -228,16 +226,13 @@ export default function App() {
   const changeAdminEdit=useCallback((value:boolean)=>{setAdminEdit(value);try{localStorage.setItem("onlinerepetitor.adminEdit",value?"1":"0")}catch{}},[]);
   const [adminInvisible,changeAdminInvisible]=useAdminInvisiblePreference();
   const [activeBoard, setActiveBoard] = useState<BoardSummary | null>(null);
-  const [pilotBoard,setPilotBoard]=useState<{route:AppRoute;entry:ApplicationInkEntry}|null>(null);
   const [rollbackEntry,setRollbackEntry]=useState<{route:AppRoute;actor:string}|null>(null);
   const applicationRollback=!!rollbackEntry&&rollbackEntry.route===route&&rollbackEntry.actor===authUser?.id;
-  const activePilot=pilotBoard?.route===route&&route.kind==="board"&&pilotBoard.entry.board===route.boardId.toLowerCase()&&
-    pilotBoard.entry.author===authUser?.id?pilotBoard.entry:null;
   const [preparedBoard,setPreparedBoard]=useState<PreparedBoard|null>(null);
   // Native authentication is local UI: a failed background health probe must
   // not replace the form or discard credentials while a user is typing.
   const preserveNativeAuth=Capacitor.getPlatform()==="android"&&!authUser;
-  const serviceAvailability=useServiceAvailability(isSelfhostBackendEnabled()&&!LEKTRUS_LOCAL_TEST_MODE&&!activeBoard&&!activePilot&&
+  const serviceAvailability=useServiceAvailability(isSelfhostBackendEnabled()&&!LEKTRUS_LOCAL_TEST_MODE&&!activeBoard&&
     (route.kind==="home"||route.kind==="join"||route.kind==="board"),preserveNativeAuth);
   const boardChanged = useCallback((updated: BoardSummary) => {
     setActiveBoard(current => current?.id === updated.id ? updated : current);
@@ -258,7 +253,7 @@ export default function App() {
       // Older WebViews can scroll an overflow:hidden ancestor on focus. Do
       // not reset the editor's own scroller or the infinite canvas camera.
       window.scrollTo(0, 0);
-      for (const element of [page, document.body, document.getElementById("root"), document.querySelector('#root > .app, #root > [data-board-authority="vnext"] > .app')]) {
+      for (const element of [page, document.body, document.getElementById("root"), document.querySelector('#root > .app')]) {
         if (element) { element.scrollTop = 0; element.scrollLeft = 0; }
       }
     };
@@ -804,7 +799,6 @@ export default function App() {
     let alive = true;
     const entryAbort=new AbortController();
     setActiveBoard(null);
-    setPilotBoard(null);
     setRollbackEntry(null);
     setPreparedBoard(null);
     setBoardLoadError(null);
@@ -865,16 +859,11 @@ export default function App() {
               setRollbackEntry({route,actor:authUser.id});setActiveBoard(board);
               setBoardMountKey(key=>key+1);clearPendingBoardPath();setBoardLoading(false);return;
             }
-            if(!(error instanceof SelfhostHttpError&&error.code==="ink_writer_admission_required"))throw error;
-            if(!alive)return;
-            const pilot=await readApplicationInkEntry(boardId.toLowerCase(),authUser.id,entryAbort.signal);
-            if(!alive)return;
-            // Never silently promote an administrator in inspection mode to a writer.
-            if(inspect&&!adminInspectionEdit&&pilot.canWrite)throw Error("Для открытия собственной доски vNext включите режим редактирования в админке или откройте её из личного кабинета.");
-            // Do not hydrate or write any legacy draft, template or assets.
-            setPreparedBoard(null);setRemoteVersion(null);setActiveBoard(null);
-            setPilotBoard({route,entry:pilot});
-            clearPendingBoardPath();setBoardLoading(false);return;
+            // The alternate writer is retired. A frozen document is not a
+            // Legacy source: never hydrate it, even if an old browser retries.
+            if(error instanceof SelfhostHttpError&&error.code==="ink_writer_admission_required")
+              throw Error("Доска создана в снятом с эксплуатации режиме. Для восстановления обратитесь к администратору.");
+            throw error;
           }
         }
         let board=selfhost?entry?.board??null:await readBoardWithRetry(async()=>inspect?(await listAdminBoards()).find(row=>row.id.toLowerCase()===boardId.toLowerCase())??null:getBoardForUser(authUser,boardId),()=>alive);
@@ -935,7 +924,7 @@ export default function App() {
     return <Suspense fallback={<BoardLoadingScreen/>}><PublicDemoBoard/></Suspense>;
   }
 
-  if(serviceAvailability.reason&&!activeBoard&&!activePilot&&!preserveNativeAuth)return <ServiceUnavailableScreen reason={serviceAvailability.reason} checking={serviceAvailability.checking} automatic onRetry={serviceAvailability.check}/>;
+  if(serviceAvailability.reason&&!activeBoard&&!preserveNativeAuth)return <ServiceUnavailableScreen reason={serviceAvailability.reason} checking={serviceAvailability.checking} automatic onRetry={serviceAvailability.check}/>;
 
   if (!authReady) {
     if (nativeBoardOpening) return <BoardLoadingScreen/>;
@@ -957,7 +946,7 @@ export default function App() {
   if(rollbackEntry&&!applicationRollback)return <BoardLoadingScreen/>;
   const adminReturn=isAppAdmin?adminBoardReturnPath(window.location.search):null;
   const returnFromBoard=()=>{
-    setPilotBoard(null);if(authUser.guestBoardId){logout();return;}
+    if(authUser.guestBoardId){logout();return;}
     setActiveBoard(null);setAdminInspecting(false);clearPendingBoardPath();
     if(adminReturn){
       if(window.history.state?.lektrusAdminBack===adminReturn){window.history.back();return;}
@@ -972,7 +961,6 @@ export default function App() {
     navigate(target);
     window.history.replaceState({lektrusAdminBack:back},"");
   };
-  if(activePilot&&appRolePreview!=="actual")return <main role="alert">Новый движок доступен только в фактической роли. <button onClick={returnFromBoard}>К доскам</button></main>;
   if(wantsBrowserBoardLandscape()&&!boardLoadError&&(route.kind==="board"||(adminInspecting&&activeBoard))){
     const id=route.kind==="board"?route.boardId:activeBoard!.id;
     // Keep this iframe mounted throughout the loading -> interactive transition
@@ -983,10 +971,9 @@ export default function App() {
       initialPrepared:preparedBoard?.boardId===activeBoard.id&&preparedBoard.actorId===authUser.id&&preparedBoard.version===remoteVersion?
         {...preparedBoard,startedAt:performance.timeOrigin+preparedBoard.startedAt,documentReadyAt:performance.timeOrigin+preparedBoard.documentReadyAt}:undefined}:undefined;
     const path=route.kind==="board"?window.location.pathname+window.location.search+window.location.hash:`/board/${id}`;
-    return <BrowserBoardLandscape key={path} path={path} payload={activePilot?undefined:payload} pilot={activePilot??undefined} onBack={returnFromBoard} onLogout={logout} onChanged={boardChanged} onRoleChange={changeAppRolePreview} onInvisibleChange={isAppAdmin&&appRolePreview==="actual"?changeAdminInvisible:undefined}/>;
+    return <BrowserBoardLandscape key={path} path={path} payload={payload} onBack={returnFromBoard} onLogout={logout} onChanged={boardChanged} onRoleChange={changeAppRolePreview} onInvisibleChange={isAppAdmin&&appRolePreview==="actual"?changeAdminInvisible:undefined}/>;
   }
 
-  if(activePilot)return <Suspense fallback={<BoardLoadingScreen/>}><ApplicationInkBoard entry={activePilot} onExit={returnFromBoard}/></Suspense>;
   if (!activeBoard) {
     return (
       <>

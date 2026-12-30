@@ -53,61 +53,12 @@ def response_headers(asset: asyncpg.Record) -> dict[str, str]:
         "Accept-Ranges": "bytes",
     }
 
-async def inspect_native_asset(temp,mime,size):
-    pdf_costs = None
-    from ink_pilot_raster_policy import decode_static_raster
-    try:
-        if mime == "application/pdf":
-            from ink_pilot_pdf_preflight import inspect_pdf_bytes, MAX_BYTES
-            if size > MAX_BYTES:
-                raise ValueError("pilot_pdf_bytes")
-            evidence = await asyncio.to_thread(lambda: inspect_pdf_bytes(temp.read_bytes(), {1}, include_all_page_costs=True))
-            pdf_costs = evidence["allPageCosts"]
-            pixels = evidence["pixels"]
-        else:
-            pixels = await asyncio.to_thread(lambda: decode_static_raster(temp.read_bytes(), mime))
-    except ValueError as exc:
-        raise HTTPException(422, "Не удалось проверить вложение.") from exc
-    return pixels,pdf_costs
-
-
-async def reserve_native_asset(conn,board_id,asset_id,size,pixels,pdf_costs,editable_import=False):
-    from ink_frozen_assets import MAX_ASSETS, MAX_AUDIT_BYTES
-    from ink_pilot_raster_policy import MAX_RASTER_SOURCE_PIXELS
-    # The board lock serializes concurrent uploads with each other
-    # and suspension. Reserve enough capacity for recovery audits.
-    if not await conn.fetchval("""SELECT writer_mode='isolated_test' AND requires_pilot_epoch
-            FROM ink_vnext_streams WHERE board_id=$1""", board_id):
-        raise HTTPException(409, "Запись на доску приостановлена.")
-    used = await conn.fetchrow("""SELECT count(*) AS files,coalesce(sum(size_bytes),0) AS bytes,
-        coalesce(sum(native_pixels) FILTER (WHERE content_type<>'application/pdf'),0) AS pixels,
-        count(*) FILTER (WHERE content_type='application/pdf') AS pdf_files,
-        coalesce(sum(size_bytes) FILTER (WHERE content_type='application/pdf'),0) AS pdf_bytes
-        FROM board_assets WHERE board_id=$1""", board_id)
-    # Imported raster bytes remain frozen. Their collective
-    # preflight bound is separate from native upload counters.
-    from ink_pilot_raster_policy import MAX_BOARD_PIXELS
-    prior_pixels=MAX_BOARD_PIXELS if editable_import else 0
-    if (used["files"] >= MAX_ASSETS or used["bytes"] + size > MAX_AUDIT_BYTES
-            or (pdf_costs is None and prior_pixels + used["pixels"] + pixels > MAX_RASTER_SOURCE_PIXELS)):
-        raise HTTPException(413, "Недостаточно места для вложения на доске.")
-    if pdf_costs is not None:
-        from ink_pilot_pdf_preflight import MAX_FILES, MAX_TOTAL_BYTES
-        if used["pdf_files"] >= MAX_FILES or used["pdf_bytes"] + size > MAX_TOTAL_BYTES:
-            raise HTTPException(413, "Превышен допустимый объём PDF на доске.")
-    await conn.execute("SELECT set_config('lektrus.native_asset',$1,true)", f"{board_id}/{asset_id}")
-
-
 def make_asset_router(current_user, board_access, board_participant) -> APIRouter:
     router = APIRouter()
 
-    async def native_participant(conn, board_id, user, role):
-        from ink_role_policy import ink_participant_capabilities
-        return ink_participant_capabilities(role, await board_participant(conn, board_id, user, role))
-
     async def can_read_pending(conn, board_id, user, role):
-        participant, _, _ = await native_participant(conn, board_id, user, role)
-        return participant in ("owner","co_teacher")
+        participant = await board_participant(conn, board_id, user, role)
+        return participant in ("owner", "co_teacher") or (participant is None and role == "owner")
 
     @router.get("/api/v1/boards/{board_id}/assets")
     async def list_board_assets(
@@ -158,24 +109,12 @@ def make_asset_router(current_user, board_access, board_participant) -> APIRoute
                 raise HTTPException(413, "Допускаются файлы размером до 50 МБ.")
 
         # Reject unauthorized large uploads BEFORE receiving their body.
-        gateway = getattr(request.app.state, "ink_vnext_gateway", None)
         async with request.app.state.pool.acquire() as conn:
-            _, role = await board_access(conn, board_id, user["id"])
+            board, role = await board_access(conn, board_id, user["id"], entry_protocol=True)
             if role not in ("owner", "editor"):
                 raise HTTPException(403, "Недостаточно прав для загрузки файла.")
-            native = bool(getattr(gateway, "new_boards", False) and await conn.fetchval(
-                "SELECT ink_vnext_native FROM boards WHERE id=$1", board_id))
-            editable_import=False
-            if not native and getattr(gateway,"persistent_imports",False):
-                from admin_migration_admission import persistent_import_on_connection
-                editable_import=await persistent_import_on_connection(conn,board_id,editable=True)
-                native=editable_import
-            if native:
-                if board_id in getattr(gateway,"boards",()):
-                    raise HTTPException(409, "Запись на доску приостановлена.")
-                participant, writable, _ = await native_participant(conn, board_id, user, role)
-                if not writable or await conn.fetchval("SELECT billing_readonly($1)",board_id):
-                    raise HTTPException(403, "Недостаточно прав для загрузки файла.")
+            if board["legacy_frozen"] or board["native_ink"]:
+                raise HTTPException(409, "Запись на доску приостановлена.")
         root = assets_root()
         fd, temporary_name = tempfile.mkstemp(prefix=".incoming-", dir=root)
         temp = Path(temporary_name)
@@ -199,39 +138,28 @@ def make_asset_router(current_user, board_access, board_participant) -> APIRoute
             if content_length and size != int(content_length):
                 raise HTTPException(400, "Передано не всё содержимое файла.")
 
-            pdf_costs = None
-            if native:
-                pixels,pdf_costs = await inspect_native_asset(temp,mime,size)
             storage_name = uuid4()
             final = file_path(root, board_id, storage_name)
             async with request.app.state.pool.acquire() as conn:
                 async with conn.transaction():
                     # Serialize concurrent uploads of the same board and re-check
                     # membership after the stream finished (rights may have changed).
-                    _, role = await board_access(
-                        conn, board_id, user["id"], lock=True
+                    board, role = await board_access(
+                        conn, board_id, user["id"], lock=True, entry_protocol=True
                     )
                     if role not in ("owner", "editor"):
                         raise HTTPException(403, "Права на запись в доску изменились.")
-                    requires_approval = False
-                    if native:
-                        participant, writable, _ = await native_participant(conn, board_id, user, role)
-                        if (not writable or request.app.state.ink_vnext_gateway is not gateway
-                                or await conn.fetchval("SELECT billing_readonly($1)",board_id)):
-                            raise HTTPException(403, "Права на запись в доску изменились.")
-                        requires_approval = participant == "student"
-                        await reserve_native_asset(conn,board_id,asset_id,size,pixels,pdf_costs,editable_import)
-                    columns = ",native_pixels,native_pdf_page_pixels,native_requires_approval" if native else ""
-                    values = ",$8,$9,$10" if native else ""
+                    if board["legacy_frozen"] or board["native_ink"]:
+                        raise HTTPException(409, "Запись на доску приостановлена.")
                     inserted = await conn.fetchval(
-                        f"""INSERT INTO board_assets
+                        """INSERT INTO board_assets
                            (board_id,asset_id,storage_name,content_type,
-                            size_bytes,sha256,created_by{columns})
-                           VALUES($1,$2,$3,$4,$5,$6,$7{values})
+                            size_bytes,sha256,created_by)
+                           VALUES($1,$2,$3,$4,$5,$6,$7)
                            ON CONFLICT(board_id,asset_id) DO NOTHING
                            RETURNING asset_id""",
                         board_id, asset_id, storage_name, mime,
-                        size, sha.hexdigest(), user["id"], *([pixels,pdf_costs,requires_approval] if native else []),
+                        size, sha.hexdigest(), user["id"],
                     )
                     if inserted is None:
                         raise HTTPException(409, "Вложение с таким ID уже существует.")

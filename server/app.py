@@ -13,7 +13,7 @@ import os
 import secrets
 import time
 from collections import defaultdict, deque
-from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
@@ -39,7 +39,6 @@ from billing import MESSAGES, limit_detail, make_billing_router
 from finance import make_finance_router
 from fastapi.responses import JSONResponse, Response
 from board_history import ensure_baseline, record_revision, make_history_router, ink_history_group, run_history_compactor, HistoryPruneQueue, load_small_cut_base
-from ink_board_metadata import read_metadata as read_vnext_metadata, save_metadata as save_vnext_metadata
 from board_sync_journal import write_sync_events, SyncJournalBatch, read_sync_events, server_sync_journal, export_metadata, SyncTraceEnvelope, TRACE_KINDS, read_vnext_export_state
 import attachment_approvals as approvals
 from board_visits import make_visit_router
@@ -124,10 +123,6 @@ def allowed_origins() -> list[str]:
     ) for x in os.getenv(setting_name, "").split(",") if x.strip())
     return list(dict.fromkeys([*configured, "https://localhost", "capacitor://localhost"]))
 
-from board_engine import unified_only, require_unified
-
-# Route registration and startup must agree for the entire process lifetime.
-UNIFIED_ONLY = unified_only()
 
 
 @asynccontextmanager
@@ -147,66 +142,24 @@ async def lifespan(app: FastAPI):
     android_mirror_task = None
     guest_cleanup_task = None
     history_compactor_task = None
-    ink_reaper_task = None
+    # Historical data can be restored using the archived release; this
+    # runtime never mounts its writer, regardless of old deployment flags.
     app.state.ink_vnext_gateway = None
+    app.state.ink_vnext_creation_paused = True
     try:
         async with app.state.pool.acquire() as conn:
             if os.getenv("LEKTRUS_APPLY_SCHEMA") == "true":
                 await apply_schema(conn)
             else:
                 await conn.fetchval("SELECT 1")
-        ink_setting = os.getenv("LEKTRUS_INK_VNEXT_BOARDS", "")
-        motion_setting = os.getenv("LEKTRUS_INK_VNEXT_OBJECT_MOTION_BOARDS", "")
-        native_setting=os.getenv("LEKTRUS_INK_VNEXT_NEW_BOARDS","")
-        if native_setting not in ("","false","true"):
-            raise ValueError("invalid_native_gateway_scope")
-        native_boards=native_setting=="true"
-        # Pause only admission of newly created boards. Existing native
-        # boards must retain their gateway and exclusive durable writer.
-        pause_creation=os.getenv("LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS","")
-        if pause_creation not in ("","false","true") or (pause_creation=="true" and not native_boards):
-            raise ValueError("native_creation_pause_requires_gateway")
-        app.state.ink_vnext_creation_paused=pause_creation=="true"
-        install_native=os.getenv("LEKTRUS_INK_VNEXT_INSTALL_SCHEMA","")
-        if install_native not in ("","false","true") or install_native=="true" and (
-                not native_boards or os.getenv("LEKTRUS_APPLY_SCHEMA")!="true"):
-            raise ValueError("native_release_schema_requires_explicit_scope")
-        if install_native=="true":
+        # Retain versioned historical schema installation only for a
+        # restored archive. It does not activate or create an ink stream.
+        if os.getenv("LEKTRUS_INK_VNEXT_INSTALL_SCHEMA")=="true":
+            if os.getenv("LEKTRUS_APPLY_SCHEMA")!="true":
+                raise ValueError("archive_schema_requires_explicit_apply")
             from schema import apply_native_release_schema
             async with app.state.pool.acquire() as conn:
                 await apply_native_release_schema(conn)
-        if motion_setting.strip() and not ink_setting.strip():
-            raise ValueError("object_motion_board_not_allowlisted")
-        if UNIFIED_ONLY and (not native_boards or ink_setting.strip() or motion_setting.strip() or pause_creation=="true"):
-            raise ValueError("unified_board_requires_native_creation")
-        if ink_setting.strip() or native_boards:
-            from ink_application_gateway import parse_application_boards, create_application_gateway
-            ink_boards = parse_application_boards(ink_setting)
-            motion_boards = parse_application_boards(motion_setting)
-            if not motion_boards<=ink_boards:
-                raise ValueError("object_motion_board_not_allowlisted")
-            if native_boards and motion_boards!=ink_boards:
-                raise ValueError("mixed_gateway_requires_imported_motion")
-            # Without the explicit versioned installer opt-in, an enabled
-            # service must have its schema preinstalled. Fail closed otherwise.
-            async with app.state.pool.acquire() as conn:
-                await conn.fetchval("SELECT ink_vnext_pilot_epoch FROM boards LIMIT 1")
-                await conn.fetchval("SELECT count(*) FROM ink_vnext_streams WHERE FALSE")
-                await conn.fetchval("SELECT count(*) FROM ink_vnext_rollback_stages WHERE FALSE")
-                if native_boards:
-                    await conn.fetchval("SELECT ink_vnext_native FROM boards LIMIT 1")
-                    await conn.fetchval("SELECT count(*) FROM board_migration_admissions WHERE FALSE")
-                if UNIFIED_ONLY:
-                    await require_unified(conn)
-            app.state.ink_vnext_gateway = create_application_gateway(
-                app.state.pool, ink_boards, allowed_origins(),
-                legacy_busy=lambda board: bool(_subscribers.get(board)),object_motion_boards=motion_boards,
-                new_boards=native_boards,persistent_imports=native_boards)
-            async def reap_ink_rooms():
-                while True:
-                    await asyncio.sleep(30)
-                    await app.state.ink_vnext_gateway.reap_idle()
-            ink_reaper_task = asyncio.create_task(reap_ink_rooms())
         if os.getenv("LEKTRUS_SMTP_HOST", "").strip():
             mail_task = asyncio.create_task(run_feedback_mail(app.state.pool, app.state.feedback_mail_wakeup))
         if telegram_enabled():
@@ -220,12 +173,6 @@ async def lifespan(app: FastAPI):
         history_compactor_task = asyncio.create_task(run_history_compactor(app.state.pool, app.state.history_prune_queue))
         yield
     finally:
-        if ink_reaper_task:
-            ink_reaper_task.cancel()
-            await asyncio.gather(ink_reaper_task, return_exceptions=True)
-        if app.state.ink_vnext_gateway is not None:
-            await app.state.ink_vnext_gateway.aclose()
-            app.state.ink_vnext_gateway = None
         if history_compactor_task:
             history_compactor_task.cancel()
             await asyncio.gather(history_compactor_task, return_exceptions=True)
@@ -250,18 +197,13 @@ async def lifespan(app: FastAPI):
         await app.state.pool.close()
 
 app = FastAPI(
-    title="Lektrus API (migration pilot)",
+    title="Lektrus API",
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
     lifespan=lifespan
 )
 app.include_router(android_updates_router)
-
-
-def legacy_route(register):
-    # No route for old writes, events or rollback grants after cutover.
-    return (lambda handler: handler) if UNIFIED_ONLY else register
 
 
 @app.exception_handler(asyncpg.PostgresError)
@@ -383,14 +325,12 @@ async def current_user(request: Request, authorization: str | None = Header(None
             "/api/v1/boards/{board_id}", "/api/v1/boards/{board_id}/document",
             "/api/v1/boards/{board_id}/assets", "/api/v1/boards/{board_id}/assets/{asset_id}",
             "/api/v1/boards/{board_id}/comments", "/api/v1/boards/{board_id}/comment-participants",
-            "/api/v1/boards/{board_id}/visits", "/api/v1/boards/{board_id}/ink-vnext/metadata",
+            "/api/v1/boards/{board_id}/visits",
         }
         # Bind guest requests to the invited board before the endpoint checks
         # participant capabilities. Journal reads remain administrator-only.
         board_requests = {
-            ("GET", "/api/v1/boards/{board_id}/ink-vnext/presence"),
             ("GET", "/api/v1/boards/{board_id}/attachment-requests"),
-            ("POST", "/api/v1/boards/{board_id}/attachment-requests"),
             ("POST", "/api/v1/boards/{board_id}/sync-journal"),
         }
         if path in board_paths or (request.method, path) in board_requests:
@@ -596,6 +536,7 @@ async def board_access(conn: asyncpg.Connection, board_id: UUID, user_id: UUID,
     # per-operation authorization query unchanged and support pre-fence DBs.
     protocol_columns = (",to_jsonb(boards) ? 'ink_vnext_legacy_frozen' AS has_ink_fence"
                         ",to_jsonb(boards) ? 'ink_vnext_pilot_epoch' AS has_ink_epoch"
+                        ",COALESCE((to_jsonb(boards)->>'ink_vnext_legacy_frozen')::boolean,false) AS legacy_frozen"
                         ",COALESCE((to_jsonb(boards)->>'ink_vnext_native')::boolean,false) AS native_ink") if entry_protocol else ""
     board = await conn.fetchrow(
         "SELECT id,owner_id,title,created_at,updated_at,deleted_at,is_pilot"
@@ -674,20 +615,12 @@ async def list_boards(request: Request, user=Depends(current_user)):
 @app.post("/api/v1/boards", status_code=201)
 async def create_board(data: NewBoardInput, request: Request,
                        user=Depends(current_user)):
-    gateway=getattr(request.app.state,"ink_vnext_gateway",None)
-    if UNIFIED_ONLY and (data.is_pilot or gateway is None or not gateway.new_boards or request.app.state.ink_vnext_creation_paused):
-        error(409,"Нельзя создать доску без единого журнала.")
     async with request.app.state.pool.acquire() as conn, conn.transaction():
         row = await conn.fetchrow(
             """INSERT INTO boards(id,owner_id,title,is_pilot) VALUES($1,$2,$3,$4)
                RETURNING id,owner_id,title,created_at,updated_at,deleted_at""",
             uuid4(), user["id"], data.title.strip(), data.is_pilot,
         )
-        if (gateway is not None and gateway.new_boards and not data.is_pilot
-                and not request.app.state.ink_vnext_creation_paused):
-            from ink_native_creation import initialize_native_board
-            await initialize_native_board(conn,row["id"],user["id"],row["title"])
-            return dict(board_view(row, "owner"),native_created=True)
     return board_view(row, "owner")
 
 @app.get("/api/v1/boards/trash")
@@ -765,12 +698,7 @@ async def set_shared_board_metadata(board_id: UUID, request: Request, user, chan
                 error(403, "Доска доступна только для просмотра.")
             frozen=await conn.fetchval("SELECT COALESCE((to_jsonb(b)->>\'ink_vnext_legacy_frozen\')::boolean,false) FROM boards b WHERE id=$1",board_id)
             if frozen:
-                from ink_protocol_fence import read_pilot_epoch
-                try: await read_pilot_epoch(conn,board_id)
-                except PermissionError: error(409,"Новый режим синхронизации недоступен.")
-                await save_vnext_metadata(conn,board_id,changes,can_background=role=="owner")
-                updated=await conn.fetchrow("SELECT id,owner_id,title,created_at,updated_at,deleted_at FROM boards WHERE id=$1",board_id)
-                return board_view(updated,role,participant)
+                error(409,"Эта доска создана в снятом с эксплуатации режиме.")
             version = await conn.fetchval("SELECT version FROM board_documents WHERE board_id=$1", board_id)
             if version is None:
                 # Do not initialize the document here: template imports and
@@ -837,16 +765,11 @@ def document_view(row, board_id: UUID, extra=None):
 async def get_document(board_id: UUID, request: Request, version_only: bool = False,
                        since_version: int | None = None, ink_point_deltas: bool = False,
                        include_board: bool = False, entry_protocol: bool = False, user=Depends(current_user)):
-    async with request.app.state.pool.acquire() as conn, (
-        conn.transaction(isolation="repeatable_read", readonly=True) if entry_protocol else nullcontext()
-    ):
-        board, role = (await board_access(conn, board_id, user["id"], entry_protocol=True)
-                       if entry_protocol else await board_access(conn, board_id, user["id"]))
-        if UNIFIED_ONLY:
-            # Existing clients discover the authority through this response.
-            # Do not expose a stale source document, even on an old client.
+    async with request.app.state.pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
+        board, role = await board_access(conn, board_id, user["id"], entry_protocol=True)
+        if not entry_protocol and (board["legacy_frozen"] or board["native_ink"]):
             raise HTTPException(409,detail={"code":"ink_writer_admission_required",
-                "message":"Откройте доску через единый журнал."},headers={"Cache-Control":"no-store"})
+                "message":"Эта доска создана в снятом с эксплуатации режиме."},headers={"Cache-Control":"no-store"})
         admission = None
         if entry_protocol:
             # One snapshot for authorization, exclusive writer state, and
@@ -858,11 +781,7 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
                     if board["has_ink_fence"] and board["has_ink_epoch"]
                     else {"state":"blocked","epoch":None,"version":None})
                 if admission["state"] != "legacy":
-                    rollback_entry=False
-                    if admission["state"]=="rollback_grant_required":
-                        from admin_migration_cutover import imported_rollback_entry_available
-                        rollback_entry=board["native_ink"] or await imported_rollback_entry_available(
-                            conn,getattr(request.app.state,"ink_vnext_gateway",None),board_id)
+                    rollback_entry=admission["state"]=="rollback_grant_required" and board["native_ink"]
                     # Preserve the existing client code for the scoped
                     # recovery route. Ordinary legacy entry remains denied.
                     code=("ink_native_rollback_entry_required" if rollback_entry
@@ -918,7 +837,7 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
             **entry_state(row["version"] if row is not None else 0),
             **({"ink_point_deltas": True} if ink_point_deltas else {})})
 
-@legacy_route(app.post("/api/v1/boards/{board_id}/legacy-rollback/entry"))
+@app.post("/api/v1/boards/{board_id}/legacy-rollback/entry")
 async def application_native_rollback_entry(board_id: UUID, request: Request,
                                             authorization: str | None = Header(None)):
     """Fresh, scoped admission only AFTER owner suspension, stage and release.
@@ -937,10 +856,7 @@ async def application_native_rollback_entry(board_id: UUID, request: Request,
             if identity["role"] not in ("owner","editor"):
                 error(403,"Доступ к восстановлению закрыт.")
             if identity.get("native_ink") is not True:
-                from admin_migration_cutover import imported_rollback_entry_available
-                if not await imported_rollback_entry_available(
-                        conn,getattr(request.app.state,"ink_vnext_gateway",None),board_id):
-                    error(403,"Доступ к восстановлению закрыт.")
+                error(403,"Доступ к восстановлению закрыт.")
             admission=await read_admission_on_connection(conn,board_id)
             if admission["state"]!="rollback_grant_required":
                 error(409,"Обратный перенос ещё не завершён.")
@@ -961,123 +877,25 @@ async def application_native_rollback_entry(board_id: UUID, request: Request,
                         headers={"Cache-Control":"no-store"})
 
 
-@app.get("/api/v1/boards/{board_id}/ink-vnext/entry")
-async def application_ink_entry(board_id: UUID, request: Request, authorization: str | None = Header(None)):
-    gateway = getattr(request.app.state, "ink_vnext_gateway", None)
-    kind=await gateway.board_kind(board_id) if gateway is not None else None
-    if kind is None:
-        error(404, "Доска недоступна.")
-    if not authorization or not authorization.startswith("Bearer "):
-        error(401, "Требуется авторизация.")
-    from ink_pilot_source_grant import read_controlled_writer_entry
-    try:
-        result = await read_controlled_writer_entry(request.app.state.pool, board_id,
-                                                    authorization[7:], allow_pdf=True,
-                                                    object_motion=gateway.motion_enabled(board_id))
-    except PermissionError:
-        error(403, "Доступ к доске закрыт.")
-    except ValueError:
-        error(409, "Новый режим синхронизации недоступен.")
-    if result["admission"]["state"] != "pilot" or result["source"] is None or _subscribers.get(board_id):
-        error(409, "Новый режим синхронизации недоступен.")
-    if kind=="native":
-        result["nativeBoard"]=True
-    elif result["source"].get("editableImport") and gateway.persistent_imports:
-        result["importedEditor"]=True
-        result["editableImport"]=True
-    elif gateway.new_boards and gateway.motion_enabled(board_id):
-        from ink_mixed_manifest import mixed_manifest
-        from admin_board_migration import require_ordinary_editor_source
-        source=result["source"]
-        document=source["document"]
-        manifest=mixed_manifest(document)
-        # Historical explicit allowlists used a different renderer and a
-        # larger offline pixel budget. Preserve their original routing.
-        # Administrative cutovers additionally attest exact prepared bytes
-        # within the ordinary editor's 32M decode budget.
-        ordinary_budget=(len(manifest.asset_ids)<=2 and
-            sum(obj.kind=="image" for obj in manifest.objects)<=8)
-        if not ordinary_budget:
-            async with request.app.state.pool.acquire() as conn:
-                ordinary_budget=bool(await conn.fetchval("""SELECT EXISTS(
-                    SELECT 1 FROM board_migration_preparations p
-                    JOIN ink_vnext_imports i ON i.board_id=p.board_id
-                    WHERE p.board_id=$1 AND p.source_version=i.source_version
-                    AND p.source_digest=i.source_digest
-                    AND p.source_digest=$2)""",board_id,source["sourceDigest"]))
-        if ordinary_budget:
-            try:
-                require_ordinary_editor_source(document,manifest)
-            except ValueError:
-                pass
-            else:
-                result["importedEditor"]=True
-    return JSONResponse(result, headers={"Cache-Control":"no-store"})
-
-
-@app.get("/api/v1/boards/{board_id}/ink-vnext/metadata")
-async def get_ink_metadata(board_id: UUID, request: Request, epoch: int = Query(..., ge=1), user=Depends(current_user)):
-    from ink_protocol_fence import require_pilot_epoch
-    async with request.app.state.pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
-        await board_access(conn,board_id,user["id"])
-        try: await require_pilot_epoch(conn,board_id,epoch)
-        except PermissionError: error(409,"Режим доски изменился.")
-        value=await read_vnext_metadata(conn,board_id)
-    return JSONResponse(value,headers={"Cache-Control":"no-store"})
-
-@app.patch("/api/v1/boards/{board_id}/ink-vnext/metadata")
-async def patch_ink_metadata(board_id: UUID, changes: dict, request: Request, epoch: int = Query(..., ge=1), user=Depends(current_user)):
-    from ink_protocol_fence import require_pilot_epoch
-    async with request.app.state.pool.acquire() as conn, conn.transaction():
-        _,role=await board_access(conn,board_id,user["id"],lock=True)
-        participant=await board_participant(conn,board_id,user,role)
-        if not can_edit_board_metadata(user,participant) or user["guest_board_id"] is not None:
-            error(403,"Настройки доступны преподавателю.")
-        if not user["is_admin"] and await conn.fetchval("SELECT billing_readonly($1)",board_id):
-            error(403,"Доска доступна только для просмотра.")
-        try: await require_pilot_epoch(conn,board_id,epoch)
-        except PermissionError: error(409,"Режим доски изменился.")
-        value=await save_vnext_metadata(conn,board_id,changes,can_background=role=="owner")
-    return JSONResponse(value,headers={"Cache-Control":"no-store"})
-
 _board_pairs = PairRegistry()
 
 
 @app.post("/api/v1/boards/{board_id}/pair")
 async def exchange_board_pair(board_id: UUID, body: PairRequest, request: Request, user=Depends(current_user)):
-    from ink_role_policy import ink_participant_capabilities
     async with request.app.state.pool.acquire() as conn:
-        await board_access(conn, board_id, user["id"])
-    gateway = getattr(request.app.state, "ink_vnext_gateway", None)
+        board, _ = await board_access(conn, board_id, user["id"], entry_protocol=True)
+        if board["legacy_frozen"] or board["native_ink"]:
+            error(409,"Запись на доску приостановлена.")
     roster = _unique_presence(board_id)
-    if gateway is not None:
-        roster = roster + gateway.board_presence(board_id)
     # No viewer, hidden admin, group, or caller-supplied identity can join.
     members = [UUID(str(row["user_id"])) for row in roster]
-    if len(roster) != 2 or any(not ink_participant_capabilities(row["role"], row.get("participant_role"))[1] for row in roster):
+    def can_pair(row):
+        participant=row.get("participant_role") or {"owner":"owner","editor":"student"}.get(row["role"])
+        return row["role"] in ("owner","editor") and participant in ("owner","co_teacher","student")
+    if len(roster) != 2 or any(not can_pair(row) for row in roster):
         members = []
     result = _board_pairs.exchange(board_id, UUID(str(user["id"])), members, body)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@app.get("/api/v1/boards/{board_id}/ink-vnext/presence")
-async def application_ink_presence(board_id: UUID, request: Request, user=Depends(current_user)):
-    # Read-only board-scoped roster. Never open a Legacy subscriber or grant a writer.
-    async with request.app.state.pool.acquire() as conn:
-        await board_access(conn, board_id, user["id"])
-    gateway = getattr(request.app.state, "ink_vnext_gateway", None)
-    if gateway is None or not await gateway.allows_board(board_id):
-        error(409, "Новый режим синхронизации недоступен.")
-    return JSONResponse(gateway.board_presence(board_id), headers={"Cache-Control":"no-store"})
-
-
-@app.websocket("/api/v1/boards/{board_id}/ink-vnext/events")
-async def application_ink_events(websocket: WebSocket, board_id: UUID):
-    gateway = getattr(websocket.app.state, "ink_vnext_gateway", None)
-    if gateway is None:
-        await websocket.close(code=4403)
-        return
-    await gateway.serve(websocket, board_id, journal=server_sync_journal(websocket.app))
 
 
 _subscribers: dict[UUID, dict[WebSocket, str]] = defaultdict(dict)
@@ -2070,7 +1888,7 @@ async def get_board_sync_journal(board_id: UUID, request: Request, user=Depends(
     return {"board_id":str(board_id),**export_metadata(rows,version,writer),"vnext_state":vnext_state,"events":rows}
 
 
-@legacy_route(app.put("/api/v1/boards/{board_id}/document"))
+@app.put("/api/v1/boards/{board_id}/document")
 async def save_document(board_id: UUID, data: SaveDocumentInput, request: Request,
                         version_only: bool = False, ink_gesture: str | None = Query(None,max_length=128), user=Depends(current_user)):
     return await persist_document(board_id, data.expected_version, request, user, version_only,
@@ -2079,7 +1897,7 @@ async def save_document(board_id: UUID, data: SaveDocumentInput, request: Reques
                                   rollback_token=request.headers.get("Authorization","")[7:])
 
 
-@legacy_route(app.patch("/api/v1/boards/{board_id}/document"))
+@app.patch("/api/v1/boards/{board_id}/document")
 async def patch_document(board_id: UUID, data: PatchDocumentInput, request: Request,
                          version_only: bool = False, ink_gesture: str | None = Query(None,max_length=128),
                          disjoint_ink_rebase: bool = False, covered_erase_ack: bool = False, user=Depends(current_user)):
@@ -2095,56 +1913,13 @@ class AttachmentDecisionInput(BaseModel):
     y: float | None = None
 
 
-async def native_attachment_mode(conn, board_id, request):
-    """The board row is already locked; no legacy writer or second socket."""
-    native = await conn.fetchval("""SELECT coalesce((to_jsonb(b)->>'ink_vnext_native')::boolean,false)
-        FROM boards b WHERE id=$1""", board_id)
-    gateway = getattr(request.app.state, "ink_vnext_gateway", None)
-    if not native and getattr(gateway,"persistent_imports",False):
-        from admin_migration_admission import persistent_import_on_connection
-        native=await persistent_import_on_connection(conn,board_id,editable=True)
-    if not native:
-        return False
-    if (not getattr(gateway, "new_boards", False) or board_id in getattr(gateway,"boards",()) or not await conn.fetchval(
-        """SELECT writer_mode='isolated_test' AND requires_pilot_epoch
-            FROM ink_vnext_streams WHERE board_id=$1""", board_id)):
-        error(409, "Запись на доску приостановлена.")
-    return True
-
-
-@app.post("/api/v1/boards/{board_id}/attachment-requests", status_code=201)
-async def register_native_attachment_request(board_id: UUID, data: dict, request: Request,
-                                             user=Depends(current_user)):
-    from ink_role_policy import ink_participant_capabilities
-    async with request.app.state.pool.acquire() as conn, conn.transaction():
-        board, role = await board_access(conn, board_id, user["id"], lock=True)
-        participant, writable, _ = ink_participant_capabilities(role,await board_participant(conn,board_id,user,role))
-        if not await native_attachment_mode(conn, board_id, request):
-            error(409, "Этот маршрут доступен только на новой доске.")
-        if not writable or participant != "student" or board["is_pilot"] or await conn.fetchval("SELECT billing_readonly($1)",board_id):
-            error(403, "Запрос доступен ученику.")
-        try:
-            event=validate_live_event(data,role=role,user_id=str(user["id"]),name=str(user["display_name"] or "Участник"))
-            if event["type"]!="attachment_request":
-                raise InvalidLiveEvent("invalid_attachment_request")
-        except InvalidLiveEvent as exc:
-            error(422,str(exc))
-        return await approvals.register_request(conn,board_id,user["id"],event,native=True)
-
-
 @app.get("/api/v1/boards/{board_id}/attachment-requests")
 async def get_attachment_requests(board_id: UUID, request: Request, user=Depends(current_user)):
     async with request.app.state.pool.acquire() as conn:
-        board, role = await board_access(conn, board_id, user["id"])
+        board, role = await board_access(conn, board_id, user["id"], entry_protocol=True)
+        if board["legacy_frozen"] or board["native_ink"]:
+            error(409, "Запись на доску приостановлена.")
         participant = await board_participant(conn, board_id, user, role)
-        native = await conn.fetchval("""SELECT coalesce((to_jsonb(b)->>'ink_vnext_native')::boolean,false)
-            FROM boards b WHERE id=$1""",board_id)
-        if not native and getattr(getattr(request.app.state,"ink_vnext_gateway",None),"persistent_imports",False):
-            from admin_migration_admission import persistent_import_on_connection
-            native=await persistent_import_on_connection(conn,board_id,editable=True)
-        if native:
-            from ink_role_policy import ink_participant_capabilities
-            participant, _, _ = ink_participant_capabilities(role,participant)
         return await approvals.list_requests(conn, board_id, user["id"], approvals.can_decide(role, participant))
 
 
@@ -2157,25 +1932,17 @@ async def decide_attachment_request(board_id: UUID, request_id: str, data: Attac
     for _ in range(5):
         async with pool.acquire() as conn:
             async with conn.transaction():
-                board, role = await board_access(conn, board_id, user["id"], lock=True)
+                board, role = await board_access(conn, board_id, user["id"], lock=True, entry_protocol=True)
+                if board["legacy_frozen"] or board["native_ink"]:
+                    error(409, "Запись на доску приостановлена.")
                 participant = await board_participant(conn, board_id, user, role)
                 if not approvals.can_decide(role, participant) or board["is_pilot"]:
                     error(403, "Решение доступно преподавателю.")
                 if await conn.fetchval("SELECT billing_readonly($1)", board_id):
                     error(403, "Доска доступна только для просмотра.")
-                native = await native_attachment_mode(conn, board_id, request)
-                if native:
-                    from ink_role_policy import ink_participant_capabilities
-                    native_role, writable, _ = ink_participant_capabilities(role,participant)
-                    if not writable or native_role not in ("owner","co_teacher"):
-                        error(403,"Решение доступно преподавателю.")
                 row = await approvals.get_request(conn, board_id, request_id)
                 if row["approved"] is not None:
                     return {"result": approvals.unpack(row["result_event"])}
-                if native:
-                    if data.approved:
-                        error(409,"Одобрение выполняется через журнал новой доски.")
-                    return {"result": await approvals.resolve(conn,row,user,role,False,native=True)}
                 if not data.approved:
                     rejected = await approvals.resolve(conn, row, user, role, False)
                 else:
@@ -2211,7 +1978,7 @@ async def decide_attachment_request(board_id: UUID, request_id: str, data: Attac
     error(409, "Доска изменилась. Повторите согласование.")
 
 
-@legacy_route(app.websocket("/api/v1/boards/{board_id}/events"))
+@app.websocket("/api/v1/boards/{board_id}/events")
 async def board_events(websocket: WebSocket, board_id: UUID):
     origin = websocket.headers.get("origin")
     if not origin or origin.rstrip("/") not in allowed_origins():
@@ -2272,13 +2039,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
             return
         claims = jwt_claims(token)
         user = await lookup_board_session(websocket.app.state.pool, board_id, token, include_version=True)
-        gateway = getattr(websocket.app.state, "ink_vnext_gateway", None)
-        # Use the same fresh, schema-compatible authorization row: no second
-        # DB read and no assumption that a legacy-only identity has vNext
-        # fields. The persisted native marker survives disabling the gateway.
-        if user.get("legacy_frozen",False) and (user.get("native_ink",False) or gateway is not None and await gateway.allows_board(board_id)):
-            # An enabled frozen board cannot consume another set of seats or
-            # open an old editor socket alongside the new journal.
+        if user.get("legacy_frozen",False):
             await websocket.close(code=4403)
             return
         # Invisible presence is a privilege of the authenticated administrator.
@@ -2822,11 +2583,10 @@ from invitations import make_invitation_router
 app.include_router(make_invitation_router(current_user, board_access))
 from registration import make_registration_router
 app.include_router(make_registration_router())
-if not UNIFIED_ONLY:
-    from pilot_operations import make_pilot_operations_router
-    app.include_router(make_pilot_operations_router(current_user, board_access, announce))
-    from pilot_objects import make_pilot_objects_router
-    app.include_router(make_pilot_objects_router(current_user, board_access, announce))
+from pilot_operations import make_pilot_operations_router
+app.include_router(make_pilot_operations_router(current_user, board_access, announce))
+from pilot_objects import make_pilot_objects_router
+app.include_router(make_pilot_objects_router(current_user, board_access, announce))
 
 from education import make_education_router
 app.include_router(make_education_router(current_user, board_access))

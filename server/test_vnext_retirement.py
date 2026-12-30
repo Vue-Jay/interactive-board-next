@@ -1,111 +1,119 @@
-"""Forward pause + owner-scoped inventory, disposable PostgreSQL only."""
-import os
+"""Public runtime retirement: Legacy alone writes; archived data remains intact.
+
+The historical writer/inventory helper remains available to seed and inspect
+disposable fixtures. The API itself must never create or admit that writer.
+"""
 from uuid import UUID, uuid4
 
 import pytest
+
 from app import app
 from test_api import TEACHER, STUDENT, OUTSIDER, client, sign_in
-from schema import apply_native_release_schema
+from ink_native_creation import initialize_native_board
 from vnext_retirement_inventory import inventory
-from admin_migration_clearance import PENDING_POLICY
-from ink_legacy_writer_release import HISTORY_POLICY, PENDING_POLICY as REVERSE_POLICY
-from ink_application_gateway import create_application_gateway
-from ink_writer_admission import read_admission_on_connection
+
+
+@pytest.fixture(autouse=True)
+def stale_deployment_flags(monkeypatch):
+    # A prior deployment may still supply every enabling flag. They cannot
+    # switch the new service to the retired protocol. Schema install remains
+    # explicit so a genuine historical archive can be restored.
+    monkeypatch.setenv("LEKTRUS_APPLY_SCHEMA", "true")
+    monkeypatch.setenv("LEKTRUS_INK_VNEXT_INSTALL_SCHEMA", "true")
+    monkeypatch.setenv("LEKTRUS_INK_VNEXT_NEW_BOARDS", "true")
+    monkeypatch.setenv("LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS", "false")
+    monkeypatch.setenv("LEKTRUS_ADMIN_MIGRATION_ENABLED", "true")
+    monkeypatch.setenv("LEKTRUS_UNIFIED_BOARD_ONLY", "true")
+
+
+def test_retired_public_routes_absent():
+    paths = {route.path for route in app.routes}
+    assert not any("/ink-vnext/" in path or "/migration-" in path for path in paths)
+    assert "/api/v1/boards/{board_id}/document" in paths
+    assert "/api/v1/boards/{board_id}/events" in paths
+    assert "/api/v1/boards/{board_id}/legacy-rollback/entry" in paths
 
 
 @pytest.mark.asyncio
-async def test_retirement_pause_preserves_existing_vnext_and_legacy(client, monkeypatch):
-    pool=app.state.pool
-    monkeypatch.setenv("LEKTRUS_ADMIN_MIGRATION_ENABLED","true")
-    monkeypatch.delenv("LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS",raising=False)
+async def test_retirement_keeps_legacy_and_archive_separate(client):
+    pool = app.state.pool
+    assert app.state.ink_vnext_gateway is None
+    assert app.state.ink_vnext_creation_paused is True
     async with pool.acquire() as conn:
-        await conn.execute("UPDATE account_users SET is_admin=true WHERE id=$1",OUTSIDER)
-    _,owner=await sign_in(client,"teacher@example.test")
-    _,admin=await sign_in(client,"outsider@example.test")
-    # First create two genuinely ordinary boards with editable content.
-    legacy=[]
-    for title in ("Existing import", "Keep Legacy"):
-        board=UUID((await client.post("/api/v1/boards",headers=owner,json={"title":title})).json()["id"])
-        doc={"version":1,"title":title,"view":{"x":0,"y":0,"zoom":1},"items":[]}
-        r=await client.put(f"/api/v1/boards/{board}/document",headers=owner,json={"expected_version":0,"document":doc})
-        assert r.status_code==200,r.text
-        legacy.append(board)
-    imported,keep=legacy
+        await conn.execute("UPDATE account_users SET is_admin=true WHERE id=$1", OUTSIDER)
+        native = uuid4()
+        async with conn.transaction():
+            await conn.execute("INSERT INTO boards(id,owner_id,title) VALUES($1,$2,'Archived native')", native, TEACHER)
+            await initialize_native_board(conn, native, TEACHER, "Archived native")
+        archived = dict(await conn.fetchrow("""SELECT head,checkpoint,writer_mode
+            FROM ink_vnext_streams WHERE board_id=$1""", native))
+        source = await conn.fetchval("SELECT document FROM board_documents WHERE board_id=$1", native)
+
+    _, owner = await sign_in(client, "teacher@example.test")
+    _, admin = await sign_in(client, "outsider@example.test")
+    _, student = await sign_in(client, "student@example.test")
+    created = await client.post("/api/v1/boards", headers=owner, json={"title":"New Legacy"})
+    assert created.status_code == 201 and not created.json().get("native_created"), created.text
+    legacy = UUID(created.json()["id"])
+    path = f"/api/v1/boards/{legacy}/document"
+    entry = await client.get(path + "?entry_protocol=true", headers=owner)
+    assert entry.status_code == 200 and entry.json()["writer_admission"] == {"state":"legacy","epoch":0,"version":0}
+    document = {"version":1,"title":"New Legacy","view":{"x":0,"y":0,"zoom":1},"items":[]}
+    saved = await client.put(path, headers=owner, json={"expected_version":0,"document":document})
+    assert saved.status_code == 200, saved.text
+    entry = await client.get(path + "?entry_protocol=true", headers=owner)
+    assert entry.status_code == 200 and entry.json()["writer_admission"] == {"state":"legacy","epoch":0,"version":1}
+    plain = await client.get(path, headers=owner)
+    assert plain.status_code == 200 and plain.json()["document"]["title"] == document["title"]
+    assert (await client.get(path, headers=student)).status_code == 404
+
+    archived_path = f"/api/v1/boards/{native}/document"
+    for query in ("", "?entry_protocol=true", "?version_only=true", "?since_version=1"):
+        denied = await client.get(archived_path + query, headers=owner)
+        assert denied.status_code == 409 and "document" not in denied.json(), denied.text
+    assert (await client.get(archived_path, headers=student)).status_code == 404
+    assert (await client.put(archived_path, headers=owner,
+        json={"expected_version":1,"document":{**document,"title":"Must not overwrite"}})).status_code == 409
+    assert (await client.patch(f"/api/v1/boards/{native}", headers=owner,
+        json={"title":"Must not rename"})).status_code == 409
+
+    # Frozen archives can never gain new assets or attachment decisions.
+    assert (await client.post(f"/api/v1/boards/{native}/assets/archive-test",
+        headers={**owner,"Content-Type":"image/png"},content=b"x")).status_code == 409
+    assert (await client.get(f"/api/v1/boards/{native}/attachment-requests",headers=owner)).status_code == 409
+    assert (await client.post(f"/api/v1/boards/{native}/attachment-requests",headers=owner,json={})).status_code == 405
+    assert (await client.post(f"/api/v1/boards/{native}/attachment-requests/archived/decision",
+        headers=owner,json={"approved":False})).status_code == 409
+
+    for board in (legacy, native):
+        prefix = f"/api/v1/boards/{board}/ink-vnext/"
+        for endpoint in ("entry","metadata","presence","history"):
+            assert (await client.get(prefix + endpoint, headers=owner)).status_code == 404
+        for endpoint in ("replace","snapshot"):
+            assert (await client.post(prefix + endpoint, headers=owner, json={})).status_code == 404
+        migration = f"/api/v1/admin/boards/{board}/migration-"
+        assert (await client.get(migration + "preflight", headers=admin)).status_code == 404
+        for endpoint in ("prepare","confirm","activate","rollback"):
+            assert (await client.post(migration + endpoint, headers=admin, json={})).status_code == 404
+
     async with pool.acquire() as conn:
-        identity=await conn.fetchrow("SELECT current_database() AS database,host(inet_server_addr()) AS address,inet_server_port() AS port")
-        scope=dict(environment="isolated-test",expected_database=identity["database"],expected_address=identity["address"],expected_port=identity["port"])
-        initial=await inventory(conn,TEACHER,**scope)
-        assert initial["counts"]=={"legacy":2}
-        with pytest.raises(ValueError,match="database_identity_mismatch"):
-            await inventory(conn,TEACHER,**{**scope,"expected_database":"wrong-database"})
-        await apply_native_release_schema(conn)
-    gateway=create_application_gateway(pool,[],["http://127.0.0.1:5273"],legacy_busy=lambda _:False,
-        new_boards=True,persistent_imports=True)
-    monkeypatch.setattr(app.state,"ink_vnext_gateway",gateway)
-    monkeypatch.setattr(app.state,"ink_vnext_creation_paused",False)
-    try:
-        native=UUID((await client.post("/api/v1/boards",headers=owner,json={"title":"Native only"})).json()["id"])
-        prefix=lambda b:f"/api/v1/admin/boards/{b}/migration-"
-        async def prepare(b):
-            pre=(await client.get(prefix(b)+"preflight",headers=admin)).json()
-            assert pre["status"]=="candidate",pre
-            payload=dict(expected_version=pre["version"],expected_digest=pre["source_digest"],expected_attachment_digest=pre.get("attachment_digest"))
-            preparation=(await client.post(prefix(b)+"prepare",headers=admin,json=payload)).json()
-            assert preparation["status"]=="prepared",preparation
-            confirmation=(await client.post(prefix(b)+"confirm",headers=admin,json=dict(payload,pending_policy=PENDING_POLICY))).json()
-            assert confirmation["activation_available"] is True and confirmation["persistent_available"] is True,confirmation
-            return payload,dict(payload,clearance_id=confirmation["clearance_id"])
-        _,activation=await prepare(imported)
-        active=(await client.post(prefix(imported)+"activate",headers=admin,json=activation)).json()
-        assert active["status"]=="activated",active
-        payload,stale_activation=await prepare(keep)
-        assert not any(row["migration_forward_paused"] for row in (await client.get("/api/v1/admin/boards",headers=admin)).json())
-        # Pause with a previously valid clearance, as on a deployment restart.
-        monkeypatch.setenv("LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS","true")
-        monkeypatch.setattr(app.state,"ink_vnext_creation_paused",True)
-        paths=[("GET", "preflight",None),("POST","prepare",payload),
-               ("POST","confirm",dict(payload,pending_policy=PENDING_POLICY)),("POST","activate",stale_activation)]
-        for method,path,body in paths:
-            r=await client.request(method,prefix(keep)+path,headers=admin,**({"json":body} if body is not None else {}))
-            assert r.status_code==200 and r.json()["reason"]=="migration_activation_disabled",r.text
-            assert (await client.request(method,prefix(keep)+path,headers=owner,**({"json":body} if body is not None else {}))).status_code==403
-        rows=(await client.get("/api/v1/admin/boards",headers=admin)).json()
-        assert rows and all(row["migration_forward_paused"] for row in rows)
-        async with pool.acquire() as conn:
-            assert (await read_admission_on_connection(conn,keep))["state"]=="legacy"
-            assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_streams WHERE board_id=$1)",keep)
-        # Existing native and converted boards still have their real entry.
-        for board in (native,imported):
-            entry=await client.get(f"/api/v1/boards/{board}/ink-vnext/entry",headers=owner)
-            assert entry.status_code==200,entry.text
-        updated=await client.put(f"/api/v1/boards/{keep}/document",headers=owner,json={"expected_version":1,
-            "document":{"version":1,"title":"Updated Legacy","view":{"x":0,"y":0,"zoom":1},"items":[]}})
-        assert updated.status_code==200,updated.text
-        new=await client.post("/api/v1/boards",headers=owner,json={"title":"New ordinary Legacy"})
-        assert new.status_code==201 and not new.json().get("native_created")
-        # Review and execute the real supported reverse path, despite pause.
-        review=(await client.get(prefix(imported)+"rollback-preflight",headers=admin)).json()
-        assert review["status"]=="candidate",review
-        reverse=dict(expected_epoch=review["epoch"],expected_head=review["head"],expected_version=review["version"],
-            expected_document_digest=review["document_digest"],expected_participant_digest=review["participant_digest"],
-            history_policy=HISTORY_POLICY,pending_policy=REVERSE_POLICY)
-        response=(await client.post(prefix(imported)+"rollback",headers=admin,json=reverse)).json()
-        assert response["status"]=="restored",response
-        # Native remains untouched, independently read from durable inventory.
-        async with pool.acquire() as conn:
-            extra=uuid4()
-            await conn.execute("INSERT INTO boards(id,owner_id,title) VALUES($1,$2,'Excluded owner')",extra,STUDENT)
-            await conn.execute("UPDATE boards SET deleted_at=now() WHERE id=$1",native)
-            scoped=await inventory(conn,TEACHER,**scope)
-            assert scoped["read_only"] and scoped["schema"]=="full" and scoped["identity"]["readonly"]=="on"
-            by_id={r["board_id"]:r for r in scoped["boards"]}
-            assert str(extra) not in by_id and len(by_id)==4
-            assert by_id[str(native)]["classification"]=="native_vnext_review" and by_id[str(native)]["trashed"]
-            assert by_id[str(native)]["owner_only_review"]
-            assert by_id[str(imported)]["classification"]=="imported_or_transition"
-            assert by_id[str(keep)]["classification"]=="legacy" and by_id[new.json()["id"]]["classification"]=="legacy"
-            assert await conn.fetchval("SELECT count(*) FROM boards")==5
-            assert "title" not in by_id[str(native)] and "document" not in by_id[str(native)]
-    finally:
-        await gateway.aclose()
-        app.state.ink_vnext_gateway=None
+        assert not await conn.fetchval("SELECT ink_vnext_native OR ink_vnext_legacy_frozen FROM boards WHERE id=$1", legacy)
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_streams WHERE board_id=$1)", legacy)
+        assert dict(await conn.fetchrow("SELECT head,checkpoint,writer_mode FROM ink_vnext_streams WHERE board_id=$1", native)) == archived
+        assert await conn.fetchval("SELECT document FROM board_documents WHERE board_id=$1", native) == source
+        identity = await conn.fetchrow("SELECT current_database() AS database,host(inet_server_addr()) AS address,inet_server_port() AS port")
+        scope = dict(environment="isolated-test", expected_database=identity["database"],
+                     expected_address=identity["address"], expected_port=identity["port"])
+        result = await inventory(conn, TEACHER, **scope)
+        by_id = {row["board_id"]:row for row in result["boards"]}
+        assert by_id[str(native)]["classification"] == "native_vnext_review"
+        assert by_id[str(legacy)]["classification"] == "legacy"
+    # Moving the old board to the ordinary trash must not destroy its source
+    # nor its operation archive; restoring it must not reactivate the writer.
+    assert (await client.delete(f"/api/v1/boards/{native}", headers=owner)).status_code == 200
+    assert any(row["id"] == str(native) for row in (await client.get("/api/v1/boards/trash", headers=owner)).json())
+    assert (await client.post(f"/api/v1/boards/{native}/restore", headers=owner)).status_code == 200
+    assert (await client.get(archived_path, headers=owner)).status_code == 409
+    async with pool.acquire() as conn:
+        assert dict(await conn.fetchrow("SELECT head,checkpoint,writer_mode FROM ink_vnext_streams WHERE board_id=$1", native)) == archived
+        assert await conn.fetchval("SELECT document FROM board_documents WHERE board_id=$1", native) == source

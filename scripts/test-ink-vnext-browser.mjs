@@ -176,13 +176,9 @@ try{
   const finished=await evaluate('window.fixture.finish()');
   assert.deepEqual(finished,{ok:true,lock:true,errors:[]});
   console.log('Ink vNext real Chromium surface:',JSON.stringify(finished));
-  // Both production loaders must use the shared board shell, never a
-  // separate engine-specific status element in the editor's normal flow.
-  for(const name of ["ApplicationInkBoard.tsx","NativeAuthorityBoard.tsx"]){
-    const source=await readFile(new URL("../src/"+name,import.meta.url),"utf8");
-    assert.ok(source.includes("<BoardLoadingScreen/>"),name+" must reuse the normal loader");
-    assert.doesNotMatch(source,/Подключаем новый движок/);
-  }
+  // The retired engine has no application-level mounting UI.
+  const application=await readFile(new URL("../src/App.tsx",import.meta.url),"utf8");
+  assert.doesNotMatch(application,/ApplicationInkBoard|readApplicationInkEntry/);
   const platform=await readFile(new URL("../src/lektrusPlatform.css",import.meta.url),"utf8");
   const layout=await evaluate(`(()=>{
     const results=[];

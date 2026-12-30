@@ -5,7 +5,7 @@
 import React from "react";
 import {createRoot} from "react-dom/client";
 import {createPhysicalPreviews} from "/src/inkPhysicalPreview.ts";
-import BoardApp from "/src/BoardApp.tsx";
+import {ControlledAuthorityBoard as BoardApp} from "/src/BoardApp.tsx";
 import {makeSubjectToolItem} from "/src/lektrusSubjectToolRegistry.ts";
 import "/src/index.css";
 const board=crypto.randomUUID(),author=crypto.randomUUID();

@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from assets import assets_root, file_path, inspect_native_asset, reserve_native_asset
+from assets import assets_root, file_path
 
 
 class TemplateCreate(BaseModel):
@@ -100,9 +100,11 @@ def make_template_router(current_user, board_access, serialize_document):
         try:
             async with request.app.state.pool.acquire() as c:
                 async with c.transaction():
-                    _, role = await board_access(c, data.board_id, user["id"], lock=True)
+                    board, role = await board_access(c, data.board_id, user["id"], lock=True, entry_protocol=True)
                     if role != "owner":
                         raise HTTPException(403, "Можно сохранять только свою доску.")
+                    if board["legacy_frozen"] or board["native_ink"]:
+                        raise HTTPException(409, "Запись на доску приостановлена.")
                     if ids:
                         root = assets_root()
                         rows = await c.fetch("select * from board_assets where board_id=$1 and asset_id=any($2::text[])",
@@ -133,14 +135,11 @@ def make_template_router(current_user, board_access, serialize_document):
             async with request.app.state.pool.acquire() as c:
                 async with c.transaction():
                     row = await owned(c, ident, user, True)
-                    _, role = await board_access(c, data.board_id, user["id"], lock=True)
+                    board, role = await board_access(c, data.board_id, user["id"], lock=True, entry_protocol=True)
                     if role != "owner":
                         raise HTTPException(403, "Можно использовать только свою доску.")
-                    gateway=getattr(request.app.state,"ink_vnext_gateway",None)
-                    native=getattr(gateway,"new_boards",False) and await c.fetchval(
-                        "SELECT ink_vnext_native FROM boards WHERE id=$1",data.board_id)
-                    if native and await c.fetchval("SELECT billing_readonly($1)",data.board_id):
-                        raise HTTPException(403,"Доска доступна только для просмотра.")
+                    if board["legacy_frozen"] or board["native_ink"]:
+                        raise HTTPException(409, "Запись на доску приостановлена.")
                     manifest = decode(row["assets"])
                     if manifest:
                         root = assets_root()
@@ -156,14 +155,6 @@ def make_template_router(current_user, board_access, serialize_document):
                             destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                             paths.append(destination)
                             await asyncio.to_thread(retain_asset, template_path(root, ident, UUID(asset["storage"])), destination)
-                            if native:
-                                pixels,costs=await inspect_native_asset(destination,asset["mime"],asset["size"])
-                                await reserve_native_asset(c,data.board_id,asset["id"],asset["size"],pixels,costs)
-                                await c.execute("""INSERT INTO board_assets(board_id,asset_id,storage_name,content_type,
-                                    size_bytes,sha256,created_by,native_pixels,native_pdf_page_pixels,native_requires_approval)
-                                    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,false)""",data.board_id,asset["id"],storage,
-                                    asset["mime"],asset["size"],asset["sha"],user["id"],pixels,costs)
-                                continue
                             await c.execute("""insert into board_assets(board_id,asset_id,storage_name,content_type,size_bytes,sha256,created_by)
                                 values($1,$2,$3,$4,$5,$6,$7)""", data.board_id, asset["id"], storage,
                                 asset["mime"], asset["size"], asset["sha"], user["id"])

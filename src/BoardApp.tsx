@@ -27,13 +27,10 @@ import { buildBoardDragSnapIndex, snapBoardDrag, type BoardDragSnapIndex } from 
 import { applyBoardSelectionCursor, clearBoardSelectionCursor, selectionCursorForGesture, selectionCursorForTarget } from "./lektrusSelectionCursor";
 import "./App.css";
 import {Shape,BoardTextDisplay,BoardStickyText,BoardFrameTitle,BoardStickerInk} from "./BoardObjectVisuals";
-import type {BoardInkPilotProps} from "./BoardInkPilotApp";
 import {prepareLegacyRollback,RollbackVersionConflict,type LegacyRollbackEditor,type LegacyRollbackGrant} from "./legacyRollbackEditor";
 import {applicationInkToken} from "./applicationInkEntry";
 import {selfhostOrigin,cachedSelfhostSession,selfhostVNextMetadata,replaceNativeDocument,type VNextBoardMetadata,type VNextMetadataPatch} from "./selfhostApi";
 import InkRetainedRecoveryMenu from "./InkRetainedRecoveryMenu";
-const BoardInkPilotApp=lazy(()=>import("./BoardInkPilotApp"));
-const ControlledWriterEntry=lazy(()=>import("./ControlledWriterScreen"));
 import GeometryInstruments, { type InstrumentType } from "./GeometryInstruments";
 import { resizedRect, resizedImageRect, initialImageSize, preserveRotatedAnchor } from "./lektrusRotateResize";
 import LektrusBoardGeometryPanel, { type BoardGeometryMode } from "./LektrusBoardGeometryPanel";
@@ -14439,7 +14436,7 @@ export type AuthorityEditorProps={authorityEditor:BoardAppAuthorityEditor;editor
 
 // Mounted only by the authenticated native authority host or controlled fixture.
 // Legacy document persistence remains disabled for this editor.
-function ControlledAuthorityBoard({authorityEditor,editor}:AuthorityEditorProps){
+export function ControlledAuthorityBoard({authorityEditor,editor}:AuthorityEditorProps){
   if(authorityEditor.board!==editor.boardSummary.id||authorityEditor.author!==editor.authUser.id||
     !Number.isSafeInteger(authorityEditor.epoch)||authorityEditor.epoch<1||editor.globalRolePreview&&editor.globalRolePreview!=="actual")
     throw Error("boardapp_authority_scope");
@@ -14501,14 +14498,10 @@ function ApplicationRollbackBoard(editor:LegacyBoardProps){
   </div>;
 }
 
-/** Separate component trees: a pilot never mounts legacy persistence effects.
- * A rollback editor mounts fresh state and a unique storage namespace, never
+/** A rollback editor mounts fresh state and a unique storage namespace, never
  * restores a previous draft or adopts a shared socket/pipeline capability.
  */
-export default function BoardApp(props:LegacyBoardProps|{inkPilot:BoardInkPilotProps}|{controlledInkPilot:BoardInkPilotProps}|RollbackProps|AuthorityEditorProps){
-  if("authorityEditor" in props)return <ControlledAuthorityBoard key={`${props.authorityEditor.board}:${props.authorityEditor.author}:${props.authorityEditor.epoch}`} {...props}/>;
-  if("controlledInkPilot" in props)return <Suspense fallback={<div role="status">Проверка допуска…</div>}><ControlledWriterEntry config={props.controlledInkPilot}/></Suspense>;
-  if("inkPilot" in props)return <Suspense fallback={<div role="status">Загружаем тестовую доску…</div>}><BoardInkPilotApp config={props.inkPilot}/></Suspense>;
+export default function BoardApp(props:LegacyBoardProps|RollbackProps){
   if("rollbackGrant" in props)return <FreshRollbackBoard key={props.rollbackGrant.grant} {...props}/>;
   if(props.applicationRollback)return <ApplicationRollbackBoard key={props.boardSummary.id+":"+props.authUser.id} {...props}/>;
   return <LegacyBoardApp {...props}/>;

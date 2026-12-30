@@ -1191,22 +1191,6 @@ export type SelfhostTeacherRequest={
 export type SelfhostAdminBoard={
   id:string;owner_id:string;title:string;owner_name:string;owner_email:string;
   member_count:number;created_at:string;updated_at:string;deleted_at:string|null;
-  engine_marker?:"legacy"|"native"|"imported"|"frozen"|"unknown";
-  migration_forward_paused?:boolean;
-};
-export type AdminMigrationPreflight={board_id:string;version:number|null;status:"candidate"|"blocked"|"prepared"|"confirmed"|"activated";reason:string;object_count?:number;asset_count?:number;sticker_count?:number;sticker_points?:number;source_digest?:string;prepared_at?:string;attachment_digest?:string|null;attachment_bytes?:number;clearance_id?:string;expires_at?:string;offline_verified?:false;activation_available?:boolean;persistent_available?:boolean;editable_objects?:boolean;epoch?:number};
-// Server-side file audit and lossless replay can outlast ordinary API reads.
-// A timeout does not imply a failed transaction. Never retry a write here.
-const ADMIN_MIGRATION_TIMEOUT_MS=120_000;
-export const selfhostAdminMigrationPreflight=(boardId:string)=>selfhostRequest<AdminMigrationPreflight>("/api/v1/admin/boards/"+encodeURIComponent(boardId)+"/migration-preflight",{},ADMIN_MIGRATION_TIMEOUT_MS);
-export const selfhostAdminMigrationPrepare=(boardId:string,version:number,digest:string,attachmentDigest?:string|null)=>selfhostRequest<AdminMigrationPreflight>("/api/v1/admin/boards/"+encodeURIComponent(boardId)+"/migration-prepare",{method:"POST",body:JSON.stringify({expected_version:version,expected_digest:digest,expected_attachment_digest:attachmentDigest})},ADMIN_MIGRATION_TIMEOUT_MS);
-export const selfhostAdminMigrationConfirm=(boardId:string,version:number,digest:string,attachmentDigest?:string|null)=>selfhostRequest<AdminMigrationPreflight>("/api/v1/admin/boards/"+encodeURIComponent(boardId)+"/migration-confirm",{method:"POST",body:JSON.stringify({expected_version:version,expected_digest:digest,expected_attachment_digest:attachmentDigest,pending_policy:"checked_devices_retain_offline_never_replay_v1"})},ADMIN_MIGRATION_TIMEOUT_MS);
-export const selfhostAdminMigrationActivate=(boardId:string,version:number,digest:string,clearanceId:string,attachmentDigest?:string|null)=>selfhostRequest<AdminMigrationPreflight>("/api/v1/admin/boards/"+encodeURIComponent(boardId)+"/migration-activate",{method:"POST",body:JSON.stringify({expected_version:version,expected_digest:digest,expected_attachment_digest:attachmentDigest,clearance_id:clearanceId})},ADMIN_MIGRATION_TIMEOUT_MS);
-export type AdminMigrationRollback={board_id:string;status:"candidate"|"blocked"|"restored";reason:string;epoch?:number;head?:number;version?:number;document_digest?:string;participant_digest?:string;offline_verified?:false;persistent?:boolean};
-export const selfhostAdminRollbackPreflight=(boardId:string)=>selfhostRequest<AdminMigrationRollback>("/api/v1/admin/boards/"+encodeURIComponent(boardId)+"/migration-rollback-preflight");
-export const selfhostAdminRollback=(boardId:string,evidence:AdminMigrationRollback)=>{
- if(evidence.board_id!==boardId||evidence.status!=="candidate"||!evidence.epoch||!evidence.head||!evidence.version||!evidence.document_digest||!evidence.participant_digest)throw Error("Сначала проверьте обратную миграцию");
- return selfhostRequest<AdminMigrationRollback>("/api/v1/admin/boards/"+encodeURIComponent(boardId)+"/migration-rollback",{method:"POST",body:JSON.stringify({expected_epoch:evidence.epoch,expected_head:evidence.head,expected_version:evidence.version,expected_document_digest:evidence.document_digest,expected_participant_digest:evidence.participant_digest,history_policy:"retained_in_vnext_not_legacy",pending_policy:"retain_old_queues_never_replay"})});
 };
 export type SelfhostProductFeedback={
   id:string;user_id:string|null;name:string;email:string;

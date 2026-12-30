@@ -12,7 +12,6 @@ import AdminFinancePanel from "./AdminFinancePanel";
 import AdminStoragePanel from "./AdminStoragePanel";
 import AdminGuestsPanel from "./AdminGuestsPanel";
 import {adminBoardContext,type AdminTab,type AdminBoardContext} from "./adminBoardNavigation";
-import AdminBoardMigrationPanel from "./AdminBoardMigrationPanel";
 import {isSelfhostBackendEnabled,selfhostExportBoardSync,selfhostAdminBoardPresence,type AdminBoardPresence} from "./selfhostApi";
 import {AdminBoardOnline} from "./AdminBoardOnline";
 import {saveExport} from "./nativeFileExport";
@@ -33,11 +32,10 @@ const adminIcons:Record<AdminIconName,string>={
  finance:"M4 20h16M7 16V9m5 7V4m5 12v-5",
  storage:"M4 5h16l2 9H2l2-9ZM2 14v5h20v-5M6 17h.01M10 17h.01",
  maintenance:"M14 6a5 5 0 0 0-6 6L3 17l4 4 5-5a5 5 0 0 0 6-6l-3 3-4-4 3-3Z",
- migration:"M3 7h15m-4-4 4 4-4 4M21 17H6m4-4-4 4 4 4",
  back:"M19 12H5m7-7-7 7 7 7",refresh:"M20 11a8 8 0 1 0-2 6M20 4v7h-7",settings:"M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6M10 15v6",chevron:"m9 18 6-6-6-6",search:"M15 15l5 5M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0",edit:"m14 5 5 5M4 20l5-1L21 7l-5-5L4 14z",eye:"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0",shield:"M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11ZM9 12l2 2 4-4"
 };
 function AdminIcon({name}:{name:AdminIconName}){return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={adminIcons[name]}/></svg>}
-const adminTabs:readonly [AdminTab,string][]=[["users","Пользователи"],["boards","Доски"],["feedback","Почта"],["news","Новости"],["finance","Финансы"],["storage","Хранилище"],["maintenance","Техработы"],["migration","Миграция"]];
+const adminTabs:readonly [AdminTab,string][]=[["users","Пользователи"],["boards","Доски"],["feedback","Почта"],["news","Новости"],["finance","Финансы"],["storage","Хранилище"],["maintenance","Техработы"]];
 
 export default function AdminScreen({user,onBack,onOpenBoard,onOpenLayout,invisible,onInvisibleChange,adminEdit,onAdminEditChange,rolePreview,onRolePreviewChange,onCheckRegistration}:Props){
  const [initialContext]=useState(()=>adminBoardContext(window.location.search,window.history.state?.lektrusAdminActor===user.id?window.history.state.lektrusAdminContext:undefined));
@@ -47,11 +45,10 @@ export default function AdminScreen({user,onBack,onOpenBoard,onOpenLayout,invisi
  const [refreshing,setRefreshing]=useState(false),[loaded,setLoaded]=useState(false);
  const [busy,setBusy]=useState(""),[notice,setNotice]=useState(""),[query,setQuery]=useState(initialContext.userQuery),[boardQuery,setBoardQuery]=useState(initialContext.boardQuery);
  const [sort,setSort]=useState("newest"),[roleFilter,setRoleFilter]=useState("all");
- const [migrationQuery,setMigrationQuery]=useState(initialContext.migrationQuery),[migrationFilter,setMigrationFilter]=useState(initialContext.migrationFilter);
  const [previewUserId,setPreviewUserId]=useState<string|null>(null);
  const [workspaceBoards,setWorkspaceBoards]=useState<AdminBoardSummary[]>([]);
  const [boardPresence,setBoardPresence]=useState<AdminBoardPresence|null>(null);
- const monitorPresence=tab==="boards"||tab==="migration"||tab==="users"&&!!previewUserId;
+ const monitorPresence=tab==="boards"||tab==="users"&&!!previewUserId;
  useEffect(()=>{
   setBoardPresence(null);
   if(!monitorPresence||!isSelfhostBackendEnabled())return;
@@ -82,7 +79,7 @@ export default function AdminScreen({user,onBack,onOpenBoard,onOpenLayout,invisi
  };
  const toggleWorkspace=(userId:string)=>{if(previewUserId===userId)closeWorkspace();else void openWorkspace(userId)};
  useEffect(()=>{if(initialContext.userId)void openWorkspace(initialContext.userId)},[initialContext.userId]);
- const openFromAdmin=(board:BoardSummary)=>onOpenBoard(board,{tab,userId:tab==="users"?previewUserId:null,userQuery:query,boardQuery,migrationQuery,migrationFilter});
+ const openFromAdmin=(board:BoardSummary)=>onOpenBoard(board,{tab,userId:tab==="users"?previewUserId:null,userQuery:query,boardQuery});
  const [journalBusy,setJournalBusy]=useState<string|null>(null);
  const downloadJournal=async(id:string)=>{
   if(journalBusy||!isSelfhostBackendEnabled())return;
@@ -150,7 +147,7 @@ export default function AdminScreen({user,onBack,onOpenBoard,onOpenLayout,invisi
     <div className="admin-users-toolbar"><div><h2>Все доски</h2><span>{adminEdit?"Режим редактирования включён":"Режим просмотра чужих досок"} · {filteredBoards.length} из {boards.length}</span></div><input type="search" aria-label="Поиск досок" value={boardQuery} onChange={e=>setBoardQuery(e.target.value)} placeholder="Название, владелец, email или ID"/></div>
     <div className="admin-board-list">{filteredBoards.map(board=><article className="admin-board-card" key={board.id}><div className="admin-board-main"><div className="admin-board-icon"><AdminIcon name="boards"/></div><div><strong>{board.title}</strong><AdminBoardOnline users={boardPresence?boardPresence[board.id]??[]:undefined}/><div className="admin-board-id"><code>{board.id}</code><button type="button" className="boards-secondary" aria-label="Скопировать ID доски" onClick={()=>void copyBoardId(board.id)}>Копировать ID</button>{isSelfhostBackendEnabled()&&<button type="button" className="boards-secondary" disabled={!!journalBusy} aria-label="Выгрузить журнал синхронизации" onClick={()=>void downloadJournal(board.id)}>{journalBusy===board.id?"Выгружаем…":"Журнал"}</button>}</div><span>{board.ownerName}{board.ownerEmail?` · ${board.ownerEmail}`:""}</span><small>Обновлена {fmt(board.updatedAt,true)} · участников: {board.memberCount}</small></div></div><button type="button" className="students-primary" onClick={()=>openFromAdmin(board)}>Открыть</button></article>)}</div>
     {loaded&&filteredBoards.length===0&&<div className="boards-empty"><strong>Доски не найдены</strong><span>Измени строку поиска.</span></div>}
-   </>:tab==="migration"?<AdminBoardMigrationPanel boards={boards} presence={boardPresence} loaded={loaded} onOpenBoard={openFromAdmin} onCopyId={copyBoardId} onJournal={downloadJournal} journalBusy={journalBusy} query={migrationQuery} onQuery={setMigrationQuery} filter={migrationFilter} onFilter={setMigrationFilter}/>:tab==="news"?<AdminNewsPanel/>:tab==="finance"?<AdminFinancePanel/>:tab==="storage"?<AdminStoragePanel/>:tab==="maintenance"?<AdminMaintenancePanel users={users}/>:<AdminMailPanel onUnread={setUnread}/>}
+   </>:tab==="news"?<AdminNewsPanel/>:tab==="finance"?<AdminFinancePanel/>:tab==="storage"?<AdminStoragePanel/>:tab==="maintenance"?<AdminMaintenancePanel users={users}/>:<AdminMailPanel onUnread={setUnread}/>}
   </section>
  </main>
 }
