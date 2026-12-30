@@ -168,7 +168,8 @@
       "id": "helsinki",
       "lon": 24.94,
       "lat": 60.17,
-      "region": "Finland"
+      "region": "Finland",
+      "note": "Original coastal screening coordinate; diagnostic only. The point is omitted by the generalized source coastline and must not be used as a canonical owner check. This does not certify or correct the coast."
     },
     {
       "id": "viipuri",
@@ -1855,12 +1856,13 @@
     },
     {
       "id": "finland-independence",
-      "anchor": "helsinki",
+      "anchor": "helsinki-un",
       "before": 1916,
       "after": 1918,
       "beforePattern": "russia|russian|finland",
       "afterPattern": "finland",
-      "source": "https://history.state.gov/countries/finland"
+      "source": "https://history.state.gov/countries/finland",
+      "secondarySource": "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
     },
     {
       "id": "sakhalin-portsmouth",
@@ -2122,15 +2124,6 @@
       "beforePattern": "russia|russian|japan|sakhalin",
       "afterPattern": "russia|russian",
       "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263"
-    },
-    {
-      "id": "helsinki-un-independence",
-      "anchor": "helsinki-un",
-      "before": 1916,
-      "after": 1918,
-      "beforePattern": "russia|russian|finland",
-      "afterPattern": "finland",
-      "source": "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
     },
     {
       "id": "koenigsberg-1945",
@@ -2571,20 +2564,6 @@
   ],
   "scopeNotice": "Broad screening boxes deliberately include neighbouring political entities. Inclusion is not a claim of historical Russian rule. A spatially intersecting polygon must be inspected; it is not automatically an error.",
   "expectedWindows": [
-    {
-      "anchor": "helsinki",
-      "from": 1809,
-      "to": 1916,
-      "pattern": "russia|russian|finland",
-      "source": "https://infofinland.fi/en/information-about-finland/finnish-history"
-    },
-    {
-      "anchor": "helsinki",
-      "from": 1918,
-      "to": 2024,
-      "pattern": "finland",
-      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/"
-    },
     {
       "anchor": "tampere",
       "from": 1918,

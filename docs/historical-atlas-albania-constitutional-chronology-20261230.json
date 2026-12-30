@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "6c97687",
+  "baselineGeneratedPackage": "seventh generated above 6c97687",
+  "baselineManifestSha256": "456e6e1d26c7d526018e182a36ac8d598f77a86380a4d6e734c1dd591423b34c",
+  "mode": "pinned-official-state-name-chronology-only",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "counts": {
+    "sourceRows": 4,
+    "annualChronologyCorrections": 32,
+    "prematureTitleYears": 30,
+    "datedLaterTransitionYears": 2,
+    "adjacentControlYears": 18,
+    "identityChanges": 0,
+    "closedTerritorialCandidates": 0,
+    "closedDiscoveryFindings": 0
+  },
+  "sourceRecords": [
+    {
+      "sourceIndex": 12984,
+      "sourceName": "People's Socialist Republic of Albania",
+      "sourceWikidata": "Q467864",
+      "sourceFrom": 1946,
+      "sourceTo": 1947,
+      "geometryId": "76b638a2d38316b920020c31c81199d753a8fb278179403ef4eac2aa0776dee8",
+      "id": "af8baf4ddc9df68ddf74b46d851bad70f5497a3c3a0e1daea1b89a685be051b9",
+      "entityId": "ea5df7843df9794e9bfeb25eac48f7bf95b05d16ce43967ca61659c8f68e3f66",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    },
+    {
+      "sourceIndex": 13082,
+      "sourceName": "People's Socialist Republic of Albania",
+      "sourceWikidata": "Q467864",
+      "sourceFrom": 1948,
+      "sourceTo": 1948,
+      "geometryId": "eff4c2b5fe310e754b8ee030fc694bf0dfbc617037b328882254360cfd3397fb",
+      "id": "9338ed8409b7f8a02d3f92dbe84a1fd3f8b6a2e8640df99506130374ac0c95d6",
+      "entityId": "ea5df7843df9794e9bfeb25eac48f7bf95b05d16ce43967ca61659c8f68e3f66",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    },
+    {
+      "sourceIndex": 13094,
+      "sourceName": "People's Socialist Republic of Albania",
+      "sourceWikidata": "Q467864",
+      "sourceFrom": 1949,
+      "sourceTo": 1989,
+      "geometryId": "99e64568786a4a522c7fb114b2713a1686f83cb02b203bb633e71bd2516ebece",
+      "id": "ff224c91b8f14ed72fa2b349a3de76ce2714323f79e2f591ad08928e949b2d35",
+      "entityId": "ea5df7843df9794e9bfeb25eac48f7bf95b05d16ce43967ca61659c8f68e3f66",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    },
+    {
+      "sourceIndex": 13480,
+      "sourceName": "Republic of Albania",
+      "sourceWikidata": "Q467864",
+      "sourceFrom": 1991,
+      "sourceTo": 1999,
+      "geometryId": "99e64568786a4a522c7fb114b2713a1686f83cb02b203bb633e71bd2516ebece",
+      "id": "1088a38aaffcdb7d15797f536f0060fffd56330c56794b7ee24526b070f5c4cd",
+      "entityId": "5973322ad052f1f7b7ab2222480aed9b627c001a2bc64375e24bd31d0db90bde",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    }
+  ],
+  "baselineBlocks": [
+    {
+      "from": 1941,
+      "to": 1945,
+      "file": "packs/d67d2fe9ac92b9b045f3f2baf14f98f97a6c665e508dee8419ae65016455ff6d.json",
+      "sha256": "d67d2fe9ac92b9b045f3f2baf14f98f97a6c665e508dee8419ae65016455ff6d"
+    },
+    {
+      "from": 1946,
+      "to": 1950,
+      "file": "packs/73b1bbc8091de1bb9dcc93eaefd04e5167a7a6221e5273974d28fc8de5aeb753.json",
+      "sha256": "73b1bbc8091de1bb9dcc93eaefd04e5167a7a6221e5273974d28fc8de5aeb753"
+    },
+    {
+      "from": 1951,
+      "to": 1960,
+      "file": "packs/24a9573225851840afa97229d4444d36792c5737463d9f5be921fdb4e8d85226.json",
+      "sha256": "24a9573225851840afa97229d4444d36792c5737463d9f5be921fdb4e8d85226"
+    },
+    {
+      "from": 1961,
+      "to": 1970,
+      "file": "packs/44db3d65cd85f6707bc4b97690157097a572779cef185f24d8f84a3f0eb8d4b0.json",
+      "sha256": "44db3d65cd85f6707bc4b97690157097a572779cef185f24d8f84a3f0eb8d4b0"
+    },
+    {
+      "from": 1971,
+      "to": 1980,
+      "file": "packs/c2e41ebbafc99dc037da0db920d069b6b2789bfbf12b4f0d4392bdda0976838a.json",
+      "sha256": "c2e41ebbafc99dc037da0db920d069b6b2789bfbf12b4f0d4392bdda0976838a"
+    },
+    {
+      "from": 1981,
+      "to": 1990,
+      "file": "packs/33cb185a35b0d46af0be210b017c34e773a4751f123ee5024c06e6682f349777.json",
+      "sha256": "33cb185a35b0d46af0be210b017c34e773a4751f123ee5024c06e6682f349777"
+    },
+    {
+      "from": 1991,
+      "to": 2000,
+      "file": "packs/8d9a083158912ca055df2946eb68d0917fe813d6cbf7ddd7716bcd13f44f56e1.json",
+      "sha256": "8d9a083158912ca055df2946eb68d0917fe813d6cbf7ddd7716bcd13f44f56e1"
+    }
+  ],
+  "intervals": [
+    {
+      "from": 1946,
+      "to": 1946,
+      "nameRu": "Народная Республика Албания (провозглашена 11 января)"
+    },
+    {
+      "from": 1947,
+      "to": 1975,
+      "nameRu": "Народная Республика Албания"
+    },
+    {
+      "from": 1976,
+      "to": 1976,
+      "nameRu": "Албания (переход к Народной Социалистической Республике 28 декабря)"
+    },
+    {
+      "from": 1991,
+      "to": 1991,
+      "nameRu": "Республика Албания (официальное название с 29 апреля)"
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://www.parlament.al/kuvendi/historiku",
+      "type": "Official historical account of Albanian Parliament",
+      "evidence": "11 January 1946 Constituent Assembly proclaimed People’s Republic, adopted Statute 14 March, new constitution 28 December 1976; former constitution repealed in 1991 transitional legislation."
+    },
+    {
+      "url": "https://www.gjk.gov.al/web/fjalimi_i_kryetarit_ne_seminar_775.pdf#page=3",
+      "type": "Official Albanian Constitutional Court historical presentation",
+      "evidence": "Distinguishes 1946 People’s Republic constitutional form from 1976 People’s Socialist Republic Constitution."
+    },
+    {
+      "url": "https://tile.loc.gov/storage-services/master/frd/frdcstdy/al/albaniacountryst00zick/albaniacountryst00zick.pdf#page=218",
+      "type": "Library of Congress Federal Research Division country studies, government history",
+      "evidence": "People’s Republic proclaimed 11 January 1946; preceding provisional government created 1944."
+    },
+    {
+      "url": "https://tile.loc.gov/storage-services/master/frd/frdcstdy/al/albaniacountryst00zick/albaniacountryst00zick.pdf#page=219",
+      "type": "Library of Congress Federal Research Division country studies",
+      "evidence": "The official People’s Socialist Republic title was introduced by the 1976 constitution, not the 1946 or 1950 constitutional arrangement."
+    },
+    {
+      "url": "https://biblioteka.sejm.gov.pl/file/offline/syg/56/syg00021656.html",
+      "type": "Polish Sejm Library catalogue of the contemporary published 1976 Constitution of People’s Socialist Republic of Albania",
+      "evidence": "Title and 28 December 1976 assembly approval recorded. The catalogue identifies the original edition; no claim to a fresh archival inspection of the original manuscript."
+    },
+    {
+      "url": "https://digitallibrary.un.org/record/114431/files/ST_CS_SER-F_342-EN.pdf?ln=fr#page=105",
+      "type": "United Nations primary terminology note TN/91/5 dated 9 May 1991",
+      "evidence": "Official country name changed from People’s Socialist Republic of Albania to Republic of Albania as of 29 April 1991."
+    }
+  ],
+  "sourceIdentity": "The four pinned source rows have empty links. Complete raw Name enumeration includes four People’s Socialist Republic of Albania and four Republic of Albania source rows, but no People’s Republic of Albania source name. Retain all source QIDs, source metadata, and current entityIds; no synthetic new polity is created for the title correction. The 1976 and 1991 labels explicitly distinguish mid-/late-year chronology.",
+  "limits": "Only the listed 32 annual states receive name/status corrections. Three original geometry dictionaries, role, links, source identifiers, all other records, coverage and open territorial candidates preserved. No new historical border, geometry, discovery closures, or external publication. Earlier interwar/occupation chronology is outside this focused check."
+}

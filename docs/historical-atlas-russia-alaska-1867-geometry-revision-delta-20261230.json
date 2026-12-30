@@ -1,0 +1,52 @@
+{
+  "newVisible": [
+    "e06438655e227d688df77c4be6421669399c355e0283525306e7fbf7901ccb1f",
+    "6237e3124a89c298eb05dd46346b86e17fc5e3e1895bc9d754a0f39e7dc6803b"
+  ],
+  "newIssue": "e3a80f4a1e17848e80e89ee8eb16c7b64446e7d5df3005dc34a415c4a2d81514",
+  "revisions": [
+    {
+      "old": "7df1b0defa94bdc80f69cbc5a618d52c07b72472cd904a47dad023fe97f21bf9",
+      "new": [
+        {
+          "id": "6c9752c8d42520cea2ad674c2f0d3ad7804796f1decdfee486d873ff4e924dea",
+          "sourceIndex": 11753,
+          "from": 1864,
+          "to": 1866,
+          "geometryId": "273686d4441913bdaceb441292723cdc119fc8f199de13d5ff116732e0001a9c"
+        },
+        {
+          "id": "8e1b8cdd0992d6a603c4a27c313caadd40a1d4e0d58be3c3844905c521fdb83c",
+          "sourceIndex": 11753,
+          "from": 1867,
+          "to": 1867,
+          "geometryId": "e06438655e227d688df77c4be6421669399c355e0283525306e7fbf7901ccb1f"
+        }
+      ]
+    },
+    {
+      "old": "0458e6b4ab215f196aecc4f4262ddb84e48175c53c15a62afc49b29495315894",
+      "new": [
+        {
+          "id": "a10c9160a5f1783843a8b5cbf91fac28154f7dcb3d805243037aa16b64c0eee4",
+          "sourceIndex": 11805,
+          "from": 1866,
+          "to": 1866,
+          "geometryId": "a130a4d7c5e35006c7531a70e6acc50282920bee734c5d3f631dd995522658d4"
+        },
+        {
+          "id": "6c7a7371919abfc310f3e69998c5e2ed2f9f09c473f9165448a24d4d1a1b34ab",
+          "sourceIndex": 11805,
+          "from": 1867,
+          "to": 1867,
+          "geometryId": "6237e3124a89c298eb05dd46346b86e17fc5e3e1895bc9d754a0f39e7dc6803b"
+        }
+      ]
+    }
+  ],
+  "newIDsAbsentInSixth": {
+    "e06438655e227d688df77c4be6421669399c355e0283525306e7fbf7901ccb1f": [],
+    "6237e3124a89c298eb05dd46346b86e17fc5e3e1895bc9d754a0f39e7dc6803b": [],
+    "e3a80f4a1e17848e80e89ee8eb16c7b64446e7d5df3005dc34a415c4a2d81514": []
+  }
+}

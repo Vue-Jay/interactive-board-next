@@ -12,8 +12,11 @@ import {haitiChronologyWitness,haitiChronologyCuts,haitiChronologyReview} from '
 import {colombiaChronologyCuts,colombiaChronologyReview} from './atlas-colombia-constitutional-chronology.mjs';
 import {modernStatusRulesFor,modernStatusAt} from './atlas-modern-political-status.mjs';
 import {congoFreeStateCuts,congoFreeStateReview} from './atlas-congo-free-state.mjs';
+import {albaniaChronologyCuts,albaniaChronologyReview} from './atlas-albania-constitutional-chronology.mjs';
+import {tunisiaAuthorityCuts,tunisiaAuthorityReview} from './atlas-tunisia-authority.mjs';
 import {nogaiChronologyCuts,nogaiChronologyReview,deriveNogaiSplit} from './atlas-russia-nogai-split.mjs';
 import {deriveFortRossReview} from './atlas-russia-fort-ross.mjs';
+import {deriveAlaskaCession1867} from './atlas-russia-alaska-1867.mjs';
 import {siberianChronologyCuts,siberianChronologyReview} from './atlas-russia-siberian-chronology.mjs';
 import {crimeanChronologyCuts,crimeanChronologyReview} from './atlas-russia-crimean-chronology.mjs';
 import {kazanChronologyCuts,kazanChronologyReview} from './atlas-russia-kazan-chronology.mjs';
@@ -1153,10 +1156,12 @@ export function editorialSegments(base,derived=[]){
  if(base.sourceIndex===13249)cut(1984);
  if(isBrazilConstitutionWitness(base)){for(const year of [1934,1935,1937,1938])cut(year);}
  if(base.sourceIndex===13267)cut(1966);
+ for(const boundary of albaniaChronologyCuts(base))cut(boundary);
  if(base.sourceIndex===13245)cut(1963);
  if(base.sourceIndex===13306)cut(1970);
  if(base.sourceIndex===13371)cut(1990);
  for(const boundary of congoFreeStateCuts(base))cut(boundary);
+ for(const boundary of tunisiaAuthorityCuts(base))cut(boundary);
  // Regional review: preserve source identity and isolate historical transitions.
  if(sakhalinExchangeEvidence.records.slice(0,2).some(([index,name,f,t,hash])=>base.sourceIndex===index&&base.sourceName===name&&base.geometryId===hash)&&base.role==='polity'){cut(1875);cut(1876);}
  if(base.role==='polity'){
@@ -1655,10 +1660,20 @@ export function editorialSegments(base,derived=[]){
   if(base.sourceIndex===13267&&from<1966)rename('Kingdom of Burundi','Королевство Бурунди','https://www.mae.gov.bi/histoire/','The monarchy was abolished on 28 November 1966.','Монархия упразднена 28 ноября 1966 года.');
   if(base.sourceIndex===13245&&from<1963)rename('Federation of Nigeria','Федерация Нигерия','https://sccr.gov.ng/?page_id=119','The republic constitution entered into force on 1 October 1963.','Республиканская конституция вступила в силу 1 октября 1963 года.');
   if(base.sourceIndex===13306&&from<1970)rename("People's Republic of Southern Yemen",'Народная Республика Южного Йемена','https://history.state.gov/countries/yemen','South Yemen adopted its later official name in 1970.','Южный Йемен изменил официальное название в 1970 году.');
+  const albaniaReview=albaniaChronologyReview(base,from,to);
+  if(albaniaReview){
+   r={...r,name:albaniaReview.name,nameRu:albaniaReview.nameRu,nameStatus:'reviewed'};
+   note(albaniaReview.reason,albaniaReview.sources,albaniaReview.reasonRu);
+  }
   const congoReview=congoFreeStateReview(base,from,to);
   if(congoReview){
    r={...r,name:congoReview.name,nameRu:congoReview.nameRu,nameStatus:'reviewed'};
    note(congoReview.reason,congoReview.sources,congoReview.reasonRu);
+  }
+  const tunisiaReview=tunisiaAuthorityReview(base,from,to);
+  if(tunisiaReview){
+   r={...r,name:tunisiaReview.name,nameRu:tunisiaReview.nameRu,nameStatus:'reviewed'};
+   note(tunisiaReview.reason,tunisiaReview.sources,tunisiaReview.reasonRu);
   }
   if(base.sourceIndex===13371&&from<1990)rename("People's Republic of Mozambique",'Народная Республика Мозамбик','https://www.ts.gov.mz/legislacao/','The 1990 Constitution established the Republic of Mozambique.','Конституция 1990 года закрепила наименование Республика Мозамбик.');
   if(territorialResolutions.kandy.indices.includes(base.sourceIndex)){
@@ -3493,6 +3508,8 @@ export function normalizeHistoricalSource(source) {
    batch.exclusions.push(...russian.exclusions);batch.transfers.push(...russian.transfers);
    const sakhalin=deriveSakhalinExchange1876(source.features,[...derivedExclusions,...batch.exclusions]);
    batch.exclusions.push(...sakhalin.exclusions);batch.transfers.push(...sakhalin.transfers);
+   const alaska=deriveAlaskaCession1867(source.features,{sha256,componentHash,capitalInsideCountry,intersection:polygonClipping.intersection,difference:polygonClipping.difference,deriveExactTransfers:deriveRussianAnnexationTransfers,existingExclusions:[...derivedExclusions,...batch.exclusions],existingTransfers:batch.transfers});
+   batch.exclusions.push(...alaska.exclusions);batch.transfers.push(...alaska.transfers);batch.pending.push(...alaska.pending);
    const nogai=deriveNogaiSplit(source.features,{sha256,componentHash,intersection:polygonClipping.intersection,existingExclusions:[...derivedExclusions,...batch.exclusions]});
    batch.exclusions.push(...nogai.exclusions);batch.restorations.push(...nogai.restorations);
    const fortRoss=deriveFortRossReview(source.features,{sha256,componentHash,capitalInsideCountry,existingExclusions:[...componentExclusions,...derivedExclusions,...batch.exclusions],existingTransfers:batch.transfers});

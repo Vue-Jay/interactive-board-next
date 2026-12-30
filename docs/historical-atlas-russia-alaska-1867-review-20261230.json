@@ -1,0 +1,482 @@
+{
+  "schema": 1,
+  "reviewedAt": "2026-12-30",
+  "title": "Передача Русской Америки США, 1867: 21 exact island components, one mainland geometry open",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "decision": "The end-year 1867 jurisdiction is USA by primary treaty and protocol; only 21 exact source island/coastal components meet existing exact witness gate and are transferred literally. Main donor mainland/archipelago part15 fails strict witness/no-overlap geometry gate; visible pending source outline retained, explicitly USA end-year, no new sovereign polygon. This is one new open territorial geography year, not a closed/certified whole boundary. The 1864–66 and 1868/69 candidate geometry and content are preserved.",
+  "sourceRows": [
+    {
+      "i": 11753,
+      "from": 1864,
+      "to": 1867,
+      "name": "Russian Empire",
+      "qid": "Q34266",
+      "parts": 51,
+      "hash": "273686d4441913bdaceb441292723cdc119fc8f199de13d5ff116732e0001a9c"
+    },
+    {
+      "i": 11805,
+      "from": 1866,
+      "to": 1867,
+      "name": "United States of America",
+      "qid": "Q30",
+      "parts": 32,
+      "hash": "a130a4d7c5e35006c7531a70e6acc50282920bee734c5d3f631dd995522658d4"
+    },
+    {
+      "i": 11824,
+      "from": 1868,
+      "to": 1869,
+      "name": "United States of America",
+      "qid": "Q30",
+      "parts": 49,
+      "hash": "cd28639885afc1d213d8486a7ab3e0e0de06716fddfd806ee10a15e242341d42"
+    }
+  ],
+  "exactWitnesses": [
+    {
+      "sourcePart": 0,
+      "successorPart": 0,
+      "canonicalHash": "c0adc44cac9b572adb43e28e7ee0b5ff7cab45afe252a24899c508e86d28ac7c"
+    },
+    {
+      "sourcePart": 1,
+      "successorPart": 1,
+      "canonicalHash": "99cb61ca0837e2cb6097df913f041da22f7a65f464c3f806f2244333fca5e78d"
+    },
+    {
+      "sourcePart": 2,
+      "successorPart": 2,
+      "canonicalHash": "24919edc3d6580264fdd26641aba2d28015ba47bbfa9b015210b04573cfcf600"
+    },
+    {
+      "sourcePart": 3,
+      "successorPart": 3,
+      "canonicalHash": "af0eae561f52c6fd39af884a45aeca5288a3d66aae28e55e31cdee3d7d9578f2"
+    },
+    {
+      "sourcePart": 4,
+      "successorPart": 4,
+      "canonicalHash": "d66524551fbf5c2d2d21f9f4b3899c9cbc37395a473898aa9e6e15ca95df428b"
+    },
+    {
+      "sourcePart": 5,
+      "successorPart": 5,
+      "canonicalHash": "20128fd930d5317b9b7d4e6f69bc35b8ad403b9cd7be4570fa8a55bfc731270e"
+    },
+    {
+      "sourcePart": 6,
+      "successorPart": 6,
+      "canonicalHash": "4b0478bb31146b91bc0022efef7172b79da25a844b8dbd03687ce8f5f19c7afa"
+    },
+    {
+      "sourcePart": 7,
+      "successorPart": 7,
+      "canonicalHash": "c4a509c88cc0153f4770c22cc71c7333f93cc7f7250c1cecab025e4d028b0480"
+    },
+    {
+      "sourcePart": 8,
+      "successorPart": 8,
+      "canonicalHash": "6c3d178b5669e09b3ead2874dccc0289e2dd0bbfb317aeabd7240a8f2aa22187"
+    },
+    {
+      "sourcePart": 9,
+      "successorPart": 9,
+      "canonicalHash": "87517df7175fc959d244840b4bd9c9186a145033498bd2340b09fda9823cb807"
+    },
+    {
+      "sourcePart": 10,
+      "successorPart": 10,
+      "canonicalHash": "5cc45afd5700773560b471f103366ec91e33f12da43ef6206973e20898806364"
+    },
+    {
+      "sourcePart": 11,
+      "successorPart": 11,
+      "canonicalHash": "5f9514a87dec05bac9501ceaa0f7da095907cdc84ed1381a93870f7c459d3d82"
+    },
+    {
+      "sourcePart": 12,
+      "successorPart": 12,
+      "canonicalHash": "7166a3e7913cec95177d75345c6aeaf58910c17545c7423bc591f3b50bef2ba4"
+    },
+    {
+      "sourcePart": 14,
+      "successorPart": 13,
+      "canonicalHash": "1861986ad927360eceb8cf5525493749d2b4e1a38a920c82bbb5993d6d3ccffa"
+    },
+    {
+      "sourcePart": 16,
+      "successorPart": 15,
+      "canonicalHash": "311641e900db98bc8d4150a8b849a6c18295f076a09f5bbf87da7f1090b7b66e"
+    },
+    {
+      "sourcePart": 17,
+      "successorPart": 16,
+      "canonicalHash": "1247c39181865672df15a5961a607f00f15bd0f24e5d04154d72f6996cd62103"
+    },
+    {
+      "sourcePart": 40,
+      "successorPart": 44,
+      "canonicalHash": "df84d2bbea65de47df06198643dbc039d56d850fe62ccd1ead80ce9098946b2d"
+    },
+    {
+      "sourcePart": 41,
+      "successorPart": 45,
+      "canonicalHash": "00d2f038328f4a3883915cd174a025646c0c3e08d77fb9164c44d4a5bff4a7fd"
+    },
+    {
+      "sourcePart": 42,
+      "successorPart": 46,
+      "canonicalHash": "5f83abea0ecdfcaae55a2b17e1f86b10c232fc8588bf75490270bc54ebc03874"
+    },
+    {
+      "sourcePart": 44,
+      "successorPart": 47,
+      "canonicalHash": "aaa0a284c6af6f4739463a7d3dc19d44b84d1f686c22e35f58fb7aa1746f709e"
+    },
+    {
+      "sourcePart": 45,
+      "successorPart": 48,
+      "canonicalHash": "bbd477046c390f35a507ccd18aa996899f46fc3fe0ce3261b7cb5e6c7239e679"
+    }
+  ],
+  "mainland": {
+    "part": 15,
+    "rawHash": "d259d2af94dd6a9cb434fd5ce44efd73a816ae32e763c6cfd64d5166c863bc71",
+    "issueId": "e3a80f4a1e17848e80e89ee8eb16c7b64446e7d5df3005dc34a415c4a2d81514",
+    "witnessPart": 14,
+    "witnessHash": "2a97984824b94f4a35ec6ac18d439552eb3748d64222ca6270ac2c7b6665a5cd",
+    "sourceIndex": 11753,
+    "successorIndex": 11824,
+    "sourceAreaDegreesSquared": 286.71416551372386,
+    "successorAreaDegreesSquared": 286.856500416412,
+    "sameBounds": [
+      -168.43853759765625,
+      54.4095458984375,
+      -129.88446044921875,
+      71.42146301269531
+    ],
+    "donorOutsideSuccessorDegreesSquared": 0.031164246452157658,
+    "successorOutsideDonorDegreesSquared": 0.17349914914031975,
+    "symmetricDifferenceDegreesSquared": 0.2046633955924774,
+    "overlapCoverageFraction": 0.999891305510951,
+    "rawBritishOverlap": {
+      "sourceIndex": 11806,
+      "sourceName": "British Colonial Empire",
+      "sourceQid": "Q8680",
+      "from": 1866,
+      "to": 1867,
+      "geometryId": "d02be8e2277e1c9a54a94778e7eee2cc80afe4e94ac00af62b8fd92006587261",
+      "part": 9,
+      "componentHash": "f083241fb0b12543489eb775fc5df4cef71a868d2f348d6e10293b11087afbd3",
+      "intersectionDegreesSquared": 0.00533040576348932
+    },
+    "whyOpen": "Existing exact-only transfer gate requires zero donor residue except documented restitution with earlier same recipient witness; Alaska has neither exact main component match nor prior US ownership; positive overlap with third polity also independently prevents transfer. No generic or local near-match tolerance changed."
+  },
+  "geometryProof": {
+    "activeRawSovereignRows1867": 133,
+    "strictGateChecks": [
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 0,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 1,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 2,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 3,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 4,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 5,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 6,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 7,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 8,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 9,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 10,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 11,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 12,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 14,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 16,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 17,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 40,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 41,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 42,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 44,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      },
+      {
+        "source": 11753,
+        "target": 11805,
+        "part": 45,
+        "from": 1867,
+        "to": 1867,
+        "status": "transfer"
+      }
+    ],
+    "totalDonorIslandAreaDegreesSquared": 6.348670412786305,
+    "positiveLongitudeAleutianParts": [
+      40,
+      41,
+      42,
+      44,
+      45
+    ],
+    "antimeridian": "Literal already-split raw components all have no >180 degree ring edge jump. Treaty Art.I western line includes Aleuts east of 193° west, i.e. 167° E. Exact successor hashes, not longitude category alone.",
+    "originalParts": {
+      "Russia": 51,
+      "USA": 32
+    },
+    "newParts": {
+      "Russia": 29,
+      "USA": 53,
+      "pendingMainland": 1
+    },
+    "GEOSBothOriginalAndNewValid": true,
+    "GEOSWholeUnionSymmetricDifferenceDegreesSquared": 0,
+    "GEOSNewPoliticalPairOverlapDegreesSquared": 0,
+    "GEOSMainlandPendingOverlapWithNewRUOrUS": 0,
+    "actualThirdPoliticalAreaOverlapsFor21ExactParts": 0,
+    "noOtherCandidateOwnerOrThematicMove": true
+  },
+  "point": {
+    "lon": -135.336111,
+    "lat": 57.048889,
+    "id": "historical-center-rus-sitka-alaska-transfer-1867",
+    "source": "https://npgallery.nps.gov/NRHP/GetAsset/NHLS/66000162_text#page=4",
+    "basis": "NPS landmark nomination DMS 57°02′56″N, 135°20′10″W (Castle Hill, Sitka, 1975), rounded degrees. Modern location of transfer ceremony, not border coordinates."
+  },
+  "sources": [
+    {
+      "url": "https://www.archives.gov/milestone-documents/check-for-the-purchase-of-alaska",
+      "kind": "Primary treaty transcription dated 30 March 1867, proclaimed June 20; Art.I cession and western/eastern limits; Art.IV legal completion with exchange of ratifications, June 20, formally delivered later. Actual source text verified."
+    },
+    {
+      "url": "https://history.state.gov/historicaldocuments/frus1868p1/d248",
+      "kind": "Primary bilateral delivery protocol signed by Russian Commissioner Alexis Pestchouroff and US Commissioner Lovell H Rousseau at New Archangel on 6/18 October 1867, confirms formal delivery of territory as defined by treaty; actual text verified."
+    },
+    {
+      "url": "https://www.prlib.ru/history/619131",
+      "kind": "Russian Presidential Library historical record corroborates signing and 6/18 October formal transfer."
+    },
+    {
+      "url": "https://npgallery.nps.gov/NRHP/GetAsset/NHLS/66000162_text#page=4",
+      "kind": "Official NPS property nomination, actual DMS Castle Hill coordinate and confirmation of 1867 transfer site; locator not boundary."
+    }
+  ],
+  "revisionAndGeometryDelta": {
+    "newVisible": [
+      "e06438655e227d688df77c4be6421669399c355e0283525306e7fbf7901ccb1f",
+      "6237e3124a89c298eb05dd46346b86e17fc5e3e1895bc9d754a0f39e7dc6803b"
+    ],
+    "newIssue": "e3a80f4a1e17848e80e89ee8eb16c7b64446e7d5df3005dc34a415c4a2d81514",
+    "revisions": [
+      {
+        "old": "7df1b0defa94bdc80f69cbc5a618d52c07b72472cd904a47dad023fe97f21bf9",
+        "new": [
+          {
+            "id": "6c9752c8d42520cea2ad674c2f0d3ad7804796f1decdfee486d873ff4e924dea",
+            "sourceIndex": 11753,
+            "from": 1864,
+            "to": 1866,
+            "geometryId": "273686d4441913bdaceb441292723cdc119fc8f199de13d5ff116732e0001a9c"
+          },
+          {
+            "id": "8e1b8cdd0992d6a603c4a27c313caadd40a1d4e0d58be3c3844905c521fdb83c",
+            "sourceIndex": 11753,
+            "from": 1867,
+            "to": 1867,
+            "geometryId": "e06438655e227d688df77c4be6421669399c355e0283525306e7fbf7901ccb1f"
+          }
+        ]
+      },
+      {
+        "old": "0458e6b4ab215f196aecc4f4262ddb84e48175c53c15a62afc49b29495315894",
+        "new": [
+          {
+            "id": "a10c9160a5f1783843a8b5cbf91fac28154f7dcb3d805243037aa16b64c0eee4",
+            "sourceIndex": 11805,
+            "from": 1866,
+            "to": 1866,
+            "geometryId": "a130a4d7c5e35006c7531a70e6acc50282920bee734c5d3f631dd995522658d4"
+          },
+          {
+            "id": "6c7a7371919abfc310f3e69998c5e2ed2f9f09c473f9165448a24d4d1a1b34ab",
+            "sourceIndex": 11805,
+            "from": 1867,
+            "to": 1867,
+            "geometryId": "6237e3124a89c298eb05dd46346b86e17fc5e3e1895bc9d754a0f39e7dc6803b"
+          }
+        ]
+      }
+    ],
+    "newIDsAbsentInSixth": {
+      "e06438655e227d688df77c4be6421669399c355e0283525306e7fbf7901ccb1f": [],
+      "6237e3124a89c298eb05dd46346b86e17fc5e3e1895bc9d754a0f39e7dc6803b": [],
+      "e3a80f4a1e17848e80e89ee8eb16c7b64446e7d5df3005dc34a415c4a2d81514": []
+    }
+  },
+  "expectedCounters": {
+    "revisions": 2,
+    "reviewedNames": 0,
+    "rejectedRevisions": 0,
+    "uniqueGeometries": 3,
+    "newVisibleIDs": 2,
+    "newPendingIds": 1,
+    "oldGeometryIDsRetainedInEarlierYears": 2,
+    "newOpenTerritorialRegionYears": 1,
+    "newOpenTerritorialSourceYears": 1,
+    "newLocatorAnnualCards": 1,
+    "transferredExactComponents": 21
+  },
+  "verification": {
+    "baseline": "actual generated sixth, 79 packs",
+    "focused": "Alaska: 21 exact source parts transferred (5 positive-longitude Aleutian cells), 1 literal mainland issue open, 1 historic locator, 133 active raw sovereign rows checked, exact full union preserved, 28 point checks over 7 calendar years, all unrelated rows unchanged. Actual production gate and annual map adapter PASS.",
+    "mainPatchApplyCheck": "PASS original on current root; rebased PASS after Fort Ross in isolated mirror",
+    "negativeGates": "wrong QID, wrong donor part count, consumed donor component, excluded later witness, conflicting prior transfer, synthetic third sovereign overlap -> fail closed; actual positive raw witnesses and 133 active sovereign source rows tested. Exact annual comparisons 1863–69; 28 anchor-year cases; all other source/geometry/coverage/rejections unchanged.",
+    "UI": "Actual historicalUnresolvedRegions and mapFeaturePath; source JSX default visible unresolved interior+outline click/keyboard and provenance card. Not a real Chromium run.",
+    "globalLedger": "Additional discovery outside fixed 6524 original ledger, one open source+region year; companion included after Fort Ross, strict pin and 21 successors. Full generator not run independently.",
+    "test": "node scripts/test-lektrus-russia-alaska-1867.mjs RAW PREVIOUS [NEXT]"
+  },
+  "patchHistory": {
+    "original": "cf7a387cf890433904aa4ab86b28e17989f7bcc0485f54bfc38def66f324abe9",
+    "originalLedgerCompanion": "a041c1c3968bb832c1ae21f67713b600993c2b1790ec4e7827b0fcf23c374fd8",
+    "rebasedAfterFortRossCombined": "d68526dc2ef55340e853fab4157274540bc922ab2626de0fd1ce9bd8c9c43660"
+  },
+  "patchSha256": "d68526dc2ef55340e853fab4157274540bc922ab2626de0fd1ce9bd8c9c43660"
+}

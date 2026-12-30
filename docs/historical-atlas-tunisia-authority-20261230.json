@@ -1,0 +1,1998 @@
+{
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "targetScope": "political-authority labels only, not change of territory, local consent or uniform direct colonial control",
+  "records": [
+    {
+      "id": "c1bb09a09cd701c6654e544c053977756a6be6a5a9441e390bf0e9c4c6080152",
+      "sourceIndex": 11990,
+      "sourceName": "Beylik of Tunis",
+      "sourceWikidata": "Q4899891",
+      "sourceFrom": 1880,
+      "sourceTo": 1884,
+      "geometryId": "3eef7f7ca55c6d346b63685268d7c351740a3011237da03e532a24638f4a4a4b",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "entityId": "f142dc0b3bee5b3e78ac791dd3e94a0e8b27d584cd55647e0d3945bada787a6c",
+      "name": "Beylik of Tunis",
+      "nameStatus": "candidate",
+      "components": [],
+      "memberOf": [],
+      "sourceSeshatId": "",
+      "sourceWikipedia": "Beylik of Tunis"
+    },
+    {
+      "id": "df1cf4f439fb702123af1736a4da2824085e31d3ee0c85b72e4cd1df1a01d58a",
+      "sourceIndex": 13157,
+      "sourceName": "Republic of Tunisia",
+      "sourceWikidata": "Q948",
+      "sourceFrom": 1956,
+      "sourceTo": 1957,
+      "geometryId": "8c73c120e2893b3f201c72cd34060a66b15036eb0eb6c49b1b2ad9f2f7163f35",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "entityId": "126113c6fcd4ce4ee02f1d4368de0627a935507e019b918daad51285311ecbf3",
+      "name": "Republic of Tunisia",
+      "nameStatus": "candidate",
+      "components": [],
+      "memberOf": [],
+      "sourceSeshatId": "tn_tunisia_rep",
+      "sourceWikipedia": "Tunisia"
+    }
+  ],
+  "targets": [
+    {
+      "year": 1881,
+      "sourceIndex": 11990,
+      "revisionId": "c1bb09a09cd701c6654e544c053977756a6be6a5a9441e390bf0e9c4c6080152",
+      "entityId": "f142dc0b3bee5b3e78ac791dd3e94a0e8b27d584cd55647e0d3945bada787a6c",
+      "geometryId": "3eef7f7ca55c6d346b63685268d7c351740a3011237da03e532a24638f4a4a4b",
+      "geosAreaDegreeSquared": 8.698535066618206,
+      "polygonComponents": 1,
+      "bounds": [
+        7.924595355987549,
+        32.493072509765625,
+        11.540922164916992,
+        37.3193473815918
+      ],
+      "tunisCityCovered": true,
+      "positiveAreaOverlaps": [],
+      "labelRu": "Тунисское бейство (французский протекторат с 12 мая)"
+    },
+    {
+      "year": 1882,
+      "sourceIndex": 11990,
+      "revisionId": "c1bb09a09cd701c6654e544c053977756a6be6a5a9441e390bf0e9c4c6080152",
+      "entityId": "f142dc0b3bee5b3e78ac791dd3e94a0e8b27d584cd55647e0d3945bada787a6c",
+      "geometryId": "3eef7f7ca55c6d346b63685268d7c351740a3011237da03e532a24638f4a4a4b",
+      "geosAreaDegreeSquared": 8.698535066618206,
+      "polygonComponents": 1,
+      "bounds": [
+        7.924595355987549,
+        32.493072509765625,
+        11.540922164916992,
+        37.3193473815918
+      ],
+      "tunisCityCovered": true,
+      "positiveAreaOverlaps": [],
+      "labelRu": "Тунисское бейство (французский протекторат)"
+    },
+    {
+      "year": 1883,
+      "sourceIndex": 11990,
+      "revisionId": "c1bb09a09cd701c6654e544c053977756a6be6a5a9441e390bf0e9c4c6080152",
+      "entityId": "f142dc0b3bee5b3e78ac791dd3e94a0e8b27d584cd55647e0d3945bada787a6c",
+      "geometryId": "3eef7f7ca55c6d346b63685268d7c351740a3011237da03e532a24638f4a4a4b",
+      "geosAreaDegreeSquared": 8.698535066618206,
+      "polygonComponents": 1,
+      "bounds": [
+        7.924595355987549,
+        32.493072509765625,
+        11.540922164916992,
+        37.3193473815918
+      ],
+      "tunisCityCovered": true,
+      "positiveAreaOverlaps": [],
+      "labelRu": "Тунисское бейство (протекторат; Конвенция Ла-Марса 8 июня)"
+    },
+    {
+      "year": 1884,
+      "sourceIndex": 11990,
+      "revisionId": "c1bb09a09cd701c6654e544c053977756a6be6a5a9441e390bf0e9c4c6080152",
+      "entityId": "f142dc0b3bee5b3e78ac791dd3e94a0e8b27d584cd55647e0d3945bada787a6c",
+      "geometryId": "3eef7f7ca55c6d346b63685268d7c351740a3011237da03e532a24638f4a4a4b",
+      "geosAreaDegreeSquared": 8.698535066618206,
+      "polygonComponents": 1,
+      "bounds": [
+        7.924595355987549,
+        32.493072509765625,
+        11.540922164916992,
+        37.3193473815918
+      ],
+      "tunisCityCovered": true,
+      "positiveAreaOverlaps": [],
+      "labelRu": "Тунисское бейство (французский протекторат после Ла-Марса)"
+    },
+    {
+      "year": 1956,
+      "sourceIndex": 13157,
+      "revisionId": "df1cf4f439fb702123af1736a4da2824085e31d3ee0c85b72e4cd1df1a01d58a",
+      "entityId": "126113c6fcd4ce4ee02f1d4368de0627a935507e019b918daad51285311ecbf3",
+      "geometryId": "8c73c120e2893b3f201c72cd34060a66b15036eb0eb6c49b1b2ad9f2f7163f35",
+      "geosAreaDegreeSquared": 14.805090920607654,
+      "polygonComponents": 1,
+      "bounds": [
+        7.543715476989746,
+        30.307893753051758,
+        11.615853309631348,
+        37.3193473815918
+      ],
+      "tunisCityCovered": true,
+      "positiveAreaOverlaps": [],
+      "labelRu": "Тунис (независимость с 20 марта; бейская монархия)"
+    },
+    {
+      "year": 1957,
+      "sourceIndex": 13157,
+      "revisionId": "df1cf4f439fb702123af1736a4da2824085e31d3ee0c85b72e4cd1df1a01d58a",
+      "entityId": "126113c6fcd4ce4ee02f1d4368de0627a935507e019b918daad51285311ecbf3",
+      "geometryId": "8c73c120e2893b3f201c72cd34060a66b15036eb0eb6c49b1b2ad9f2f7163f35",
+      "geosAreaDegreeSquared": 14.805090920607654,
+      "polygonComponents": 1,
+      "bounds": [
+        7.543715476989746,
+        30.307893753051758,
+        11.615853309631348,
+        37.3193473815918
+      ],
+      "tunisCityCovered": true,
+      "positiveAreaOverlaps": [],
+      "labelRu": "Тунис (монархия → республика 25 июля)"
+    }
+  ],
+  "controlYears": [
+    {
+      "year": 1879,
+      "sourceIndex": 11884,
+      "revisionId": "1379b3823763b3c135ce297363da95efead02c9cc70c762ea23fac2832c3d269",
+      "entityId": "f142dc0b3bee5b3e78ac791dd3e94a0e8b27d584cd55647e0d3945bada787a6c",
+      "geometryId": "3eef7f7ca55c6d346b63685268d7c351740a3011237da03e532a24638f4a4a4b",
+      "geosAreaDegreeSquared": 8.698535066618206,
+      "polygonComponents": 1,
+      "bounds": [
+        7.924595355987549,
+        32.493072509765625,
+        11.540922164916992,
+        37.3193473815918
+      ],
+      "tunisCityCovered": true,
+      "positiveAreaOverlaps": [],
+      "name": "Beylik of Tunis"
+    },
+    {
+      "year": 1880,
+      "sourceIndex": 11990,
+      "revisionId": "c1bb09a09cd701c6654e544c053977756a6be6a5a9441e390bf0e9c4c6080152",
+      "entityId": "f142dc0b3bee5b3e78ac791dd3e94a0e8b27d584cd55647e0d3945bada787a6c",
+      "geometryId": "3eef7f7ca55c6d346b63685268d7c351740a3011237da03e532a24638f4a4a4b",
+      "geosAreaDegreeSquared": 8.698535066618206,
+      "polygonComponents": 1,
+      "bounds": [
+        7.924595355987549,
+        32.493072509765625,
+        11.540922164916992,
+        37.3193473815918
+      ],
+      "tunisCityCovered": true,
+      "positiveAreaOverlaps": [],
+      "name": "Beylik of Tunis"
+    },
+    {
+      "year": 1958,
+      "sourceIndex": 13199,
+      "revisionId": "d09d640187a9198bab169012381a71b67bbf6b04683c959950848a911831cbc6",
+      "entityId": "126113c6fcd4ce4ee02f1d4368de0627a935507e019b918daad51285311ecbf3",
+      "geometryId": "c7bc8b13ced6a2c70694dcb10d06c19ceb0129f57733fbf6494422fe19407a63",
+      "geosAreaDegreeSquared": 14.8226391034068,
+      "polygonComponents": 1,
+      "bounds": [
+        7.543715476989746,
+        30.307893753051758,
+        11.615853309631348,
+        37.3193473815918
+      ],
+      "tunisCityCovered": true,
+      "positiveAreaOverlaps": [],
+      "name": "Republic of Tunisia"
+    }
+  ],
+  "aggregateCoverage": [
+    {
+      "year": 1885,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12028,
+          "id": "4a029d9c11a158ca2e909a8889cfdc3c802ee686c7ad639b00bb0e3ca1760e04",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "fefabbb3e984f6b39fce0dd9b0045451af60524bbe0aa8bdd4c33d8a7476ee2e"
+        },
+        {
+          "sourceIndex": 12045,
+          "id": "98a69885708d775107f48c415aa6a21ddf22cb4f2776e170bbe7c92df916ffab",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "0957ecb24c3a7a5d8c5d18a3f6da704334a0c6d1966e6f54d20e798900a7a24c"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1886,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12028,
+          "id": "be8f3b1cdb396fc283893615726c4f795e13c8f7ee9307bfafd2e0ccdc84492b",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "0943c1f28fb6b28c39b0f79759e9c2992001513058e0dc51fb2a07399fcd2ae5"
+        },
+        {
+          "sourceIndex": 12045,
+          "id": "385588abaca319248477d085a2d2001232cc01327975746b74d7f433484a4f57",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "0957ecb24c3a7a5d8c5d18a3f6da704334a0c6d1966e6f54d20e798900a7a24c"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1887,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12028,
+          "id": "2b98d20b427e7294acf463ca6de0ed67ebbe2ff2ebf2d3d87d457824be08384e",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "0943c1f28fb6b28c39b0f79759e9c2992001513058e0dc51fb2a07399fcd2ae5"
+        },
+        {
+          "sourceIndex": 12045,
+          "id": "385588abaca319248477d085a2d2001232cc01327975746b74d7f433484a4f57",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "0957ecb24c3a7a5d8c5d18a3f6da704334a0c6d1966e6f54d20e798900a7a24c"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1888,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12028,
+          "id": "2b98d20b427e7294acf463ca6de0ed67ebbe2ff2ebf2d3d87d457824be08384e",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "0943c1f28fb6b28c39b0f79759e9c2992001513058e0dc51fb2a07399fcd2ae5"
+        },
+        {
+          "sourceIndex": 12045,
+          "id": "385588abaca319248477d085a2d2001232cc01327975746b74d7f433484a4f57",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "0957ecb24c3a7a5d8c5d18a3f6da704334a0c6d1966e6f54d20e798900a7a24c"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1889,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12028,
+          "id": "2b98d20b427e7294acf463ca6de0ed67ebbe2ff2ebf2d3d87d457824be08384e",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "0943c1f28fb6b28c39b0f79759e9c2992001513058e0dc51fb2a07399fcd2ae5"
+        },
+        {
+          "sourceIndex": 12045,
+          "id": "385588abaca319248477d085a2d2001232cc01327975746b74d7f433484a4f57",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "0957ecb24c3a7a5d8c5d18a3f6da704334a0c6d1966e6f54d20e798900a7a24c"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1890,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12081,
+          "id": "f7dc83b2d1a84ddae0830d64f0cdfcd6de42ce0fbad2c205a90c7379ebc651dc",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "3eb98cb9deabb43e57907333194c7a11a1ca9a614387d5997b8f2af2856ffdc2"
+        },
+        {
+          "sourceIndex": 12092,
+          "id": "dacb3274fed092a15690e5659da4262524776f2e2c2fcf99ddbc2fc6921e8b2a",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "878a51b351dc644b5fb9f92b906ea684a79b6c845632d2b37509f933d33c082a"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1891,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12081,
+          "id": "f7dc83b2d1a84ddae0830d64f0cdfcd6de42ce0fbad2c205a90c7379ebc651dc",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "3eb98cb9deabb43e57907333194c7a11a1ca9a614387d5997b8f2af2856ffdc2"
+        },
+        {
+          "sourceIndex": 12092,
+          "id": "dacb3274fed092a15690e5659da4262524776f2e2c2fcf99ddbc2fc6921e8b2a",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "878a51b351dc644b5fb9f92b906ea684a79b6c845632d2b37509f933d33c082a"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1892,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12081,
+          "id": "f7dc83b2d1a84ddae0830d64f0cdfcd6de42ce0fbad2c205a90c7379ebc651dc",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "3eb98cb9deabb43e57907333194c7a11a1ca9a614387d5997b8f2af2856ffdc2"
+        },
+        {
+          "sourceIndex": 12092,
+          "id": "dacb3274fed092a15690e5659da4262524776f2e2c2fcf99ddbc2fc6921e8b2a",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "878a51b351dc644b5fb9f92b906ea684a79b6c845632d2b37509f933d33c082a"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1893,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12081,
+          "id": "f7dc83b2d1a84ddae0830d64f0cdfcd6de42ce0fbad2c205a90c7379ebc651dc",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "3eb98cb9deabb43e57907333194c7a11a1ca9a614387d5997b8f2af2856ffdc2"
+        },
+        {
+          "sourceIndex": 12092,
+          "id": "dacb3274fed092a15690e5659da4262524776f2e2c2fcf99ddbc2fc6921e8b2a",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "878a51b351dc644b5fb9f92b906ea684a79b6c845632d2b37509f933d33c082a"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1894,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12081,
+          "id": "f7dc83b2d1a84ddae0830d64f0cdfcd6de42ce0fbad2c205a90c7379ebc651dc",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "3eb98cb9deabb43e57907333194c7a11a1ca9a614387d5997b8f2af2856ffdc2"
+        },
+        {
+          "sourceIndex": 12092,
+          "id": "dacb3274fed092a15690e5659da4262524776f2e2c2fcf99ddbc2fc6921e8b2a",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "878a51b351dc644b5fb9f92b906ea684a79b6c845632d2b37509f933d33c082a"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1895,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12115,
+          "id": "741e7d12e14e0c4842d28e0891beb88690c9347dc6726619d9521acea8c285fa",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "5ff8208ba871f08d3be24fb0642eb6d8b2f09f7ed6582374b6b1c8ca065b0ed5"
+        },
+        {
+          "sourceIndex": 12124,
+          "id": "9a58c220ad60746490854150c06f7a036c3f618a58b91d2a06c94ed3f98086bb",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "11507fb365e294aae6ef152d2ca93d7b66f55bf0074b0a1f04a6e431bd4b37ef"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1896,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12115,
+          "id": "741e7d12e14e0c4842d28e0891beb88690c9347dc6726619d9521acea8c285fa",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "5ff8208ba871f08d3be24fb0642eb6d8b2f09f7ed6582374b6b1c8ca065b0ed5"
+        },
+        {
+          "sourceIndex": 12124,
+          "id": "9a58c220ad60746490854150c06f7a036c3f618a58b91d2a06c94ed3f98086bb",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "11507fb365e294aae6ef152d2ca93d7b66f55bf0074b0a1f04a6e431bd4b37ef"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1897,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12115,
+          "id": "741e7d12e14e0c4842d28e0891beb88690c9347dc6726619d9521acea8c285fa",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "5ff8208ba871f08d3be24fb0642eb6d8b2f09f7ed6582374b6b1c8ca065b0ed5"
+        },
+        {
+          "sourceIndex": 12124,
+          "id": "9a58c220ad60746490854150c06f7a036c3f618a58b91d2a06c94ed3f98086bb",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "11507fb365e294aae6ef152d2ca93d7b66f55bf0074b0a1f04a6e431bd4b37ef"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1898,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12156,
+          "id": "b26062ea507d742b56a200f65c319186d82ff3d53e400ea6eaac347209e552cd",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "63d4014f546ecf4e2f22fdbfc611a636f2dd4a77cfa023b3096039abba3f9fff"
+        },
+        {
+          "sourceIndex": 12165,
+          "id": "3e360ec692ca7ec04e805255c92727c6acf23ce699befd2e48a05e67a7ae9254",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "87fa4e19d047ac235f7d504bf7d9b94d73d6d1bcbf3ead0c8c518a8f663a5570"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1899,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12156,
+          "id": "b26062ea507d742b56a200f65c319186d82ff3d53e400ea6eaac347209e552cd",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "63d4014f546ecf4e2f22fdbfc611a636f2dd4a77cfa023b3096039abba3f9fff"
+        },
+        {
+          "sourceIndex": 12165,
+          "id": "3e360ec692ca7ec04e805255c92727c6acf23ce699befd2e48a05e67a7ae9254",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "87fa4e19d047ac235f7d504bf7d9b94d73d6d1bcbf3ead0c8c518a8f663a5570"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1900,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12202,
+          "id": "b84a18e977fda94fc7d47ff3f229e25c4ff935cbe652b3bd8da95d7e7785a6d0",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "8ac21cfb61a5e1e6c19974b683cb927bb088d17084cc73207e48925249849488"
+        },
+        {
+          "sourceIndex": 12212,
+          "id": "9beb9fd65ed5d11fc10a705e5b2729785ed87d8345e03f0c672e27bfa35f136a",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "3e30825b223caada559ef1cf3aede6a51ebc6959c966635f4d9e652af0da03f6"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1901,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12202,
+          "id": "b84a18e977fda94fc7d47ff3f229e25c4ff935cbe652b3bd8da95d7e7785a6d0",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "8ac21cfb61a5e1e6c19974b683cb927bb088d17084cc73207e48925249849488"
+        },
+        {
+          "sourceIndex": 12212,
+          "id": "9beb9fd65ed5d11fc10a705e5b2729785ed87d8345e03f0c672e27bfa35f136a",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "3e30825b223caada559ef1cf3aede6a51ebc6959c966635f4d9e652af0da03f6"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1902,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12202,
+          "id": "b84a18e977fda94fc7d47ff3f229e25c4ff935cbe652b3bd8da95d7e7785a6d0",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "8ac21cfb61a5e1e6c19974b683cb927bb088d17084cc73207e48925249849488"
+        },
+        {
+          "sourceIndex": 12212,
+          "id": "9beb9fd65ed5d11fc10a705e5b2729785ed87d8345e03f0c672e27bfa35f136a",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "3e30825b223caada559ef1cf3aede6a51ebc6959c966635f4d9e652af0da03f6"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1903,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12202,
+          "id": "b84a18e977fda94fc7d47ff3f229e25c4ff935cbe652b3bd8da95d7e7785a6d0",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "8ac21cfb61a5e1e6c19974b683cb927bb088d17084cc73207e48925249849488"
+        },
+        {
+          "sourceIndex": 12212,
+          "id": "9beb9fd65ed5d11fc10a705e5b2729785ed87d8345e03f0c672e27bfa35f136a",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "3e30825b223caada559ef1cf3aede6a51ebc6959c966635f4d9e652af0da03f6"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1904,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12202,
+          "id": "b84a18e977fda94fc7d47ff3f229e25c4ff935cbe652b3bd8da95d7e7785a6d0",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "8ac21cfb61a5e1e6c19974b683cb927bb088d17084cc73207e48925249849488"
+        },
+        {
+          "sourceIndex": 12212,
+          "id": "9beb9fd65ed5d11fc10a705e5b2729785ed87d8345e03f0c672e27bfa35f136a",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "3e30825b223caada559ef1cf3aede6a51ebc6959c966635f4d9e652af0da03f6"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1905,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12216,
+          "id": "3cc43559bcea03ff3ad358c32e0a613e49e968d557296999a8833c7238f957d8",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "58a46d366e251053afc5c4165861e11835ad194d750ba061cbfb2d0416b8a3a9"
+        },
+        {
+          "sourceIndex": 12228,
+          "id": "f47b5d08fdc7a013ce6d58c0b95ac19a55e7a5020cba5fbb3cadd65c480f0c51",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "590727a6c3501c27c13b45dd43cbe61b9b1f3cfd944b7e13d95946889ee45823"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1906,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12216,
+          "id": "3cc43559bcea03ff3ad358c32e0a613e49e968d557296999a8833c7238f957d8",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "58a46d366e251053afc5c4165861e11835ad194d750ba061cbfb2d0416b8a3a9"
+        },
+        {
+          "sourceIndex": 12228,
+          "id": "f47b5d08fdc7a013ce6d58c0b95ac19a55e7a5020cba5fbb3cadd65c480f0c51",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "590727a6c3501c27c13b45dd43cbe61b9b1f3cfd944b7e13d95946889ee45823"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1907,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12216,
+          "id": "3cc43559bcea03ff3ad358c32e0a613e49e968d557296999a8833c7238f957d8",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "58a46d366e251053afc5c4165861e11835ad194d750ba061cbfb2d0416b8a3a9"
+        },
+        {
+          "sourceIndex": 12228,
+          "id": "f47b5d08fdc7a013ce6d58c0b95ac19a55e7a5020cba5fbb3cadd65c480f0c51",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "590727a6c3501c27c13b45dd43cbe61b9b1f3cfd944b7e13d95946889ee45823"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1908,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12228,
+          "id": "190d522e0f7478fdb93cde52124997d0d996913656668f4a44be0d4b561282d3",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "590727a6c3501c27c13b45dd43cbe61b9b1f3cfd944b7e13d95946889ee45823"
+        },
+        {
+          "sourceIndex": 12263,
+          "id": "b8b5971444ae9f7ec40f3e687361a30a7c5326ca0dfeae3130e7bb1929cb3dac",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "828c67fb88f9bd231212394f16033c9c01e76388c44adb515f3b16faefdae940"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1909,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12228,
+          "id": "190d522e0f7478fdb93cde52124997d0d996913656668f4a44be0d4b561282d3",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "590727a6c3501c27c13b45dd43cbe61b9b1f3cfd944b7e13d95946889ee45823"
+        },
+        {
+          "sourceIndex": 12263,
+          "id": "b8b5971444ae9f7ec40f3e687361a30a7c5326ca0dfeae3130e7bb1929cb3dac",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "828c67fb88f9bd231212394f16033c9c01e76388c44adb515f3b16faefdae940"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1910,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12228,
+          "id": "190d522e0f7478fdb93cde52124997d0d996913656668f4a44be0d4b561282d3",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "590727a6c3501c27c13b45dd43cbe61b9b1f3cfd944b7e13d95946889ee45823"
+        },
+        {
+          "sourceIndex": 12263,
+          "id": "b8b5971444ae9f7ec40f3e687361a30a7c5326ca0dfeae3130e7bb1929cb3dac",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "828c67fb88f9bd231212394f16033c9c01e76388c44adb515f3b16faefdae940"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1911,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12282,
+          "id": "d3c817d94aa1d9589b462f7a33576d2042e19a44c975d737eac8ca4c9a5ba874",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "9fc6db320368d39a49a9f24d9c182282739ea57b3e38e3180395a8e386b4eead"
+        },
+        {
+          "sourceIndex": 12292,
+          "id": "23f8458db39af4ae6e4e266f79291189f16ec1e030cbef551b076a4318b81067",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "50a38b11f9fe2eee4c679a18030b2c67f69d91f88010b413ecd3c3e41dec6994"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1912,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12319,
+          "id": "459b0d1f3ed9dbb71f48cc5c58f41ea400f603e1a36338ac5b02359892aa66f1",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "e4581704d91209aff0b6a5996432598b5d852b68853cb33bc6c5725d910c1657"
+        },
+        {
+          "sourceIndex": 12325,
+          "id": "009cc3c12a167f6013b212d33ec649c0caa64673e8c66522e92e86a254c2eea8",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "1fc411739b265b04655ab872c1a46cdcb6494faaf5b13030cf1720dae94e7b31"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1913,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12319,
+          "id": "459b0d1f3ed9dbb71f48cc5c58f41ea400f603e1a36338ac5b02359892aa66f1",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "e4581704d91209aff0b6a5996432598b5d852b68853cb33bc6c5725d910c1657"
+        },
+        {
+          "sourceIndex": 12325,
+          "id": "009cc3c12a167f6013b212d33ec649c0caa64673e8c66522e92e86a254c2eea8",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "1fc411739b265b04655ab872c1a46cdcb6494faaf5b13030cf1720dae94e7b31"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1914,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12319,
+          "id": "459b0d1f3ed9dbb71f48cc5c58f41ea400f603e1a36338ac5b02359892aa66f1",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "e4581704d91209aff0b6a5996432598b5d852b68853cb33bc6c5725d910c1657"
+        },
+        {
+          "sourceIndex": 12325,
+          "id": "009cc3c12a167f6013b212d33ec649c0caa64673e8c66522e92e86a254c2eea8",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "1fc411739b265b04655ab872c1a46cdcb6494faaf5b13030cf1720dae94e7b31"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1915,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12375,
+          "id": "98613c784bf88fefb9a555341379d5b176d8ea6fc6cb65f90183fc258b533c34",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "c6295b06f55105924afdaa08ff278d23c1c26b752b8a68edb621f65f6c41c59e"
+        },
+        {
+          "sourceIndex": 12381,
+          "id": "2fe53da2caef48b6d4c644848876a21d91fb58cb9423253a53c838c0a01b696a",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "203127a579f55c25815845e9898b0fe5b5e507ecd4cd11e97a453cbaa2125fa7"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1916,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12392,
+          "id": "4a2c8a616b52aa431385bda0569e2d5f5dcfec47abd72549583156eeef3c49ee",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "6e211e9816cb1ac846919d3aafe2e61c939b92cf1dfc2c34da13aacf7fcab3ba"
+        },
+        {
+          "sourceIndex": 12398,
+          "id": "bd83a50dc7a49da6a1a389ee7cb2ca74dd779477d3f4cf444c28cd7fd2f8ca23",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "798c358296f536f6e1d5c15b1b0700548c0d54d36eb1fe83459532d1c40e7acb"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1917,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12417,
+          "id": "a8f0d1df0e1868b3eca18eb4e0c84142677bc59c7983db467119e8296f1e7621",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "0d93e4bf35c8801636be7fc671b327d38676486d9ddf948fdbc001f87d717ceb"
+        },
+        {
+          "sourceIndex": 12427,
+          "id": "8db9d7144b939e852304c1650b674a5a5537b918a25ff0fd8db769420c765d59",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "83984aac9d7d458afddfb9478f60af6e91b255f8898cd6dcafecfe612bc9dbc7"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1918,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12461,
+          "id": "3d28a83187a1bb135958a536dd6bdc6aa05dbcdca383a3500c8a825b8ff69fa5",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "377ea1540fd285476deb253f303505a7f7208ef057b39eaca3cc967a8f0aa4a3"
+        },
+        {
+          "sourceIndex": 12470,
+          "id": "3358fccb912d6589d150ffd5a4bdd28960c36531bdb138a5150a55bcb683b9f4",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "6e211e9816cb1ac846919d3aafe2e61c939b92cf1dfc2c34da13aacf7fcab3ba"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1919,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12470,
+          "id": "3358fccb912d6589d150ffd5a4bdd28960c36531bdb138a5150a55bcb683b9f4",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "6e211e9816cb1ac846919d3aafe2e61c939b92cf1dfc2c34da13aacf7fcab3ba"
+        },
+        {
+          "sourceIndex": 12508,
+          "id": "f833e97c6175acf75b7c2b72c8636b49454185020104ab3e77d6a1f21357f6a9",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "6cc84ef11d2831a343063f117ea82730fdc337d83fadbe6bfde920d669a2e4bf"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1920,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12534,
+          "id": "41db874ed194174bf71e3bb331265363f101496cfcd9b8aee8bc56263a5d0f24",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "1f66f10663152834c5949a114393e35edacddbe1c8612725e0f5cc9153cf23f2"
+        },
+        {
+          "sourceIndex": 12546,
+          "id": "c4bee9f78255e2f5d85b7f556b7d0bd644a6b810469f87b62eb63c4d2403a1be",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "efc3fef4ea5ae1f1f64c802f8ba8fe8a28245a58d7577155fe62013ca36e2344"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1921,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12534,
+          "id": "41db874ed194174bf71e3bb331265363f101496cfcd9b8aee8bc56263a5d0f24",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "1f66f10663152834c5949a114393e35edacddbe1c8612725e0f5cc9153cf23f2"
+        },
+        {
+          "sourceIndex": 12546,
+          "id": "c4bee9f78255e2f5d85b7f556b7d0bd644a6b810469f87b62eb63c4d2403a1be",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "efc3fef4ea5ae1f1f64c802f8ba8fe8a28245a58d7577155fe62013ca36e2344"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1922,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12554,
+          "id": "bdc91f761c64d92bdc684b04bf6a2b9c411d81b589a2835af0b9ef75a36b1155",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "2259571aa482fc30dc6c62b01ebc9d35f09f3cbf880174966724e7186ee9a7f1"
+        },
+        {
+          "sourceIndex": 12561,
+          "id": "cd6e08085f930d3d4fac0e00c2b5af5ef34f3a91f7bc5ddac2bd0a76c0093b44",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "b2edcc6935d43b9e95ef9b68131392a02317ab86a5df10a4d8c089c9d715da9a"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1923,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12554,
+          "id": "bdc91f761c64d92bdc684b04bf6a2b9c411d81b589a2835af0b9ef75a36b1155",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "2259571aa482fc30dc6c62b01ebc9d35f09f3cbf880174966724e7186ee9a7f1"
+        },
+        {
+          "sourceIndex": 12561,
+          "id": "cd6e08085f930d3d4fac0e00c2b5af5ef34f3a91f7bc5ddac2bd0a76c0093b44",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "b2edcc6935d43b9e95ef9b68131392a02317ab86a5df10a4d8c089c9d715da9a"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1924,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12586,
+          "id": "4b7a115f30842fb472d3740f5582bf934d060a27a5f5a2adea2a4bc328cbf677",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "dea96cc7a2a6d8fd0a37cbfc0f90ac18f1d03fc10d417b4d5d35acb61e0ce62e"
+        },
+        {
+          "sourceIndex": 12596,
+          "id": "87f1f548eda185369f2c74f964338718c03ec021aa4d71bb6159d8bda1c17a9a",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "3471e561a690a0def80575069d6bf29114947be6be91014b576472c1c3c9f9b7"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1925,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12586,
+          "id": "4b7a115f30842fb472d3740f5582bf934d060a27a5f5a2adea2a4bc328cbf677",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "dea96cc7a2a6d8fd0a37cbfc0f90ac18f1d03fc10d417b4d5d35acb61e0ce62e"
+        },
+        {
+          "sourceIndex": 12596,
+          "id": "87f1f548eda185369f2c74f964338718c03ec021aa4d71bb6159d8bda1c17a9a",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "3471e561a690a0def80575069d6bf29114947be6be91014b576472c1c3c9f9b7"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1926,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12633,
+          "id": "ff366dbf27c18152bf300488c581debaef1815962c92d93cf4509961480a9e55",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "6a4410bee8ab946a28cc9b4610e67a180be13baf8add63eff37b9a6af127ff1b"
+        },
+        {
+          "sourceIndex": 12640,
+          "id": "c4ac52c3c7197689cd06604e1af35c5065049041bf74dc4ebe7f3472f3fd3e04",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "efc3fef4ea5ae1f1f64c802f8ba8fe8a28245a58d7577155fe62013ca36e2344"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1927,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12640,
+          "id": "c4ac52c3c7197689cd06604e1af35c5065049041bf74dc4ebe7f3472f3fd3e04",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "efc3fef4ea5ae1f1f64c802f8ba8fe8a28245a58d7577155fe62013ca36e2344"
+        },
+        {
+          "sourceIndex": 12655,
+          "id": "577463793449ad5dbcf708ae1e1290af40cc1d870e308c78cdce969437fa5a35",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "f4423dbcc1aefaa1012a8ce426c21dcd69bfd8042b8543e4cf0f0bd345ae9aa3"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1928,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12640,
+          "id": "c4ac52c3c7197689cd06604e1af35c5065049041bf74dc4ebe7f3472f3fd3e04",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "efc3fef4ea5ae1f1f64c802f8ba8fe8a28245a58d7577155fe62013ca36e2344"
+        },
+        {
+          "sourceIndex": 12655,
+          "id": "577463793449ad5dbcf708ae1e1290af40cc1d870e308c78cdce969437fa5a35",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "f4423dbcc1aefaa1012a8ce426c21dcd69bfd8042b8543e4cf0f0bd345ae9aa3"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1929,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12640,
+          "id": "c4ac52c3c7197689cd06604e1af35c5065049041bf74dc4ebe7f3472f3fd3e04",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "efc3fef4ea5ae1f1f64c802f8ba8fe8a28245a58d7577155fe62013ca36e2344"
+        },
+        {
+          "sourceIndex": 12655,
+          "id": "577463793449ad5dbcf708ae1e1290af40cc1d870e308c78cdce969437fa5a35",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "f4423dbcc1aefaa1012a8ce426c21dcd69bfd8042b8543e4cf0f0bd345ae9aa3"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1930,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12682,
+          "id": "a51b8ecfb099d68c4d0651e948f7be392d6a8b814fcbfab6057a3e0cd46f4ca7",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "1f29912d22dc45e6e7c09c20b5670913f61db199fbd3ddf9c3a3da9870597669"
+        },
+        {
+          "sourceIndex": 12687,
+          "id": "340c61a406b6f19e2106958a32a83c6df9150a680431a3745b76bcdcbf4464ef",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "e0084cb44ed1aa92cb4f5f08669001141f45d68d759c56b3e49987fce042c764"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1931,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12682,
+          "id": "a51b8ecfb099d68c4d0651e948f7be392d6a8b814fcbfab6057a3e0cd46f4ca7",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "1f29912d22dc45e6e7c09c20b5670913f61db199fbd3ddf9c3a3da9870597669"
+        },
+        {
+          "sourceIndex": 12687,
+          "id": "340c61a406b6f19e2106958a32a83c6df9150a680431a3745b76bcdcbf4464ef",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "e0084cb44ed1aa92cb4f5f08669001141f45d68d759c56b3e49987fce042c764"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1932,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12713,
+          "id": "8a43392901fc68812694b0ec0dbfcaf9a6285143d3b1f95b835427d30ed6143b",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "486bfe12d4beb8aa65e12493e4fa4e7352bbaa65690f416134a83afcc814a301"
+        },
+        {
+          "sourceIndex": 12724,
+          "id": "1a824b878c4b93c96a195fac049b201e9f482e0b6341f543808abaa9fbb0fc87",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "164e439ed310b5202f09a2950a2fd7735d6e8de4b5e1ee2137dbb9f2698ad805"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1933,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12713,
+          "id": "8a43392901fc68812694b0ec0dbfcaf9a6285143d3b1f95b835427d30ed6143b",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "486bfe12d4beb8aa65e12493e4fa4e7352bbaa65690f416134a83afcc814a301"
+        },
+        {
+          "sourceIndex": 12724,
+          "id": "1a824b878c4b93c96a195fac049b201e9f482e0b6341f543808abaa9fbb0fc87",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "164e439ed310b5202f09a2950a2fd7735d6e8de4b5e1ee2137dbb9f2698ad805"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1934,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12713,
+          "id": "8a43392901fc68812694b0ec0dbfcaf9a6285143d3b1f95b835427d30ed6143b",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "486bfe12d4beb8aa65e12493e4fa4e7352bbaa65690f416134a83afcc814a301"
+        },
+        {
+          "sourceIndex": 12724,
+          "id": "1a824b878c4b93c96a195fac049b201e9f482e0b6341f543808abaa9fbb0fc87",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "164e439ed310b5202f09a2950a2fd7735d6e8de4b5e1ee2137dbb9f2698ad805"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1935,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12713,
+          "id": "8a43392901fc68812694b0ec0dbfcaf9a6285143d3b1f95b835427d30ed6143b",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "486bfe12d4beb8aa65e12493e4fa4e7352bbaa65690f416134a83afcc814a301"
+        },
+        {
+          "sourceIndex": 12724,
+          "id": "1a824b878c4b93c96a195fac049b201e9f482e0b6341f543808abaa9fbb0fc87",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "164e439ed310b5202f09a2950a2fd7735d6e8de4b5e1ee2137dbb9f2698ad805"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1936,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12741,
+          "id": "b63e9a483e077f0af6bccbe88534a4ab82386de85cd99fd123cf7d68cd7e5705",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "1c47aec4c82e12423be38991449249825e91f6bc33f2b3ed590c2d76ca4c85e3"
+        },
+        {
+          "sourceIndex": 12758,
+          "id": "e719b6d9b7efdf22a0c083e9253130492607d60247a51f3ac585912500957750",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "42b068da273d806a61ea9f8cd32af4bb02fffbc5b4cd994ed5409eb02ec73fb7"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1937,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12741,
+          "id": "b63e9a483e077f0af6bccbe88534a4ab82386de85cd99fd123cf7d68cd7e5705",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "1c47aec4c82e12423be38991449249825e91f6bc33f2b3ed590c2d76ca4c85e3"
+        },
+        {
+          "sourceIndex": 12758,
+          "id": "e719b6d9b7efdf22a0c083e9253130492607d60247a51f3ac585912500957750",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "42b068da273d806a61ea9f8cd32af4bb02fffbc5b4cd994ed5409eb02ec73fb7"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1938,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12758,
+          "id": "e719b6d9b7efdf22a0c083e9253130492607d60247a51f3ac585912500957750",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "42b068da273d806a61ea9f8cd32af4bb02fffbc5b4cd994ed5409eb02ec73fb7"
+        },
+        {
+          "sourceIndex": 12804,
+          "id": "a63728e7ac250dc5c5591fe0cfde7cafa24ebaf6f8759ccc9bd9e7f4734711e5",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "c2a98bb478dc6729f751a238a2ee5b139cd84b7a8644f6e4d031e9c155a2d8d4"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1939,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12758,
+          "id": "e719b6d9b7efdf22a0c083e9253130492607d60247a51f3ac585912500957750",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "42b068da273d806a61ea9f8cd32af4bb02fffbc5b4cd994ed5409eb02ec73fb7"
+        },
+        {
+          "sourceIndex": 12820,
+          "id": "7f0e46acbde4c57cb16fa730faad72be4a2b4867634665fb6f030ab7a22cb550",
+          "sourceName": "(French Third Republic)",
+          "name": "(French Third Republic)",
+          "role": "composite",
+          "entityId": "487d777280cced7fb81e53ab7e5023003696ee6ee96d9a5a21f0da50237d7f36",
+          "geometryId": "d30eadc21c7860eccd158087fbce3d25d64d75ff5a2872ae56ed5cf234842e82"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1940,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12834,
+          "id": "63a4bbb2fe7dff95e2f649b29f6132c6acb7fcfeaf1106eeca6e1935d3b1a5bb",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "b29b93b2b1b28e3e955c251c257cd757e3dbe45bd30b4d0c6fb19a635cad0e05"
+        },
+        {
+          "sourceIndex": 12841,
+          "id": "42df35790ec984dd89ab2dd9b32e0de4b2024b841af3a16db62a43e4d392e2a6",
+          "sourceName": "(Vichy France)",
+          "name": "(Vichy France)",
+          "role": "composite",
+          "entityId": "6c012c770023a85334150aa2138c7392f116a87e6032373776395a94eaf2dfb8",
+          "geometryId": "c77bc4fce8536f3167fff436b54ab85cff89845cfcc1809c6ea7fe3149734633"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1941,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12861,
+          "id": "331bdad3b3f8e8aee8c43b14eafe20f4c9f9205f6356fd39630c99c03f89b447",
+          "sourceName": "(Vichy France)",
+          "name": "(Vichy France)",
+          "role": "composite",
+          "entityId": "6c012c770023a85334150aa2138c7392f116a87e6032373776395a94eaf2dfb8",
+          "geometryId": "c36cb177fbf0a96ca7a078c46082c31ce7a6cd0f2adda4da6777f588bb3b4e47"
+        },
+        {
+          "sourceIndex": 12867,
+          "id": "78e50e26a692a35042635058c3dc3c79d35f07ce20c3b66227abfc96e43d62b2",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "f8b7bbf53bf60f180fcb94542688cd35a89254e0563f412ee0d6fd6919704c9b"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1942,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12890,
+          "id": "857531dc7ea102d0fa6fb7c9160da6e63f614ab8b826fc9a78a2cecd34703cc4",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "4927e3fabcc4224e99dbf8aaf427cac9ea34c7dd648c366af5b001336da18580"
+        },
+        {
+          "sourceIndex": 12898,
+          "id": "4d923494b75a70576d283fde5de29acc42aefe20c1f6e3808e19b2d61b5e2abe",
+          "sourceName": "(Vichy France)",
+          "name": "(Vichy France)",
+          "role": "composite",
+          "entityId": "6c012c770023a85334150aa2138c7392f116a87e6032373776395a94eaf2dfb8",
+          "geometryId": "c33d4be592fbae21a0fc97bc34aeb376c53721e3ace8da20919fd30cb27937d2"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1943,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12902,
+          "id": "1fcc5f8da8d4a7d558d2ca3e1f5f6978c50597908911b029004e77dd3eb756ee",
+          "sourceName": "Nazi Germany",
+          "name": "Nazi Germany",
+          "role": "polity",
+          "entityId": "c37c4c29fc38ee859d3bf7730138b50d67bffe7cc66c2164bd45efbc2bed6b36",
+          "geometryId": "fa20c7a261761490b6bf5d28038e0f779c46d301910987baa413e8aef1d66e5e"
+        }
+      ],
+      "separateTunisRecord": false,
+      "limitation": "Wartime source snapshot, not legal annexation or uniform year-round control; no geometry changed."
+    },
+    {
+      "year": 1944,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12932,
+          "id": "4e924cb131ca735b7a02e6fd14a342e978faf8da49420116a98f28aa49f28bc0",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "76e0aa61c7076adf4f64da869ede5f22ab2a83c0b1f7baccda8a9f7fa75a3135"
+        },
+        {
+          "sourceIndex": 12941,
+          "id": "93d777181c323eba918b70d727742f792608920db408afb1c6ccfe89ceb81e30",
+          "sourceName": "(Vichy France)",
+          "name": "(Provisional Government of the French Republic)",
+          "role": "composite",
+          "entityId": "8c994b5f5230880a7b57ba41324ac4439098a647de599a473186f1c2af766c8c",
+          "geometryId": "76e0aa61c7076adf4f64da869ede5f22ab2a83c0b1f7baccda8a9f7fa75a3135"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1945,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12969,
+          "id": "9d1034eaaef58632b85d22393ba886ff167be7c528f3ab1c55746bd65290f34f",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "0a2d34cb9c823794e106716497fdda1981bac4d3c74b527d62638343e4b69d27"
+        },
+        {
+          "sourceIndex": 12970,
+          "id": "5b4fc414eb7c5042f0c216fbfd8f982215a38d011e7ae73ad4658b08fcfeb36f",
+          "sourceName": "(French Fourth Republic)",
+          "name": "(Provisional Government of the French Republic)",
+          "role": "composite",
+          "entityId": "8c994b5f5230880a7b57ba41324ac4439098a647de599a473186f1c2af766c8c",
+          "geometryId": "745c632e723c4142d1bf5f6eebf4dafc28529c94757385b36093264e17ee5f30"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1946,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12981,
+          "id": "202f46be835903fb0eb8aac441f6a428d59f95079645c5e35547b5fa694428e3",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "0a2d34cb9c823794e106716497fdda1981bac4d3c74b527d62638343e4b69d27"
+        },
+        {
+          "sourceIndex": 12986,
+          "id": "7be7a74379e1ff2fedb097ae225f641d989e7012ac6a87fd078845de2dab9176",
+          "sourceName": "(French Fourth Republic)",
+          "name": "(French Fourth Republic)",
+          "role": "composite",
+          "entityId": "4198a7de6f24537c909e0dfba248d01da75b99a690ecaaac5b79b1e9b600ad5b",
+          "geometryId": "f6e6dfc65013acd2a97b8cf7b9e538de7bbf6835f8acf4aadfe02a08ea8d1f73"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1947,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12981,
+          "id": "202f46be835903fb0eb8aac441f6a428d59f95079645c5e35547b5fa694428e3",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "0a2d34cb9c823794e106716497fdda1981bac4d3c74b527d62638343e4b69d27"
+        },
+        {
+          "sourceIndex": 13031,
+          "id": "86c829ed1b08683fc6b52646380e8afb700c392620ffef1103dffe2ace100d73",
+          "sourceName": "(French Fourth Republic)",
+          "name": "(French Fourth Republic)",
+          "role": "composite",
+          "entityId": "4198a7de6f24537c909e0dfba248d01da75b99a690ecaaac5b79b1e9b600ad5b",
+          "geometryId": "2ccd1e8249dfe5532cc843d253ca9aa6cdc803bc36c599a92747fe17e30df953"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1948,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12981,
+          "id": "202f46be835903fb0eb8aac441f6a428d59f95079645c5e35547b5fa694428e3",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "0a2d34cb9c823794e106716497fdda1981bac4d3c74b527d62638343e4b69d27"
+        },
+        {
+          "sourceIndex": 13080,
+          "id": "986f09964beb4de6787614878c8ea4b209da4c1eefeb981528f88779d048ba96",
+          "sourceName": "(French Fourth Republic)",
+          "name": "(French Fourth Republic)",
+          "role": "composite",
+          "entityId": "4198a7de6f24537c909e0dfba248d01da75b99a690ecaaac5b79b1e9b600ad5b",
+          "geometryId": "33d2f63d1f51a47ce3aa35c2860f95e9d26b7421d21b43f982348fcf5bb5dc66"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1949,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12981,
+          "id": "202f46be835903fb0eb8aac441f6a428d59f95079645c5e35547b5fa694428e3",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "0a2d34cb9c823794e106716497fdda1981bac4d3c74b527d62638343e4b69d27"
+        },
+        {
+          "sourceIndex": 13098,
+          "id": "e3ac0d06b9c948f7db9793e318ffac721a0d5de76e3c8f4ad0df5a16de2f6766",
+          "sourceName": "(French Fourth Republic)",
+          "name": "(French Fourth Republic)",
+          "role": "composite",
+          "entityId": "4198a7de6f24537c909e0dfba248d01da75b99a690ecaaac5b79b1e9b600ad5b",
+          "geometryId": "3f4a126221e9fc75a9bd3d9d8c4ca04d86eef504d330207c49b2d807738bcb21"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1950,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12981,
+          "id": "202f46be835903fb0eb8aac441f6a428d59f95079645c5e35547b5fa694428e3",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "0a2d34cb9c823794e106716497fdda1981bac4d3c74b527d62638343e4b69d27"
+        },
+        {
+          "sourceIndex": 13114,
+          "id": "cfbc5d9854199e6fed2849d1b56be781cac220bcbcf8ca2f92e80dd1d1cd870d",
+          "sourceName": "(French Fourth Republic)",
+          "name": "(French Fourth Republic)",
+          "role": "composite",
+          "entityId": "4198a7de6f24537c909e0dfba248d01da75b99a690ecaaac5b79b1e9b600ad5b",
+          "geometryId": "96828f8c282322a01161300e8d0e011b036bf4ddd96d0b11aa8655cc1d022ddc"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1951,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12981,
+          "id": "202f46be835903fb0eb8aac441f6a428d59f95079645c5e35547b5fa694428e3",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "0a2d34cb9c823794e106716497fdda1981bac4d3c74b527d62638343e4b69d27"
+        },
+        {
+          "sourceIndex": 13114,
+          "id": "cfbc5d9854199e6fed2849d1b56be781cac220bcbcf8ca2f92e80dd1d1cd870d",
+          "sourceName": "(French Fourth Republic)",
+          "name": "(French Fourth Republic)",
+          "role": "composite",
+          "entityId": "4198a7de6f24537c909e0dfba248d01da75b99a690ecaaac5b79b1e9b600ad5b",
+          "geometryId": "96828f8c282322a01161300e8d0e011b036bf4ddd96d0b11aa8655cc1d022ddc"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1952,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 12981,
+          "id": "202f46be835903fb0eb8aac441f6a428d59f95079645c5e35547b5fa694428e3",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "0a2d34cb9c823794e106716497fdda1981bac4d3c74b527d62638343e4b69d27"
+        },
+        {
+          "sourceIndex": 13114,
+          "id": "cfbc5d9854199e6fed2849d1b56be781cac220bcbcf8ca2f92e80dd1d1cd870d",
+          "sourceName": "(French Fourth Republic)",
+          "name": "(French Fourth Republic)",
+          "role": "composite",
+          "entityId": "4198a7de6f24537c909e0dfba248d01da75b99a690ecaaac5b79b1e9b600ad5b",
+          "geometryId": "96828f8c282322a01161300e8d0e011b036bf4ddd96d0b11aa8655cc1d022ddc"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1953,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 13135,
+          "id": "4371f847d2d40144cd5a83de0f67220a34469173b43e153fbc417a68231d94f5",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "d18af8f9457a28c1fcae7b26d0a2ea483cb598016f62fe1367914da641382318"
+        },
+        {
+          "sourceIndex": 13137,
+          "id": "6c31fbe641c1028988b2304b6d0b67682849d1d11a1cbdc3f35a1ca115fc8fa1",
+          "sourceName": "(French Fourth Republic)",
+          "name": "(French Fourth Republic)",
+          "role": "composite",
+          "entityId": "4198a7de6f24537c909e0dfba248d01da75b99a690ecaaac5b79b1e9b600ad5b",
+          "geometryId": "e5a67b349e1dc32714a9e1a85761740ee14f1f75fc75144620b4659fff012aaf"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1954,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 13135,
+          "id": "4371f847d2d40144cd5a83de0f67220a34469173b43e153fbc417a68231d94f5",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "d18af8f9457a28c1fcae7b26d0a2ea483cb598016f62fe1367914da641382318"
+        },
+        {
+          "sourceIndex": 13137,
+          "id": "1151e7eb0ea92c7220cd93f5f695af018f2d0bbe123575388275084f4cf150f7",
+          "sourceName": "(French Fourth Republic)",
+          "name": "(French Fourth Republic)",
+          "role": "composite",
+          "entityId": "4198a7de6f24537c909e0dfba248d01da75b99a690ecaaac5b79b1e9b600ad5b",
+          "geometryId": "4d110a936185f476ca40e1eb507b5bfa68fbb4c0c3f7b285e02d5b975899cfaa"
+        }
+      ],
+      "separateTunisRecord": false
+    },
+    {
+      "year": 1955,
+      "tunisPointCoveredBy": [
+        {
+          "sourceIndex": 13135,
+          "id": "4371f847d2d40144cd5a83de0f67220a34469173b43e153fbc417a68231d94f5",
+          "sourceName": "French Africa",
+          "name": "French Africa",
+          "role": "polity",
+          "entityId": "2106e032c334e8f7a18a84e08a69876cf4d48223f4da6364317332520a5c9a19",
+          "geometryId": "d18af8f9457a28c1fcae7b26d0a2ea483cb598016f62fe1367914da641382318"
+        },
+        {
+          "sourceIndex": 13137,
+          "id": "488f40957552c375782b20e5b4456232eccf12b8731bddaa48834fcd495c2cb7",
+          "sourceName": "(French Fourth Republic)",
+          "name": "(French Fourth Republic)",
+          "role": "composite",
+          "entityId": "4198a7de6f24537c909e0dfba248d01da75b99a690ecaaac5b79b1e9b600ad5b",
+          "geometryId": "4d110a936185f476ca40e1eb507b5bfa68fbb4c0c3f7b285e02d5b975899cfaa"
+        }
+      ],
+      "separateTunisRecord": false
+    }
+  ],
+  "baselineBlocks": [
+    {
+      "from": 1876,
+      "to": 1888,
+      "file": "packs/91be34a8b8cbaa5f0a6d77d79231523801e02311c1926a20ae294f7daf930863.json",
+      "sha256": "91be34a8b8cbaa5f0a6d77d79231523801e02311c1926a20ae294f7daf930863"
+    },
+    {
+      "from": 1951,
+      "to": 1960,
+      "file": "packs/24a9573225851840afa97229d4444d36792c5737463d9f5be921fdb4e8d85226.json",
+      "sha256": "24a9573225851840afa97229d4444d36792c5737463d9f5be921fdb4e8d85226"
+    },
+    {
+      "from": 1889,
+      "to": 1900,
+      "file": "packs/f4e9d42711a9c46c18cca03a3664a1d99cb50f274129b4ca70cf0c098146da5d.json",
+      "sha256": "f4e9d42711a9c46c18cca03a3664a1d99cb50f274129b4ca70cf0c098146da5d"
+    },
+    {
+      "from": 1901,
+      "to": 1910,
+      "file": "packs/0dd534777208a816de053a3429cde578234a90371ce43835ae04d614ac983eb4.json",
+      "sha256": "0dd534777208a816de053a3429cde578234a90371ce43835ae04d614ac983eb4"
+    },
+    {
+      "from": 1911,
+      "to": 1915,
+      "file": "packs/4efc5f0e2b0715b5b309bba3b57869898926fd2a9ec44eb01193fd4fcd62d7a2.json",
+      "sha256": "4efc5f0e2b0715b5b309bba3b57869898926fd2a9ec44eb01193fd4fcd62d7a2"
+    },
+    {
+      "from": 1916,
+      "to": 1920,
+      "file": "packs/c634dccdca3816cb443cbd57536eae5548bcac3a475820e50d886192bd1118e9.json",
+      "sha256": "c634dccdca3816cb443cbd57536eae5548bcac3a475820e50d886192bd1118e9"
+    },
+    {
+      "from": 1921,
+      "to": 1930,
+      "file": "packs/641988845d0bbd7aaaa6ddcb0e07e527f61547738bd9a4d25eb2b50d6b3a30f6.json",
+      "sha256": "641988845d0bbd7aaaa6ddcb0e07e527f61547738bd9a4d25eb2b50d6b3a30f6"
+    },
+    {
+      "from": 1931,
+      "to": 1940,
+      "file": "packs/2e2c542a88e0d478b1ddbaba5eec3661895c088a2b1428030f6c6caedeebcb2c.json",
+      "sha256": "2e2c542a88e0d478b1ddbaba5eec3661895c088a2b1428030f6c6caedeebcb2c"
+    },
+    {
+      "from": 1941,
+      "to": 1945,
+      "file": "packs/d67d2fe9ac92b9b045f3f2baf14f98f97a6c665e508dee8419ae65016455ff6d.json",
+      "sha256": "d67d2fe9ac92b9b045f3f2baf14f98f97a6c665e508dee8419ae65016455ff6d"
+    },
+    {
+      "from": 1946,
+      "to": 1950,
+      "file": "packs/73b1bbc8091de1bb9dcc93eaefd04e5167a7a6221e5273974d28fc8de5aeb753.json",
+      "sha256": "73b1bbc8091de1bb9dcc93eaefd04e5167a7a6221e5273974d28fc8de5aeb753"
+    }
+  ],
+  "geometryMethod": "GEOS 2D exact intersection/covers (EPSG:4326 degrees squared), no projected area or precise historical boundary claim",
+  "limitations": [
+    "1885–1955 has no separately named Tunisian source record. French aggregate point witnesses except 1943 Nazi Germany wartime footprint (#12902); not full geography, legal annexation or uniform wartime control. No geometry carve-out.",
+    "1880 retains prior status/name, polygon and entity; editorial interval revision ID and end year necessarily change due splitting at 1881.",
+    "The two source records retain original entityIds, role, sourceName/QID, sourceFrom/To, geometry candidate status and all relationships. Not a new state ID or French annexation."
+  ],
+  "references": [
+    {
+      "url": "https://www.justice.gov.tn/index.php?L=3&id=429",
+      "supports": "Tunisian Ministry of Justice historical account (National Archives source), Bardo 12 May 1881, La Marsa 8 June 1883; links to actual scans."
+    },
+    {
+      "url": "https://mjp.univ-perp.fr/constit/tn1881.htm",
+      "supports": "Text of Bardo Arts 2–6 and La Marsa Art 1/2/4, dates."
+    },
+    {
+      "url": "https://www.justice.gov.tn/fileadmin/medias/ministere/musee/repertoire_musee/Protocole_independance_fr_20_mars_1956.pdf",
+      "supports": "Actual 20 March 1956 protocol: recognition, superseding Bardo, diplomatic and defense powers."
+    },
+    {
+      "url": "https://www.justice.gov.tn/fileadmin/medias/ministere/musee/repertoire_musee/Procla_Republiqu_1957_fr.pdf",
+      "supports": "Official Journal 26 July 1957 p1, Constituent Assembly decision dated 25 July: monarchy abolished, republic proclaimed."
+    }
+  ]
+}

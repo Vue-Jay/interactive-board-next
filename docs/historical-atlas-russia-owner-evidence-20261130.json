@@ -58,25 +58,31 @@
       "id": "801f2d070f18f42bb643",
       "disposition": "coastline-or-anchor-review",
       "sources": [
-        "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+        "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168",
+        "https://finland.fi/life-society/main-outlines-of-finnish-history/",
+        "https://history.state.gov/countries/finland"
       ],
-      "note": "Original point uncovered; inland UN point correctly covered in all 13 printed sampled years. Does not prove territorial assignment incorrect."
+      "note": "Annual audit of 217 states (1808–2024) in 21 SHA-verified packs: original coastal point is uncovered throughout. Official inland UNGEGN point 24.9177837161, 60.2000007781 has exactly one source owner each year: Sweden in 1808, Russia 1809–1916 (108 years), Russian Republic in the transition year 1917 (Finland declared independence 6 December), Finland 1918–2024 (107 years). All 215 complete expected-window years match; the old coastal probe remains diagnostic. No boundary or coastline corrected; the finding remains open."
     },
     {
       "id": "54ff3d2224d27c96ed48",
       "disposition": "coastline-or-anchor-review",
       "sources": [
-        "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+        "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168",
+        "https://finland.fi/life-society/main-outlines-of-finnish-history/",
+        "https://history.state.gov/countries/finland"
       ],
-      "note": "Original point uncovered; inland UN point correctly covered in all 13 printed sampled years. Does not prove territorial assignment incorrect."
+      "note": "Annual audit of 217 states (1808–2024) in 21 SHA-verified packs: original coastal point is uncovered throughout. Official inland UNGEGN point 24.9177837161, 60.2000007781 has exactly one source owner each year: Sweden in 1808, Russia 1809–1916 (108 years), Russian Republic in the transition year 1917 (Finland declared independence 6 December), Finland 1918–2024 (107 years). All 215 complete expected-window years match; the old coastal probe remains diagnostic. No boundary or coastline corrected; the finding remains open."
     },
     {
       "id": "c243affee490fa541e16",
       "disposition": "coastline-or-anchor-review",
       "sources": [
-        "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+        "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168",
+        "https://finland.fi/life-society/main-outlines-of-finnish-history/",
+        "https://history.state.gov/countries/finland"
       ],
-      "note": "Original point uncovered; inland UN point correctly covered in all 13 printed sampled years. Does not prove territorial assignment incorrect."
+      "note": "Annual audit of 217 states (1808–2024) in 21 SHA-verified packs: original coastal point is uncovered throughout. Official inland UNGEGN point 24.9177837161, 60.2000007781 has exactly one source owner each year: Sweden in 1808, Russia 1809–1916 (108 years), Russian Republic in the transition year 1917 (Finland declared independence 6 December), Finland 1918–2024 (107 years). All 215 complete expected-window years match; the old coastal probe remains diagnostic. No boundary or coastline corrected; the finding remains open."
     },
     {
       "id": "dc06489eb73aa50a667c",
