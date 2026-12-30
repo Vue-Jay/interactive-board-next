@@ -62,19 +62,28 @@ export function LektrusDataChartView({item}:{item:Item}){
  </div>;
 }
 
-export function LektrusDataChartEditor({item,onSave,onClose}:{item:Item;onSave:(next:Item)=>void;onClose:()=>void}){
+export function LektrusDataChartEditor({item,onSave,onClose,conflict}:{item:Item;onSave:(next:Item)=>void;onClose:()=>void;conflict?:{message:string;download:(next:Item)=>void;downloadPrevious:()=>void;reload?:(next:Item)=>void}}){
  const [title,setTitle]=useState(item.text||"");
  const [kind,setKind]=useState<ChartStyle>(chartStyleFor(item));
  const [rows,setRows]=useState<(ChartDatum&{valueText?:string})[]>(()=>chartDataFor(item).map(e=>({...e})).length?chartDataFor(item).map(e=>({...e})):emptyChartData());
  const [error,setError]=useState("");
  const preview=useMemo<Item>(()=>({...item,text:title||"Диаграмма",chartStyle:kind,chartEntries:rows}),[item,title,kind,rows]);
  const update=(index:number,patch:Partial<ChartDatum&{valueText:string}>)=>setRows(current=>current.map((v,i)=>i===index?{...v,...patch}:v));
- const save=()=>{
+ const proposal=():Item|null=>{
    const actual=rows.filter(r=>r.label.trim());
-   if(!title.trim()){setError("Укажите название диаграммы");return}
-   if(!actual.length||actual.some(x=>x.valueText===""||!Number.isFinite(x.value)||Math.abs(x.value)>1e9)){setError("Заполните категории и укажите значения от −1 млрд до 1 млрд");return}
-   if(kind==="pie"&&(actual.some(x=>x.value<0)||!actual.some(x=>x.value>0))){setError("Для круговой диаграммы нужны неотрицательные значения и положительная сумма");return}
-   onSave({...item,text:title.trim().slice(0,100),chartStyle:kind,chartEntries:actual.map(r=>({label:r.label.trim().slice(0,80),value:Math.min(1e9,r.value)}))});
+   if(!title.trim()){setError("Укажите название диаграммы");return null}
+   if(!actual.length||actual.some(x=>x.valueText===""||!Number.isFinite(x.value)||Math.abs(x.value)>1e9)){setError("Заполните категории и укажите значения от −1 млрд до 1 млрд");return null}
+   if(kind==="pie"&&(actual.some(x=>x.value<0)||!actual.some(x=>x.value>0))){setError("Для круговой диаграммы нужны неотрицательные значения и положительная сумма");return null}
+   return {...item,text:title.trim().slice(0,100),chartStyle:kind,chartEntries:actual.map(r=>({label:r.label.trim().slice(0,80),value:Math.min(1e9,r.value)}))};
+ };
+ const save=()=>{const next=proposal();if(next)onSave(next);};
+ const recover=(action?:(next:Item)=>void)=>{
+  // Incomplete rows are normally omitted by Save, but reopening recovery
+  // must not silently discard a newly typed value in an unnamed row.
+  const incomplete=rows.some(r=>!r.label.trim()&&(r.valueText!==undefined||r.value!==0)||
+    r.valueText!==undefined&&(r.valueText.trim()===""||!Number.isFinite(Number(r.valueText))));
+  const next=incomplete?null:proposal();if(next){setError("");action?.(next);}
+  else setError("Текущая форма не готова. Исправьте данные или скачайте предыдущий черновик; редактор останется открытым.");
  };
  return <div className="lektrus-data-chart-overlay" role="presentation" onPointerDown={e=>{if(e.target===e.currentTarget)onClose()}}>
   <div className="lektrus-data-chart-dialog" role="dialog" aria-modal="true" aria-label="Редактор диаграммы" onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();onClose()}}}>
@@ -94,6 +103,7 @@ export function LektrusDataChartEditor({item,onSave,onClose}:{item:Item;onSave:(
       </div>)}</div>
       <button className="lektrus-data-chart-add" type="button" disabled={rows.length>=12} onClick={()=>setRows(x=>[...x,{label:"",value:0}])}>+ Добавить категорию</button>
       {error&&<p role="alert" className="lektrus-data-chart-error">{error}</p>}
+      {conflict&&<div role="alert" className="lektrus-data-chart-error"><p>{conflict.message}</p><button type="button" onClick={()=>recover(conflict.download)}>Скачать черновик диаграммы</button>{error&&<button type="button" onClick={conflict.downloadPrevious}>Скачать предыдущий черновик</button>}{conflict.reload&&<button type="button" onClick={()=>recover(conflict.reload)}>Открыть актуальную диаграмму</button>}</div>}
     </section>
     <section className="lektrus-data-chart-preview"><span>Предпросмотр</span><LektrusDataChartView item={preview}/></section>
    </div>

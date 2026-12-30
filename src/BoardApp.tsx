@@ -153,7 +153,7 @@ import { createDocumentFingerprintReader, isForeignSuccessor, isOwnRemoteRevisio
 import { mergeEditedValue, editorDiff, applyEditorOps, withMotionPointIds } from "./lektrusLiveEditorMerge";
 import { mergeOrganicBoardEdit } from "./lektrusOrganicLiveDraft";
 import {readTableGrid,identifyTableGrid,tableGridConflict,collectTableGridConflicts,readTableConflictDrafts,archiveTableConflictDrafts,tableGridFields,type TableConflictDraft} from "./lektrusLiveEditorMerge";
-import {checklistAddresses,legacyStudyActionMatches,legacyStudyFields,legacyStudyResponseFields,studyEditorConflict,collectStudyEditorConflicts,readStudyConflictDrafts,archiveStudyConflictDrafts,type StudyConflictDraft} from "./lektrusLiveEditorMerge";
+import {checklistAddresses,legacyStudyActionMatches,legacyStudyFields,legacyStudyResponseFields,studyEditorConflict,collectStudyEditorConflicts,readStudyConflictDrafts,archiveStudyConflictDrafts,captureChartRecoveryDraft,type StudyConflictDraft} from "./lektrusLiveEditorMerge";
 import {boardObjectLiveOps,boardDraftLiveOps,boardModalDraftOps,isLiveBoardObjectField,boardLiveContent} from "./boardLiveObjectEdits";
 import {formulaModalDraft,normalizedFormulaDraft,formulaModalPatch,frameNotesModalPatch} from "./lektrusScalarModalDraft";
 import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
@@ -2603,7 +2603,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   });
   const [studyRecoveryBlocked,setStudyRecoveryBlocked]=useState(false);
   const [studyRecoveryHidden,setStudyRecoveryHidden]=useState(false);
-  const scalarRecoveryDrafts=studyRecoveryDrafts.some(d=>d.kind==="formula"||d.kind==="frame");
+  const scalarRecoveryDrafts=studyRecoveryDrafts.some(d=>d.kind==="formula"||d.kind==="frame"||d.kind==="chart");
   const rememberStudyConflicts=(drafts:StudyConflictDraft[])=>{
     if(!drafts.length)return true;
     const saved=archiveStudyConflictDrafts(viewerKey,drafts,undefined,createId);
@@ -2620,7 +2620,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!drafts.length)return;
     const blob=new Blob([JSON.stringify({version:1,drafts},null,2)],{type:"application/json"});
     const url=URL.createObjectURL(blob),link=document.createElement("a");
-    link.href=url;link.download=drafts.some(d=>d.kind==="formula"||d.kind==="frame")?"Lektrus-editor-recovery.json":"Lektrus-study-recovery.json";link.click();
+    link.href=url;link.download=drafts.some(d=>d.kind==="formula"||d.kind==="frame"||d.kind==="chart")?"Lektrus-editor-recovery.json":"Lektrus-study-recovery.json";link.click();
     window.setTimeout(()=>URL.revokeObjectURL(url),30000);
   };
   const legacyStudyIdentity=!authorityEditor&&!rollbackEditor;
@@ -2652,6 +2652,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [fractionEditorId, setFractionEditorId] = useState<string | null>(null);
   const [pendingMathItem,setPendingMathItem] = useState<Item|null>(null);
   const [chartEditorItem,setChartEditorItem] = useState<Item|null>(null);
+  const [chartConflict,setChartConflict]=useState<{id:string;draft:StudyConflictDraft;archived:boolean;message:string}|null>(null);
+  const [chartEditorEpoch,setChartEditorEpoch]=useState(0);
   const [graphDraft, setGraphDraft] = useState<GraphDraft|null>(null);
   const [formulaEditorId, setFormulaEditorId] = useState<string | null>(null);
   const [formulaDraft, setFormulaDraft] = useState<{ text: string; fontSize: number; color: string } | null>(null);
@@ -3765,6 +3767,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       let result:{conflict:boolean;version:number;document?:unknown;updated_at?:string};
       if(selfhostMode){
         try{
+          const adminLegacyHttpWrite=adminMaintenance&&isAppAdmin&&rolePreview==="actual";
           // Keep the normal serial save/recovery path for older servers and
           // ordinary edits. Ink-only changes can fill a small versioned window.
           const acknowledge=(accepted:DocumentData,version:number)=>{
@@ -3781,7 +3784,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             if(membershipCanSend()&&waiting&&inkPipeline.current?.offer(waiting))queuedRemoteSnapshot.current=null;
           };
           const initial=data;
-          const stream=inkGesture&&!rollbackEditor?selfhostStartInkPipeline(
+          const stream=inkGesture&&!rollbackEditor&&!adminLegacyHttpWrite?selfhostStartInkPipeline(
             boardSummary.id,expectedVersion,payload as unknown as Record<string,unknown>,inkGesture,inkCursor,
             version=>acknowledge(initial,version),
             isStudent&&!isBoardOwner?acknowledgedBoardData.current as unknown as Record<string,unknown>??undefined:undefined,
@@ -3799,7 +3802,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           }
           const saved=rollbackEditor?await rollbackEditor.save(expectedVersion,payload):stream?await stream.done:await selfhostSaveDocument(
             boardSummary.id,expectedVersion,payload as unknown as Record<string,unknown>,inkGesture??undefined,inkCursor,
-            isStudent&&!isBoardOwner?acknowledgedBoardData.current as unknown as Record<string,unknown>??undefined:undefined,membershipCanSend
+            isStudent&&!isBoardOwner?acknowledgedBoardData.current as unknown as Record<string,unknown>??undefined:undefined,membershipCanSend,adminLegacyHttpWrite
           );
           result={conflict:false,version:saved.version};
         }catch(error){
@@ -4047,7 +4050,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         }
       }
     }
-  }, [boardSummary.id, authUser.id, canEdit, layoutEditing, documentSyncEnabled, selfhostMode, adminMaintenance,isStudent,isBoardOwner,rollbackEditor,membershipRenderEpoch]);
+  }, [boardSummary.id, authUser.id, canEdit, layoutEditing, documentSyncEnabled, selfhostMode, adminMaintenance,isAppAdmin,rolePreview,isStudent,isBoardOwner,rollbackEditor,membershipRenderEpoch]);
 
   const flushSave = useCallback(() => {
     if (!membershipCanSend() || !canEdit || layoutEditing || demoMode) return;
@@ -10415,7 +10418,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if(!authorityEditor){
           const study=collectStudyEditorConflicts(acknowledgedBoardData.current?.items??[],local.items,remote.items);
           if(study.conflicts.length){
-            const scalar=study.conflicts.some(d=>d.kind==="formula"||d.kind==="frame");
+            const scalar=study.conflicts.some(d=>d.kind==="formula"||d.kind==="frame"||d.kind==="chart");
             const saved=rememberStudyConflicts(study.conflicts);
             setStudyRecoveryBlocked(!saved);
             if(!saved){
@@ -12184,8 +12187,34 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             setScienceEditorItem(null);
           }}/></Suspense>}</>}
         </Suspense>
-        {chartEditorItem&&createPortal(<LektrusDataChartEditor key={chartEditorItem.id}
-          item={chartEditorItem} onClose={()=>{if(!authorityEditor||!checklistSaving.current)setChartEditorItem(null)}}
+        {chartEditorItem&&createPortal(<LektrusDataChartEditor key={chartEditorItem.id+":"+chartEditorEpoch}
+          item={chartEditorItem} onClose={()=>{if(!authorityEditor||!checklistSaving.current){setChartConflict(null);setChartEditorItem(null)}}}
+          conflict={chartConflict?.id===chartEditorItem.id?{message:chartConflict.message,
+            downloadPrevious:()=>downloadStudyRecovery([chartConflict.draft]),
+            download:next=>{
+              const origin=detachedEditorOrigin.current,latest=itemsRef.current.find(item=>item.id===chartEditorItem.id);
+              const current=origin?.base.id===chartEditorItem.id?captureChartRecoveryDraft(origin.base,next,latest):null;
+              const draft=current??chartConflict.draft;
+              if(current){
+                const archived=rememberStudyConflicts([current]);
+                setChartConflict({id:chartEditorItem.id,draft:current,archived,message:archived?
+                  "Последний вариант черновика сохранён. Серверная диаграмма не изменена.":
+                  "Не удалось сохранить черновик в браузере. Скачайте его; редактор останется открыт."});
+              }
+              downloadStudyRecovery([draft]);
+            },
+            reload:chartConflict.archived?next=>{
+              if(!membershipCanSend())return;
+              const origin=detachedEditorOrigin.current,latest=itemsRef.current.find(item=>item.id===chartEditorItem.id);
+              if(!origin?.existing||origin.base.id!==chartEditorItem.id)return;
+              const current=captureChartRecoveryDraft(origin.base,next,latest);
+              if(current&&!rememberStudyConflicts([current])){
+                setChartConflict({id:chartEditorItem.id,draft:current,archived:false,message:"Не удалось отдельно сохранить новый вариант. Скачайте его перед выходом."});return;
+              }
+              setChartConflict(null);
+              if(latest?.graphFigureId==="lektrus-chart"&&!latest.locked){setChartEditorItem(markDetachedEditor(latest));setChartEditorEpoch(n=>n+1);}
+              else setChartEditorItem(null);
+            }:undefined}:undefined}
           onSave={next=>{
             if(authorityEditor){
               const origin=detachedEditorOrigin.current;
@@ -12194,6 +12223,19 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 {text:next.text,chartStyle:next.chartStyle,chartEntries:next.chartEntries},()=>setChartEditorItem(null));
               return;
             }
+            if(!membershipCanSend()||!canEditChecklist)return;
+            const origin=detachedEditorOrigin.current;
+            if(origin?.base.id===chartEditorItem.id&&origin.existing){
+              const latest=itemsRef.current.find(item=>item.id===chartEditorItem.id),conflict=studyEditorConflict(origin.base,next,latest);
+              if(conflict){
+                const archived=rememberStudyConflicts([conflict]);
+                setChartConflict({id:chartEditorItem.id,draft:conflict,archived,message:archived?
+                  "Диаграмма изменена другим участником. Его версия сохранена, ваш черновик доступен для скачивания.":
+                  "Диаграмма изменилась. Черновик оставлен открытым: скачайте его перед выходом."});
+                return;
+              }
+            }
+            setChartConflict(null);
             if(saveDetachedEditor(chartEditorItem,next,true,["text","chartStyle","chartEntries"])){
               setSelected([next.id]);setTool("select");setNotice("Диаграмма сохранена");
             }

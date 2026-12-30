@@ -274,6 +274,78 @@ export function mergeLegacyStudyFields(base:StudyRecord,local:StudyRecord,peer:S
  }else copyAnswers(peer);
  return {fields};
 }
+// Legacy chart rows have no durable identity. A label can be renamed or
+// reused, and duplicates are legal. Never infer a retained row by position
+// after a structural change: preserve the authoritative chart and recover
+// the uncommitted form. Only simultaneous value-only edits on an unchanged,
+// uniquely-labelled row sequence have an unambiguous common address.
+type ChartDatum={label:string;value:number};
+type ChartRecord=Record<string,unknown>&{id:string;kind:"graph";graphFigureId:"lektrus-chart";text:string;chartStyle:"bar"|"line"|"pie";chartEntries:ChartDatum[]};
+const chartFields=["text","chartStyle","chartEntries"] as const;
+const isChartRecord=(v:unknown):v is ChartRecord=>record(v)&&typeof v.id==="string"&&v.kind==="graph"&&v.graphFigureId==="lektrus-chart"&&typeof v.text==="string"&&
+ typeof v.chartStyle==="string"&&["bar","line","pie"].includes(v.chartStyle)&&Array.isArray(v.chartEntries)&&v.chartEntries.length>=1&&v.chartEntries.length<=12&&
+ v.chartEntries.every(e=>record(e)&&typeof e.label==="string"&&e.label.length<=80&&typeof e.value==="number"&&Number.isFinite(e.value)&&Math.abs(e.value)<=1e9);
+const chartSubset=(v:ChartRecord)=>Object.fromEntries(["id","kind","graphFigureId",...chartFields,"locked"].flatMap(k=>v[k]===undefined?[]:[[k,v[k]]]));
+const sameChart=(a:ChartRecord,b:ChartRecord)=>chartFields.every(k=>sameContent(a[k],b[k]));
+const chartIntent=(a:unknown,b:unknown)=>isChartRecord(a)&&isChartRecord(b)&&a.id===b.id&&!sameChart(a,b);
+function mergeChartDefinition(base:ChartRecord,local:ChartRecord,peer:ChartRecord):{fields:Record<string,unknown>;conflict?:true}{
+ const conflict=()=>({fields:chartSubset(peer),conflict:true as const});
+ if(peer.locked===true&&!sameChart(local,base)&&!sameChart(local,peer))return conflict();
+ const fields=chartSubset(peer);
+ for(const field of ["text","chartStyle"] as const){
+  if(sameContent(base[field],local[field]))continue;
+  if(!sameContent(base[field],peer[field])&&!sameContent(local[field],peer[field]))return conflict();
+  fields[field]=local[field];
+ }
+ const b=base.chartEntries,l=local.chartEntries,p=peer.chartEntries;
+ const lc=!sameContent(b,l),pc=!sameContent(b,p);
+ let entries=p;
+ if(lc&&pc&&!sameContent(l,p)){
+  const labels=b.map(e=>e.label);
+  if(new Set(labels).size!==labels.length||l.length!==b.length||p.length!==b.length||
+     [...b,...l,...p].some(e=>Object.keys(e).length!==2)||
+     !l.every((e,i)=>e.label===labels[i])||!p.every((e,i)=>e.label===labels[i]))return conflict();
+  entries=p.map((entry,i)=>{
+   const before=b[i].value,mine=l[i].value;
+   if(mine===before)return entry;
+   return {...entry,value:mine};
+  });
+  if(b.some((entry,i)=>l[i].value!==entry.value&&p[i].value!==entry.value&&l[i].value!==p[i].value))return conflict();
+ }else if(lc&&!pc)entries=l;
+ // A style and an independent value edit must not jointly produce an
+ // invalid pie chart that another client's parser cannot even open.
+ if(fields.chartStyle==="pie"&&(entries.some(e=>e.value<0)||!entries.some(e=>e.value>0)))return conflict();
+ fields.chartEntries=entries;
+ return {fields};
+}
+// A user may continue editing after an initial conflict. Before reopening
+// the server's version or downloading recovery, capture the *current* valid
+// local proposal, even if those later changes would now merge independently.
+export function captureChartRecoveryDraft(base:unknown,local:unknown,remote:unknown,at=Date.now()):StudyConflictDraft|null{
+ if(!isChartRecord(base)||!isChartRecord(local)||!chartIntent(base,local))return null;
+ if(local.chartStyle==="pie"&&(local.chartEntries.some(e=>e.value<0)||!local.chartEntries.some(e=>e.value>0)))return null;
+ const peer=isChartRecord(remote)&&remote.id===base.id?remote:null;
+ if(peer&&sameChart(local,peer))return null; // No unpublished intent remains.
+ const reason=!peer?"deleted":peer.locked===true?"locked":"definition";
+ return {id:base.id,kind:"chart",at,reason,base:chartSubset(base),local:chartSubset(local),remote:peer?chartSubset(peer):null};
+}
+function chartEditorConflict(base:unknown,local:unknown,remote:unknown,at:number):StudyConflictDraft|null{
+ if(!isChartRecord(base)||!isChartRecord(local)||!chartIntent(base,local))return null;
+ const peer=isChartRecord(remote)&&remote.id===base.id?remote:null;
+ const reason=!peer?"deleted":sameChart(local,peer)?null:peer.locked===true?"locked":mergeChartDefinition(base,local,peer).conflict?"definition":null;
+ return reason?{id:base.id,kind:"chart",at,reason,base:chartSubset(base),local:chartSubset(local),remote:peer?chartSubset(peer):null}:null;
+}
+function collectChartDrafts(base:readonly unknown[],local:readonly unknown[],peer:readonly unknown[]):StudyConflictDraft[]{
+ const originals=new Map<string,ChartRecord>();for(const i of base)if(isChartRecord(i))originals.set(i.id,i);
+ if(!originals.size)return [];
+ const latest=new Map<string,ChartRecord>();for(const i of peer)if(isChartRecord(i))latest.set(i.id,i);
+ const out:StudyConflictDraft[]=[];
+ for(const i of local)if(isChartRecord(i)&&originals.has(i.id)){
+  const conflict=chartEditorConflict(originals.get(i.id),i,latest.get(i.id),Date.now());if(conflict)out.push(conflict);
+ }
+ return out;
+}
+
 // The existing scoped editor-recovery ledger also protects a closed Legacy
 // scalar form whose target was deleted or locked before its queued save.
 // Keep true same-field author-author LWW unchanged for available objects.
@@ -287,6 +359,7 @@ const scalarEditorIntent=(base:unknown,local:unknown)=>isScalarEditorRecord(base
 // Rebase must not send a stale form edit to a locked/replaced target, even
 // when the remote object is byte-identical to the last acknowledged base.
 export function legacyScalarTextBlocked(base:unknown,local:unknown,peer:unknown):boolean{
+ if(chartIntent(base,local)&&isChartRecord(base)&&record(peer)&&peer.id===base.id&&(!isChartRecord(peer)||peer.locked===true))return true;
  return scalarEditorIntent(base,local)&&isScalarEditorRecord(base)&&record(peer)&&peer.id===base.id&&
  (peer.kind!==base.kind||peer.locked===true);
 }
@@ -295,7 +368,7 @@ const scalarEditorSubset=(item:ScalarEditorRecord)=>Object.fromEntries([
  ].flatMap(k=>item[k]===undefined?[]:[[k,item[k]]]));
 // Historical public identifier/namespace retained for existing study drafts;
 // the same non-replaying, deduplicated ledger now accepts these scalar forms.
-export type StudyConflictDraft={id:string;kind:StudyKind|ScalarEditorKind;at:number;reason:"definition"|"deleted"|"locked";base:Record<string,unknown>;local:Record<string,unknown>;remote:Record<string,unknown>|null};
+export type StudyConflictDraft={id:string;kind:StudyKind|ScalarEditorKind|"chart";at:number;reason:"definition"|"deleted"|"locked";base:Record<string,unknown>;local:Record<string,unknown>;remote:Record<string,unknown>|null};
 function collectUnavailableScalarDrafts(base:readonly unknown[],local:readonly unknown[],remote:readonly unknown[]):StudyConflictDraft[]{
  const originals=new Map<string,ScalarEditorRecord>();
  for(const item of base)if(isScalarEditorRecord(item))originals.set(item.id,item);
@@ -316,6 +389,7 @@ function collectUnavailableScalarDrafts(base:readonly unknown[],local:readonly u
  return result;
 }
 export function studyEditorConflict(base:unknown,local:unknown,remote:unknown,at=Date.now()):StudyConflictDraft|null{
+ if(isChartRecord(base))return chartEditorConflict(base,local,remote,at);
  if(!isStudyRecord(base)||!isStudyRecord(local)||base.kind!==local.kind||base.id!==local.id||sameStudyDefinition(base,local))return null;
  const peer=isStudyRecord(remote)&&remote.kind===base.kind&&remote.id===base.id?remote:null;
  const reason=!peer?"deleted":peer.locked===true?"locked":mergeLegacyStudyFields(base,local,peer).conflict?"definition":null;
@@ -323,7 +397,7 @@ export function studyEditorConflict(base:unknown,local:unknown,remote:unknown,at
 }
 export function collectStudyEditorConflicts(base:readonly unknown[],local:readonly unknown[],peer:readonly unknown[]){
  const index=(items:readonly unknown[])=>{const m=new Map<string,StudyRecord>();for(const i of items)if(isStudyRecord(i))m.set(i.id,i);return m;};
- const b=index(base),conflicts:StudyConflictDraft[]=collectUnavailableScalarDrafts(base,local,peer);let staleResponses=0;
+ const b=index(base),conflicts:StudyConflictDraft[]=[...collectUnavailableScalarDrafts(base,local,peer),...collectChartDrafts(base,local,peer)];let staleResponses=0;
  if(!b.size)return {conflicts,staleResponses};
  const l=index(local),r=index(peer);
  for(const [id,mine] of l){
@@ -341,9 +415,14 @@ const studyArchivePrefix=(scope:string)=>scope+".study-editor-conflicts.v1.";
 // it encounters a newly supported record kind; it simply leaves v2 intact.
 const scalarArchivePrefix=(scope:string)=>scope+".study-editor-conflicts.v2.";
 const scalarConflictKind=(kind:StudyConflictDraft["kind"])=>kind==="formula"||kind==="frame";
+// Separate version so earlier builds safely ignore chart records on rollback.
+const chartArchivePrefix=(scope:string)=>scope+".study-editor-conflicts.v3.";
 const validStudyConflict=(d:unknown):d is StudyConflictDraft=>{
  if(!record(d)||typeof d.id!=="string"||typeof d.at!=="number"||
     !["definition","deleted","locked"].includes(String(d.reason)))return false;
+ if(d.kind==="chart")return isChartRecord(d.base)&&isChartRecord(d.local)&&d.base.id===d.id&&d.local.id===d.id&&
+  (d.reason==="deleted"&&d.remote===null||isChartRecord(d.remote)&&d.remote.id===d.id&&
+    (d.reason==="definition"||d.reason==="locked"&&d.remote.locked===true));
  if(d.kind==="formula"||d.kind==="frame")return isScalarEditorRecord(d.base)&&isScalarEditorRecord(d.local)&&
   d.base.id===d.id&&d.local.id===d.id&&d.base.kind===d.kind&&d.local.kind===d.kind&&
   (d.reason==="deleted"&&d.remote===null||d.reason==="locked"&&isScalarEditorRecord(d.remote)&&
@@ -353,11 +432,11 @@ const validStudyConflict=(d:unknown):d is StudyConflictDraft=>{
   (d.remote===null||isStudyRecord(d.remote)&&d.remote.id===d.id&&d.remote.kind===d.kind);
 };
 export function readStudyConflictDrafts(scope:string,storage:ConflictStorage=localStorage):StudyConflictDraft[]{
- const prefix=studyArchivePrefix(scope),scalarPrefix=scalarArchivePrefix(scope),keys=Array.from({length:storage.length},(_,i)=>storage.key(i))
-  .filter((key):key is string=>key!==null&&(key.startsWith(prefix)||key.startsWith(scalarPrefix))),drafts:StudyConflictDraft[]=[];
+ const prefix=studyArchivePrefix(scope),scalarPrefix=scalarArchivePrefix(scope),chartPrefix=chartArchivePrefix(scope),keys=Array.from({length:storage.length},(_,i)=>storage.key(i))
+  .filter((key):key is string=>key!==null&&(key.startsWith(prefix)||key.startsWith(scalarPrefix)||key.startsWith(chartPrefix))),drafts:StudyConflictDraft[]=[];
  for(const key of keys){
   const raw=storage.getItem(key);if(raw===null)continue;
-  const d:unknown=JSON.parse(raw);if(!validStudyConflict(d)||scalarConflictKind(d.kind)!==key.startsWith(scalarPrefix))
+  const d:unknown=JSON.parse(raw);if(!validStudyConflict(d)||scalarConflictKind(d.kind)!==key.startsWith(scalarPrefix)||(d.kind==="chart")!==key.startsWith(chartPrefix))
    throw Error("Unreadable editor conflict archive");
   drafts.push(d);
  }
@@ -371,7 +450,7 @@ export function archiveStudyConflictDrafts(scope:string,drafts:readonly StudyCon
   const seen=new Set(readStudyConflictDrafts(scope,storage).map(signature));
   for(const d of drafts){
    const sig=signature(d);if(seen.has(sig))continue;
-   const key=(scalarConflictKind(d.kind)?scalarArchivePrefix(scope):studyArchivePrefix(scope))+makeId(),raw=JSON.stringify(d);
+   const key=(d.kind==="chart"?chartArchivePrefix(scope):scalarConflictKind(d.kind)?scalarArchivePrefix(scope):studyArchivePrefix(scope))+makeId(),raw=JSON.stringify(d);
    if(storage.getItem(key)!==null)return false;
    storage.setItem(key,raw);if(storage.getItem(key)!==raw)return false;seen.add(sig);
   }
@@ -445,6 +524,15 @@ function mergeArray(base:unknown[],edit:unknown[],latest:unknown[],key:string):u
 export function mergeEditedValue<T>(base:T,edit:T,latest:T,key=""):T{
  if(same(base,edit))return latest;
  if(same(edit,latest))return latest;
+ // A stale structural chart edit must never overwrite a committed value
+ // update. The caller archives conflicting local intent before adopting the
+ // authoritative definition; unrelated pose/geometry still merges normally.
+ if(isChartRecord(base)&&isChartRecord(edit)&&isChartRecord(latest)&&base.id===edit.id&&base.id===latest.id){
+  const strip=(v:ChartRecord)=>Object.fromEntries(Object.entries(v).filter(([k])=>!(chartFields as readonly string[]).includes(k)));
+  const merged=mergeChartDefinition(base,edit,latest);
+  const fields=Object.fromEntries(chartFields.map(k=>[k,merged.fields[k]]));
+  return {...mergeEditedValue(strip(base),strip(edit),strip(latest),key),...fields} as T;
+ }
  // Read-side projections and durable merges share the same matrix rule.
  // The durable caller must archive any rejected local intent before adopting
  // this remote grid (see collectTableGridConflicts).

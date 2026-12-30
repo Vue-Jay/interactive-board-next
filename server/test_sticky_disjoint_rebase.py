@@ -2,7 +2,7 @@
 import unittest
 from copy import deepcopy
 from document_delta import DeltaHistory,apply_delta,expand_point_edits,item_map,independent_ink_keys
-from sticky_disjoint_rebase import sticky_candidate_key,disjoint_sticky_candidate
+from sticky_disjoint_rebase import sticky_candidate_key,disjoint_sticky_candidate,ink_conflict_shape
 
 P=lambda x,y:{'x':x,'y':y}
 def stroke(i):return {'id':i,'kind':'pen','color':'#002244','weight':.01,'points':[P(.1,.2),P(.3,.4)]}
@@ -106,3 +106,25 @@ class DisjointStickyTests(unittest.TestCase):
         ):
             bad={**good,**corrupt};
             self.assertIsNone(self.decide(upsert({**a,'stickerInk':[*a['stickerInk'],bad]}),bad['id']),str(corrupt)[:90])
+
+
+class StickyConflictDiagnosticsTests(DisjointStickyTests):
+    def test_metadata_only_shape_and_reason(self):
+        a=nested(self.current,'A')
+        # A mixed batch is deliberately not newly authorized.
+        mixed={"items":{"upsert":[a,{"id":"local-private","kind":"pen","points":[{"x":1234,"y":5678}]}],"order":["private-a"]},"set":{"title":"private-title"}}
+        shape=ink_conflict_shape(mixed,"local-private")
+        self.assertEqual(shape,{"upserts":2,"sticky":1,"pen":1,"marker":0,"other":0,"point_edits":0,"nested_edits":0,"removes":0,"order":True,"metadata":True,"erase":False,"matching_top_level":True,"matching_sticky_mark":False,"matching_nested":False})
+        self.assertEqual(set(type(v) for v in shape.values()),{int,bool})
+        self.assertIsNone(self.decide(mixed,'local-private'))
+        self.assertEqual(ink_conflict_shape({"items":{"upsert":[{"kind":["malformed"]},None],"point_edits":[None]}},"private")["other"],2)
+        detail={}
+        geometry=deepcopy(self.local);geometry["items"]["point_edits"][0]["count"]=999
+        self.assertIsNone(disjoint_sticky_candidate(geometry,'a',self.chain,self.current,detail))
+        self.assertEqual(detail,{"sticky_rebase_reason":"patch_validation"})
+        detail={}
+        self.assertIsNone(disjoint_sticky_candidate(upsert(a),'a',self.chain,self.current,detail))
+        self.assertEqual(detail,{"sticky_rebase_reason":"append_count"})
+        detail={}
+        self.assertIsNotNone(disjoint_sticky_candidate(self.local,'a',self.chain,self.current,detail))
+        self.assertEqual(detail,{})

@@ -32,7 +32,8 @@ from document_delta import (
     independent_ink_keys, rebase_disjoint_ink, MAX_CUT_BASE_BYTES, MAX_CUT_BASE_ITEMS, encode_cut_base, replay_cut_base,
 )
 from legacy_ink_rebase import rebase_overlapping_erase
-from sticky_disjoint_rebase import sticky_candidate_key, disjoint_sticky_candidate
+from sticky_disjoint_rebase import sticky_candidate_key, disjoint_sticky_candidate, ink_conflict_shape
+from sticky_mixed_rebase import mixed_sticky_key, mixed_sticky_candidate, last_tail_shape, actor_tail_chain_proven
 from schema import apply_schema
 from billing import MESSAGES, limit_detail, make_billing_router
 from finance import make_finance_router
@@ -1562,7 +1563,40 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                 # Prove disjointness under the same board lock as persistence.
                 # Old clients, full saves and unknown history retain strict CAS.
                 sticky_key = sticky_candidate_key(delta,ink_gesture) if delta is not None else None
-                if (allow_disjoint_rebase and version_only and sticky_key is not None
+                mixed_key = mixed_sticky_key(delta,ink_gesture) if delta is not None else None
+                if (allow_disjoint_rebase and version_only and mixed_key is not None
+                        and previous and previous["normalized"] and previous["item_bytes"] is not None
+                        and not board["is_pilot"] and current_version > expected_version):
+                    mixed_chain=history.chain(board_id,expected_version,current_version,True,independent_draw=True)
+                    if mixed_chain is not None:
+                        prior=await conn.fetchrow(
+                            """SELECT NULL::jsonb AS document,document_metadata AS metadata,item_order,
+                                      version,item_bytes,TRUE AS normalized FROM board_documents WHERE board_id=$1""",board_id)
+                        affected={item["id"] for item in delta["items"]["upsert"]}
+                        existing=affected.intersection(prior["item_order"])
+                        rows=await conn.fetch("SELECT item_id,item FROM board_document_items WHERE board_id=$1 AND item_id=ANY($2::text[])",board_id,list(existing))
+                        canonical={row["item_id"]:decode_document(row["item"]) for row in rows}
+                        if canonical.keys()==existing and mixed_key in canonical and prior["metadata"] is not None and decode_document(prior["metadata"]).get("ink",[])==[]:
+                            old=canonical[mixed_key]
+                            proposed=next(item for item in delta["items"]["upsert"] if item["id"]==mixed_key)
+                            tail=last_tail_shape(old,proposed) if old.get("kind")=="sticky" else None
+                            tail_proven=False
+                            if tail is not None:
+                                mark_id=tail[0]["id"]
+                                proof=await conn.fetchval(
+                                    """SELECT version FROM board_history WHERE board_id=$1 AND saved_by=$2 AND ink_gesture=$3 AND version<=$4 ORDER BY version DESC LIMIT 1""",
+                                    board_id,user["id"],str(user["id"])+":"+mark_id,expected_version)
+                                if proof is not None:
+                                    actor_chain=history.chain(board_id,proof-1,current_version,True,independent_draw=True)
+                                    tail_proven=actor_tail_chain_proven(actor_chain,old,mark_id)
+                            replacement=mixed_sticky_candidate(delta,ink_gesture,mixed_chain,prior["item_order"],canonical,str(user["id"]),tail_proven)
+                            if replacement is not None:
+                                previous=prior
+                                if diagnostics is not None: diagnostics["rebase_kind"]="disjoint_sticky_pen"
+                    if replacement is None and diagnostics is not None:
+                        diagnostics["conflict_reason"]="unsupported_ink_delta"
+                        diagnostics["sticky_rebase_reason"]="mixed_proof_failed"
+                elif (allow_disjoint_rebase and version_only and sticky_key is not None
                         and previous and previous["normalized"] and previous["item_bytes"] is not None
                         and not board["is_pilot"] and current_version > expected_version):
                     sticky_chain = history.chain(board_id,expected_version,current_version,True,independent_draw=True)
@@ -1574,11 +1608,13 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                         if raw is not None and prior["metadata"] is not None and sticky_key in prior["item_order"]:
                             sticky_base = {**decode_document(prior["metadata"]),"items":[decode_document(raw)]}
                             if sticky_base.get("ink",[]) == []:
-                                replacement = disjoint_sticky_candidate(delta,ink_gesture,sticky_chain,sticky_base)
+                                replacement = disjoint_sticky_candidate(delta,ink_gesture,sticky_chain,sticky_base,diagnostics)
                                 if replacement is not None:
                                     previous=prior
                                     if diagnostics is not None: diagnostics["rebase_kind"]="disjoint_sticky"
-                    if replacement is None and diagnostics is not None: diagnostics["conflict_reason"]="unsupported_ink_delta"
+                    if replacement is None and diagnostics is not None:
+                        diagnostics["conflict_reason"]="unsupported_ink_delta"
+                        diagnostics.setdefault("sticky_rebase_reason","history_gap" if sticky_chain is None else "canonical_card_unavailable")
                 elif (allow_disjoint_rebase and version_only and delta is not None
                         and previous and previous["normalized"] and previous["item_bytes"] is not None
                         and not board["is_pilot"] and current_version > expected_version
@@ -1677,15 +1713,17 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                 # A forged erase gesture must not opt ordinary shapes into
                 # this narrower concurrent-write protocol.
                 sticky_touched = sticky_candidate_key(replacement,ink_gesture)
-                touched = {sticky_touched} if sticky_touched is not None else independent_ink_keys(replacement, ink_gesture, ordered_erase=True)
+                mixed_touched = mixed_sticky_key(replacement,ink_gesture)
+                touched = (student_ink_delta_keys(replacement) if mixed_touched is not None else
+                           {sticky_touched} if sticky_touched is not None else independent_ink_keys(replacement, ink_gesture, ordered_erase=True))
                 existing = touched.intersection(previous["item_order"])
-                if sticky_touched is not None and existing != touched:
+                if (sticky_touched is not None and existing != touched) or (mixed_touched is not None and mixed_touched not in existing):
                     error(409, f"Версия доски изменилась: {current_version}.")
                 if existing:
                     rows = await conn.fetch(
                         "SELECT item_id,item->>'kind' AS kind FROM board_document_items WHERE board_id=$1 AND item_id=ANY($2::text[])",
                         board_id, list(existing))
-                    if {row["item_id"] for row in rows} != existing or any(row["kind"] not in (("sticky",) if sticky_touched is not None else ("pen","marker")) for row in rows):
+                    if {row["item_id"] for row in rows} != existing or any(row["kind"] not in (("sticky",) if row["item_id"] in (sticky_touched,mixed_touched) else ("pen","marker")) for row in rows):
                         error(409, f"Версия доски изменилась: {current_version}.")
                 delta = replacement
                 # Geometric rebase may remove and generate different fragment
@@ -1971,6 +2009,13 @@ async def persist_document(board_id: UUID, expected_version: int, request: Reque
                 reason = "metadata_denied"
             else:
                 reason = "access_denied"
+        if exc.status_code==409 and ink_gesture and diagnostics.get("conflict_reason")=="unsupported_ink_delta":
+            # Safe metadata only: no IDs, contents, coordinates, style values,
+            # raw gesture, text, URL, token or document payload.
+            try:
+                diagnostics["ink_delta_shape"]=ink_conflict_shape(delta,ink_gesture)
+            except (TypeError,ValueError,KeyError,RecursionError): pass
+            diagnostics.setdefault("sticky_rebase_reason","classifier_or_prerequisite")
         log_event("save_error",status=exc.status_code,**({"denial_reason":reason} if reason else {}))
         raise
     except asyncpg.PostgresError as exc:

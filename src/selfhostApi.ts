@@ -1054,7 +1054,7 @@ export function selfhostStartInkPipeline(boardId:string,expectedVersion:number,d
   return {offer,done};
 }
 
-export async function selfhostSaveDocument(boardId:string,expectedVersion:number,document:JsonObject,inkGesture?:string,inkCursor?:InkCommitCursor,studentBase?:JsonObject,canSend?:()=>boolean){
+export async function selfhostSaveDocument(boardId:string,expectedVersion:number,document:JsonObject,inkGesture?:string,inkCursor?:InkCommitCursor,studentBase?:JsonObject,canSend?:()=>boolean,httpOnly=false){
   requireBoardWritePermit(canSend);
   const userId=loadSession()?.user.id,started=journalClock();
   // Any known foreign revision invalidates this CAS, not just ink. An
@@ -1094,7 +1094,10 @@ export async function selfhostSaveDocument(boardId:string,expectedVersion:number
           // Never replay an ambiguous websocket write as HTTP. A lost ACK
           // takes the normal version-conflict recovery path.
           requireBoardWritePermit(canSend);
-          const ws=selfhostBoardSockets.get(boardId)?.commitInk({
+          // An admin inspecting a foreign board keeps its viewer seat
+          // on the realtime socket. Explicit admin-maintenance edits use
+          // the already authorized HTTP CAS route, before sending anything.
+          const ws=httpOnly?null:selfhostBoardSockets.get(boardId)?.commitInk({
             ...JSON.parse(body),...(inkGesture?{ink_gesture:inkGesture}:{}),...(inkCursor?{cursor:inkCursor}:{})
           });
           sentOverSocket=!!ws;
@@ -2649,6 +2652,15 @@ export function selfhostWatchDocument(
           if(restored){
             failures=0;
             if(row.version<=currentVersion())onStatus(status);
+          }else if(failures&&status==="online"&&target<=currentVersion()&&!reading){
+            // A failed read can be overtaken by our own acknowledged write
+            // (including the first write on an empty board). No pending
+            // revision remains to trigger read() and clear the warning.
+            // This successful authenticated watchdog now proves we have the
+            // current durable revision AND the socket remains connected.
+            failures=0;
+            forceFullRead=false;
+            onStatus(status);
           }
           // A delivered revision still held by the board (save/gesture) is
           // already available locally. Re-reading its full snapshot every

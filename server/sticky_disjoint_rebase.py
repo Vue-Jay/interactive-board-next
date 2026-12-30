@@ -51,42 +51,84 @@ def sticky_candidate_key(delta,gesture):
         return next(iter(keys))
     return None
 
-def disjoint_sticky_candidate(delta,gesture,history,current):
+def ink_conflict_shape(delta,gesture):
+    """Bounded scalar diagnostics for rejected ink only. No raw identifiers,
+    data values, drawing points, lesson content or untrusted strings."""
+    changes=delta.get("items") if isinstance(delta,dict) else None
+    changes=changes if isinstance(changes,dict) else {}
+    upserts=changes.get("upsert")
+    edits=changes.get("point_edits")
+    removes=changes.get("remove")
+    order=changes.get("order")
+    upserts=upserts if isinstance(upserts,list) else []
+    edits=edits if isinstance(edits,list) else []
+    counts={"sticky":0,"pen":0,"marker":0,"other":0}
+    matching_top_level=False
+    matching_sticky_mark=False
+    for item in upserts:
+        kind=item.get("kind") if isinstance(item,dict) else None
+        kind=kind if isinstance(kind,str) and kind in ("sticky","pen","marker") else "other"
+        counts[kind]+=1
+        if not isinstance(item,dict): continue
+        matching_top_level=matching_top_level or item.get("id")==gesture
+        nested=item.get("stickerInk")
+        if kind=="sticky" and isinstance(nested,list):
+            matching_sticky_mark=matching_sticky_mark or any(isinstance(mark,dict) and mark.get("id")==gesture for mark in nested)
+    fields=delta.get("set") if isinstance(delta,dict) else None
+    return {
+        "upserts":min(10000,len(upserts)),
+        **{kind:min(10000,n) for kind,n in counts.items()},
+        "point_edits":min(10000,len(edits)),
+        "nested_edits":min(10000,sum(isinstance(edit,dict) and "stroke_id" in edit for edit in edits)),
+        "removes":min(10000,len(removes)) if isinstance(removes,list) else 0,
+        "order":isinstance(order,list) and bool(order),
+        "metadata":isinstance(fields,dict) and bool(set(fields)-{"view","preview"}),
+        "erase":isinstance(gesture,str) and gesture.startswith("erase:"),
+        "matching_top_level":matching_top_level,
+        "matching_sticky_mark":matching_sticky_mark,
+        "matching_nested":any(isinstance(edit,dict) and edit.get("stroke_id")==gesture for edit in edits),
+    }
+
+
+def disjoint_sticky_candidate(delta,gesture,history,current,diagnostics=None):
+    def reject(reason):
+        if diagnostics is not None: diagnostics["sticky_rebase_reason"]=reason
+        return None
     # 'history' must be the authoritative complete committed chain from exact
     # expected version to locked current, not supplied by an untrusted client.
     # This helper is not an access decision. Caller MUST retain canonical SQL
     # guard and board membership checks for all roles.
     if not isinstance(gesture,str) or not gesture or gesture.startswith('erase:') or not history:
-        return None
+        return reject("no_history_or_gesture")
     keys=student_ink_delta_keys(delta)
-    if not keys or len(keys)!=1:return None
+    if not keys or len(keys)!=1:return reject("affected_keys")
     key=next(iter(keys))
     changes=delta['items']
     if set(changes)=={'point_edits'}:
         edit=changes['point_edits'][0]
-        if edit.get('stroke_id')!=gesture:return None
+        if edit.get('stroke_id')!=gesture:return reject("gesture_mismatch")
     elif set(changes)=={'upsert'} and len(changes['upsert'])==1 and changes['upsert'][0].get('kind')=='sticky':
         edit=None
-    else:return None
+    else:return reject("unsupported_sticky_shape")
     for committed in history:
         if not isinstance(committed,dict) or set(committed)-{'set','remove','items'}:
-            return None
+            return reject("history_delta_shape")
         if not isinstance(committed.get('set',{}),dict) or set(committed.get('set',{}))-{'view','preview'} or committed.get('remove'):
-            return None
+            return reject("history_metadata")
         cs=committed.get('items',{})
         # Conservatively refuse order mutations here (existing code supports
         # more cases for top-level ink, but this proof does not need them).
         if not isinstance(cs,dict) or set(cs)-{'upsert','remove','point_edits'}:
-            return None
+            return reject("history_order_or_shape")
         try:
             touched=set(item_map(cs.get('upsert',[])))|set(cs.get('remove',[]))|{e['id'] for e in cs.get('point_edits',[])}
-        except (ValueError,TypeError,KeyError):return None
-        if key in touched:return None
+        except (ValueError,TypeError,KeyError):return reject("history_targets_invalid")
+        if key in touched:return reject("same_card_touched")
     try:
         # Use the actual locked current target: history proves it is unchanged
         # since expected version. Reject missing or locked existing card.
         old=item_map(current['items']).get(key)
-        if old is None or old.get('kind')!='sticky' or old.get('locked',False) is not False:return None
+        if old is None or old.get('kind')!='sticky' or old.get('locked',False) is not False:return reject("missing_locked_or_wrong_card")
         old_ink=item_map(old.get('stickerInk'))
         replacement={'items':changes} # stale preview/view never overwrites current metadata
         if edit is not None:
@@ -94,21 +136,22 @@ def disjoint_sticky_candidate(delta,gesture,history,current):
             # geometry absence and pre-existing stroke; no erased resurrection.
             expanded=expand_point_edits(current,replacement)
             new=expanded['items']['upsert'][0]
-            if not _same_card_fields(old,new):return None
+            if not _same_card_fields(old,new):return reject("card_fields_differ")
         else:
             new=changes['upsert'][0]
             # Single append only: new gesture not previously in card, no other
             # old mark changes/removals/metadata. Full erase remains strict CAS.
-            if not _same_card_fields(old,new):return None
+            if not _same_card_fields(old,new):return reject("card_fields_differ")
             before,after=old['stickerInk'],new.get('stickerInk')
-            if not isinstance(after,list) or len(after)!=len(before)+1 or not _json_equal(after[:-1],before):return None
+            if not isinstance(after,list) or len(after)!=len(before)+1:return reject("append_count")
+            if not _json_equal(after[:-1],before):return reject("append_prefix_changed")
             mark=after[-1]
-            if not isinstance(mark,dict) or mark.get('id')!=gesture or gesture in old_ink or mark.get('kind') not in ('pen','marker'):return None
-            if not _validate_appended_mark(old,mark):return None
+            if not isinstance(mark,dict) or mark.get('id')!=gesture or gesture in old_ink or mark.get('kind') not in ('pen','marker'):return reject("appended_mark_identity")
+            if not _validate_appended_mark(old,mark):return reject("appended_geometry")
             # Never persist stale copies of authoritative fields or prior
             # marks, even when numeric values are JSON-equivalent.
             replacement={'items':{'upsert':[{**old,'stickerInk':[*before,mark]}]}}
         # Verify exact patch shape and target application, no changes to input.
         apply_delta(current,replacement)
-    except (ValueError,TypeError,KeyError,OverflowError,RecursionError):return None
+    except (ValueError,TypeError,KeyError,OverflowError,RecursionError):return reject("patch_validation")
     return replacement

@@ -875,6 +875,75 @@ commitChannel();
 openedBoard();
 await Promise.resolve();
 
+// An empty newly-created board can announce revision zero before the first
+// durable document exists. If reconciliation has failed at that point and
+// the writer itself commits revision one, a successful authoritative version
+// poll must clear the stale delivery failure without a foreign edit.
+// A real unresolved peer revision and disconnected socket must remain yellow.
+{
+ const fresh=await loadSelfhost(true);
+ await fresh.api.selfhostLogin("teacher@example.test","test-password");
+ let known=-1;const signals=[];
+ fresh.changeDocument(0);
+ fresh.setBoardResponse({board_id:"board-1",version:0,document:null});
+ const stop=fresh.api.selfhostWatchDocument("board-1",()=>known,row=>{known=row.version},state=>signals.push(state));
+ await Promise.resolve();
+ await waitFor(()=>fresh.sockets.length===1);
+ const ws=fresh.sockets[0];ws.open();ws.emit({type:"ready",version:0});
+ await waitFor(()=>signals.includes("online")&&signals.at(-1)==="reconnecting");
+ // Own durable ACK, not an optimistic local edit.
+ known=1;fresh.changeDocument(1);fresh.setBoardResponse(null);
+ ws.emit({type:"document_changed",version:1});
+ await new Promise(resolve=>setTimeout(resolve,5600));
+ assert.equal(signals.at(-1),"online","Authoritative watchdog confirms the newly saved document; stale delivery warning must clear");
+ fresh.changeDocument(2,20);
+ ws.emit({type:"document_changed",version:2});
+ await waitFor(()=>signals.at(-1)==="reconnecting");
+ await new Promise(resolve=>setTimeout(resolve,5200));
+ assert.equal(signals.at(-1),"reconnecting","A newer unresolved revision must not be hidden by a healthy version poll");
+ fresh.changeDocument(2);
+ await new Promise(resolve=>setTimeout(resolve,8500));
+ assert.equal(known,2);
+ assert.equal(signals.at(-1),"online","A successfully reconciled peer revision clears warning");
+ ws.onclose();
+ await waitFor(()=>signals.at(-1)!=="online");
+ assert.notEqual(signals.at(-1),"online","Connection loss cannot be disguised by version equality");
+ stop();
+ await Promise.resolve();
+}
+
+// Legacy maintenance users have an observer socket but existing authenticated
+// HTTP CAS write authority. The explicit caller-selected route must never send
+// an ink_commit before the HTTP request, and the same write gate still applies.
+{
+ const admin=await loadSelfhost(true);
+ await admin.api.selfhostLogin("teacher@example.test","test-password");
+ const id="00000000-0000-4000-8000-000000000004";
+ const empty={version:1,title:"Maintenance test",items:Array.from({length:64},(_,i)=>({id:"old_"+i,kind:"text",text:"Retained content ".repeat(20),x:i,y:i,width:10,height:10}))};
+ await admin.api.selfhostSaveDocument(id,0,empty);
+ admin.enablePointCapability();
+ await admin.api.selfhostReadDocument(id,undefined,false);
+ const socketChannel=admin.api.selfhostSubscribeBoard(id,()=>{},()=>{});
+ await Promise.resolve();
+ await waitFor(()=>admin.sockets.length===1);
+ const ws=admin.sockets[0];
+ ws.open();ws.emit({type:"ready",version:1,durable_ink_commits:true,durable_object_commits:true,ink_commit_chain:true,ink_point_deltas:true});
+ assert.equal(socketChannel.canCommitInk(),true);
+ const stroke={id:"admin_ink",kind:"pen",points:[{x:1,y:2},{x:3,y:4}],x:1,y:2,width:2,height:2};
+ const next={...empty,items:[...empty.items,stroke]};
+ const gate=()=>true;
+ const ack=await admin.api.selfhostSaveDocument(id,1,next,"admin_ink",undefined,undefined,gate,true);
+ assert.equal(ack.version,2);
+ assert.equal(admin.records.at(-1).method,"PATCH","Explicit maintenance write uses already authorized HTTP CAS");
+ assert.equal(admin.records.at(-1).body.expected_version,1);
+ assert.equal(ws.sent.filter(v=>v.type==="ink_commit").length,0,"Never send rejected/ambiguous socket commit before HTTP maintenance write");
+ const writes=admin.records.filter(v=>v.method==="PATCH"||v.method==="PUT").length;
+ await assert.rejects(admin.api.selfhostSaveDocument(id,2,{...next,title:"denied"},undefined,undefined,undefined,()=>false,true));
+ assert.equal(admin.records.filter(v=>v.method==="PATCH"||v.method==="PUT").length,writes,"Revoked local write permit prohibits HTTP maintenance write too");
+ assert.deepEqual(JSON.parse(JSON.stringify((await admin.api.selfhostReadDocument(id)).document)),next);
+ socketChannel();await Promise.resolve();
+}
+
 // A successful WebSocket handshake does not guarantee delivery or application.
 let recoveredVersion=8,rejectOnce=true,deliveryAttempts=0;
 const recoveryCursors=[];
