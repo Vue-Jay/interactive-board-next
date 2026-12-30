@@ -24,7 +24,6 @@ export type SelfhostUser = {
 };
 export type SelfhostSession = {access_token:string;refresh_token:string;expires_at:number;user:SelfhostUser};
 export type SelfhostBoard = {
-  native_created?:boolean;
   id:string;owner_id:string;title:string;role:SelfhostBoardRole;participant_role?:SelfhostParticipantRole;plan_read_only?:boolean;
   created_at:string;updated_at:string;
 };
