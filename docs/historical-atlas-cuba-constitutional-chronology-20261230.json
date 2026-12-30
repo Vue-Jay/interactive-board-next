@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "baselineManifestSha256": "f6c195a6e1604990726ddc3ec4f927813424a6046b2036ac41bf06a3cea54f52",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "targetSourceRecords": [
+    {
+      "id": "ab98af7dcab2ad95a2d644425d1ad8fd383b3c55cff07879cfda4b8c4e3b1d96",
+      "entityId": "0763bfc0b3fe1b827c765b134fde547c7ad5b17bee56303faac6aa5b15ea1470",
+      "geometryId": "2f3b6ef8efc36967d13303c589c26a1e1d7d01be03920242599f1b78b32eee6e",
+      "role": "polity",
+      "components": [],
+      "memberOf": [],
+      "sourceSeshatId": "",
+      "sourceWikipedia": "Cuba",
+      "name": "Republic of Cuba",
+      "sourceName": "Republic of Cuba",
+      "sourceWikidata": "Q241",
+      "sourceIndex": 13196,
+      "sourceFrom": 1958,
+      "sourceTo": 1959,
+      "from": 1958,
+      "to": 1959,
+      "nameStatus": "candidate",
+      "geometryStatus": "candidate"
+    },
+    {
+      "id": "93f47f6e59305e5f2a42aac3c6c206e02dc0a7fd9e5a21cbdd3ac683807680af",
+      "entityId": "d14c95088f6056d5bdd70e06aa93e1efb1d2ad7df4a1c03a6af0864f6577c438",
+      "geometryId": "31cd3fc4fa5528c3ee0525fe97a744cae176b1fa936f477e7d510b888bb13527",
+      "role": "polity",
+      "components": [],
+      "memberOf": [],
+      "sourceSeshatId": "",
+      "sourceWikipedia": "Cuba",
+      "name": "Communist Cuba",
+      "sourceName": "Communist Cuba",
+      "sourceWikidata": "Q241",
+      "sourceIndex": 13220,
+      "sourceFrom": 1960,
+      "sourceTo": 2023,
+      "from": 1960,
+      "to": 2023,
+      "nameStatus": "candidate",
+      "geometryStatus": "candidate"
+    },
+    {
+      "id": "29cb0189bd5d2d33d0b3cb0823b5b5df41e68e56183e1446963b26f4f652915f",
+      "entityId": "d14c95088f6056d5bdd70e06aa93e1efb1d2ad7df4a1c03a6af0864f6577c438",
+      "geometryId": "31cd3fc4fa5528c3ee0525fe97a744cae176b1fa936f477e7d510b888bb13527",
+      "role": "polity",
+      "components": [],
+      "memberOf": [],
+      "sourceSeshatId": "",
+      "sourceWikipedia": "Cuba",
+      "name": "Communist Cuba",
+      "sourceName": "Communist Cuba",
+      "sourceWikidata": "Q241",
+      "sourceIndex": 13604,
+      "sourceFrom": 2024,
+      "sourceTo": 2024,
+      "from": 2024,
+      "to": 2024,
+      "nameStatus": "candidate",
+      "geometryStatus": "candidate"
+    }
+  ],
+  "baselineBlocks": [
+    {
+      "from": 1951,
+      "to": 1960,
+      "file": "packs/e79935538a5351cced2f7577367ca525124af2dca8c45756f622a32111fb9a6c.json",
+      "sha256": "e79935538a5351cced2f7577367ca525124af2dca8c45756f622a32111fb9a6c"
+    },
+    {
+      "from": 1961,
+      "to": 1970,
+      "file": "packs/0b0e9f6c94c1bca705d39e8e7cdef38b1014cd702127f65cd4862705b98c7341.json",
+      "sha256": "0b0e9f6c94c1bca705d39e8e7cdef38b1014cd702127f65cd4862705b98c7341"
+    },
+    {
+      "from": 1971,
+      "to": 1980,
+      "file": "packs/ab703830f0cb8e4d602590d5d75a5fe95f7e1dd95e9ab5fd2f1f807fc393c4de.json",
+      "sha256": "ab703830f0cb8e4d602590d5d75a5fe95f7e1dd95e9ab5fd2f1f807fc393c4de"
+    },
+    {
+      "from": 1981,
+      "to": 1990,
+      "file": "packs/8f8cbdcc7e6dbb52ec91633c6d9e4e03f9e90fb9496890d104121b8bb49e1c9f.json",
+      "sha256": "8f8cbdcc7e6dbb52ec91633c6d9e4e03f9e90fb9496890d104121b8bb49e1c9f"
+    },
+    {
+      "from": 1991,
+      "to": 2000,
+      "file": "packs/e70709960323f8306b597ccb785c7e1b9d662ee00750bdc80b6a1cb9091b595d.json",
+      "sha256": "e70709960323f8306b597ccb785c7e1b9d662ee00750bdc80b6a1cb9091b595d"
+    },
+    {
+      "from": 2001,
+      "to": 2010,
+      "file": "packs/c6015b70ecc738dc0958202305251aa86f4647a2ffc14dd0716fff1ac1ada29f.json",
+      "sha256": "c6015b70ecc738dc0958202305251aa86f4647a2ffc14dd0716fff1ac1ada29f"
+    },
+    {
+      "from": 2011,
+      "to": 2020,
+      "file": "packs/3ea9826e3bdc5ade8b596178bea6b5909d1ac9e65d1886a4e6744fadeab224da.json",
+      "sha256": "3ea9826e3bdc5ade8b596178bea6b5909d1ac9e65d1886a4e6744fadeab224da"
+    },
+    {
+      "from": 2021,
+      "to": 2024,
+      "file": "packs/175013835a6f0430928034706b8e8ff58b427c8b9e7768649ee0d99ac04d8da9.json",
+      "sha256": "175013835a6f0430928034706b8e8ff58b427c8b9e7768649ee0d99ac04d8da9"
+    }
+  ],
+  "counts": {
+    "annualReviewed": 66,
+    "identityCrosswalkYears": 65,
+    "unchangedControlYears": 3,
+    "changedGeometry": 0,
+    "closedTerritorialCandidates": 0
+  },
+  "sources": [
+    {
+      "url": "https://history.state.gov/historicaldocuments/frus1958-60v06/d217",
+      "evidence": "January 1959 contemporary recognition memorandum: existing commitments of the Republic affirmed; US recognition of the provisional government, January 7."
+    },
+    {
+      "url": "https://www.cervantesvirtual.com/obra-visor/constitucion-del-7-de-febrero-1959/html/bb8efcc8-8de6-4b44-8be4-7a1f4502bdc9_2.html",
+      "evidence": "Primary Fundamental Law of 7 February 1959, art. 1 republican form retained."
+    },
+    {
+      "url": "https://www.granma.cu/cuba/2019-04-16/proclama-fidel-el-caracter-socialista-de-la-revolucion-cubana-16-04-2019-10-04-31",
+      "evidence": "Official reproduction of 16 April 1961 speech proclaiming socialist character."
+    },
+    {
+      "url": "https://www.cervantesvirtual.com/obra-visor/constitucion-de-la-republica-de-cuba-proclamada-el-24-de-febrero-1976/html/b2f799d3-13ad-4c1e-9b76-9065ba73da9f_2.html",
+      "evidence": "Constitution of the Republic proclaimed 24 February 1976 (1992 amendment included); Article 1 socialist state."
+    },
+    {
+      "url": "https://wipolex-resources-eu-central-1-358922420655.s3.amazonaws.com/edocs/lexdocs/laws/es/cu/cu096es_1.pdf#page=2",
+      "evidence": "Original official gazette 10 April 2019, reproduced by WIPO; constitution title, article 1."
+    },
+    {
+      "url": "https://research.un.org/en/unmembers/founders",
+      "evidence": "UN founding membership and continuity."
+    },
+    {
+      "url": "https://ungegn.un.org/dashboard/countries/details?id=192",
+      "evidence": "UN formal English designation Republic of Cuba."
+    }
+  ],
+  "limits": [
+    "Source row 13190 Cuban Communists Q371402 for 1958–59 unchanged; geometry and wartime ownership unresolved.",
+    "Identity crosswalk targets actual source-polity Republic of Cuba Q241 record 13196; the UN membership and contemporary recognition establish continuity, not geographic identity.",
+    "No claim that 1959 control was uniform or that every year had an unchanged constitutional text."
+  ]
+}

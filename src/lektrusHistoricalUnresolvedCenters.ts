@@ -1,6 +1,8 @@
 // Locators are not territorial polygons or exact archaeological coordinates.
 // Display only while the corresponding unresolved source geometry is active.
+import {maastrichtDatedGapCenters} from './lektrusHistoricalMaastrichtContext.ts';
 import {frankfurtDatedGapCenters} from './lektrusHistoricalFrankfurtContext.ts';
+import {latvianBorderDatedCenters} from './lektrusHistoricalLatvianBorderContext.ts';
 const mindanaoCenters=[
  {id:'maguindanao',from:1521,to:1608,lon:124.246,lat:7.224,title:'Магинданао — район Котабато',description:'Политический центр у устья Пуланги. Магинданао упомянуто в свидетельстве Пигафетты за 1521 год; область Котабато не означает власть над всем Минданао. Точка приблизительная, по современному географическому ориентиру.',url:'https://www.nqc.gov.ph/en/map/'},
  {id:'butuan',from:1521,to:1565,lon:125.544,lat:8.949,title:'Бутуан — северо-восток Минданао',description:'Самостоятельный торгово-политический центр, засвидетельствованный в ранних испанских описаниях XVI века, в том числе в 1521 и 1565 годах. Точка показывает район Бутуана, а не точное положение древнего поселения или его границы.',url:'https://s3.us-west-1.wasabisys.com/p-library/books/41a52e1dbb925c4eeb9b743b6555fa48.pdf'},
@@ -779,7 +781,7 @@ function vyatkaDatedGapCenters(year:number){
 }
 
 export function historicalDatedGapCenters(year:number){
-  return [...frankfurtDatedGapCenters(year),...vyatkaDatedGapCenters(year),...[...datedGapTransitions,...russianDatedCenters].filter(event=>event.from<=year&&year<=event.to)
+  return [...maastrichtDatedGapCenters(year),...latvianBorderDatedCenters(year),...frankfurtDatedGapCenters(year),...vyatkaDatedGapCenters(year),...[...datedGapTransitions,...russianDatedCenters].filter(event=>event.from<=year&&year<=event.to)
    .map(event=>({...event,id:`historical-center-${event.id}`,year,url:event.sources[0]})),...regionalCenters.filter(c=>resolvedRegionalCenterGroups.has(c.group)&&c.from<=year&&year<=c.to).map(c=>({...c,id:`historical-center-${c.id}`,year,sources:[c.url]}))];
 }
 

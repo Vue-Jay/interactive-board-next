@@ -15,6 +15,7 @@ import {historicalRealmContext} from "./lektrusHistoricalRealmContext";
 import {historicalTuvaContext} from "./lektrusHistoricalTuvaContext";
 import {historicalConflictContext} from "./lektrusHistoricalConflictContext";
 import {historicalBukovinaContext} from "./lektrusHistoricalBukovinaContext";
+import {historicalLatvianBorderContext} from "./lektrusHistoricalLatvianBorderContext";
 import {atlasCountrySymbol} from "./lektrusAtlasCountrySymbols";
 import {listHistoricalStateInsignia,historicalReferenceSymbolYear,historicalInsigniaSourceUrl} from "./lektrusHistoricalInsignia";
 import {INK_WIDTHS,InkWidthSample} from "./LectrisObjectEditor";
@@ -1012,6 +1013,8 @@ function AtlasMap({diagram:d,onChange:emitChange,editorMode=false,userId=""}:Pro
    (historical?(historicalSourceName(selectedRaw)||"Историческая территория"):""))):"";
  const selectedBukovinaContext=historical&&!modernReference&&!selectedPoliticalOverlay?
   historicalBukovinaContext(String(selected?.properties?.sourceName??selectedRaw),snapshot.year):null;
+ const selectedLatvianBorderContext=historical&&!modernReference&&!selectedPoliticalOverlay?
+  historicalLatvianBorderContext(Number(selected?.properties?.sourceIndex),String(selected?.properties?.sourceName??selectedRaw),snapshot.year):null;
  const selectedConflictContext=historical&&!modernReference&&!selectedPoliticalOverlay?
   historicalConflictContext(selectedRaw,snapshot.year):null;
  const selectedRealmContext=historical&&!modernReference&&!selectedPoliticalOverlay?
@@ -2166,6 +2169,11 @@ function AtlasMap({diagram:d,onChange:emitChange,editorMode=false,userId=""}:Pro
      {selectedBukovinaContext&&<div className="lektrus-atlas-realm-context" data-atlas-bukovina-context={snapshot.year}>
       <strong>{selectedBukovinaContext.title}</strong><p>{selectedBukovinaContext.description}</p>
       <div>{selectedBukovinaContext.sources.map(source=><a href={source.url} key={source.url}
+       target="_blank" rel="noopener noreferrer">{source.label} ↗</a>)}</div>
+     </div>}
+     {selectedLatvianBorderContext&&<div className="lektrus-atlas-realm-context" data-atlas-latvian-border-context={snapshot.year}>
+      <strong>{selectedLatvianBorderContext.title}</strong><p>{selectedLatvianBorderContext.description}</p>
+      <div>{selectedLatvianBorderContext.sources.map(source=><a href={source.url} key={source.url}
        target="_blank" rel="noopener noreferrer">{source.label} ↗</a>)}</div>
      </div>}
      {selectedConflictContext&&<div className="lektrus-atlas-realm-context" data-atlas-conflict-context={snapshot.year}>

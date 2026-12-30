@@ -10,8 +10,10 @@ import polygonClipping from 'polygon-clipping';
 import {capitalInsideCountry} from './atlas-2026-capitals.mjs';
 import {haitiChronologyWitness,haitiChronologyCuts,haitiChronologyReview} from './atlas-haiti-chronology.mjs';
 import {colombiaChronologyCuts,colombiaChronologyReview} from './atlas-colombia-constitutional-chronology.mjs';
+import {cubaChronologyCuts,cubaChronologyReview} from './atlas-cuba-constitutional-chronology.mjs';
 import {modernStatusRulesFor,modernStatusAt} from './atlas-modern-political-status.mjs';
 import {congoFreeStateCuts,congoFreeStateReview} from './atlas-congo-free-state.mjs';
+import {northYemenAuthorityCuts,northYemenAuthorityReview} from './atlas-north-yemen-authority.mjs';
 import {albaniaChronologyCuts,albaniaChronologyReview} from './atlas-albania-constitutional-chronology.mjs';
 import {tunisiaAuthorityCuts,tunisiaAuthorityReview} from './atlas-tunisia-authority.mjs';
 import {burmaAuthorityWitness,burmaAuthorityCuts,burmaAuthorityReview} from './atlas-burma-authority.mjs';
@@ -1119,6 +1121,7 @@ export function editorialSegments(base,derived=[]){
  if(base.components.includes('County of Savoy'))cut(1416);
  for(const boundary of haitiChronologyCuts(base))cut(boundary);
  for(const boundary of colombiaChronologyCuts(base))cut(boundary);
+ for(const boundary of cubaChronologyCuts(base))cut(boundary);
  const british=base.sourceName==='Kingdom of Great Britain'&&base.sourceWikidata==='Q23666';
  const britishComponent=base.components.includes('Kingdom of Great Britain');
  if(british||britishComponent){cut(1801);cut(1927)}
@@ -1165,6 +1168,7 @@ export function editorialSegments(base,derived=[]){
  if(base.sourceIndex===13306)cut(1970);
  if(base.sourceIndex===13371)cut(1990);
  for(const boundary of congoFreeStateCuts(base))cut(boundary);
+ for(const boundary of northYemenAuthorityCuts(base))cut(boundary);
  for(const boundary of tunisiaAuthorityCuts(base))cut(boundary);
  for(const boundary of burmaAuthorityCuts(base))cut(boundary);
  // Regional review: preserve source identity and isolate historical transitions.
@@ -1657,6 +1661,11 @@ export function editorialSegments(base,derived=[]){
    note(haitiReview.reason,haitiReview.sources,haitiReview.reasonRu);
   }
   if(base.sourceIndex===13249&&from<1984)rename('Republic of Upper Volta','Республика Верхняя Вольта','https://history.state.gov/countries/burkina-faso','Upper Volta became Burkina Faso in 1984.','Верхняя Вольта переименована в Буркина-Фасо в 1984 году.');
+  const cubaReview=cubaChronologyReview(base,from,to);
+  if(cubaReview){
+   r={...r,name:cubaReview.name,nameRu:cubaReview.nameRu,nameStatus:'reviewed',...(cubaReview.identity?{entityId:identity(...cubaReview.identity)}:{})};
+   note(cubaReview.reason,cubaReview.sources,cubaReview.reasonRu);
+  }
   const colombiaReview=colombiaChronologyReview(base,from,to);
   if(colombiaReview){
    r={...r,name:colombiaReview.name,nameRu:colombiaReview.nameRu,nameStatus:'reviewed',...(colombiaReview.identity?{entityId:identity(...colombiaReview.identity)}:{})};
@@ -1684,6 +1693,11 @@ export function editorialSegments(base,derived=[]){
   if(burmaReview){
    r={...r,name:burmaReview.name,nameRu:burmaReview.nameRu,nameStatus:'reviewed',entityId:identity(...burmaAuthorityWitness.identity)};
    note(burmaReview.reason,burmaReview.sources,burmaReview.reasonRu);
+  }
+  const northYemenReview=northYemenAuthorityReview(base,from,to);
+  if(northYemenReview){
+   r={...r,name:northYemenReview.name,nameRu:northYemenReview.nameRu,nameStatus:'reviewed'};
+   note(northYemenReview.reason,northYemenReview.sources,northYemenReview.reasonRu);
   }
   if(base.sourceIndex===13371&&from<1990)rename("People's Republic of Mozambique",'Народная Республика Мозамбик','https://www.ts.gov.mz/legislacao/','The 1990 Constitution established the Republic of Mozambique.','Конституция 1990 года закрепила наименование Республика Мозамбик.');
   if(territorialResolutions.kandy.indices.includes(base.sourceIndex)){

@@ -1,0 +1,1426 @@
+{
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "manifestSha256": "f6c195a6e1604990726ddc3ec4f927813424a6046b2036ac41bf06a3cea54f52",
+  "probes": {
+    "Riga": [
+      24.105,
+      56.949
+    ],
+    "Liepaja": [
+      21.011,
+      56.505
+    ],
+    "Daugavpils": [
+      26.537,
+      55.871
+    ],
+    "Pytalovo": [
+      27.92,
+      57.063
+    ],
+    "PytalovoControl": [
+      27.91542263,
+      57.06925277
+    ]
+  },
+  "minimumSovietInteriorMarginForPytalovo1920To1939Degrees": 0.2060927016769788,
+  "coverageYears": 30,
+  "openSourceGapYears1918To1919": 2,
+  "pytalovoUnresolvedBoundaryYears1920To1939": 20,
+  "uniqueNewTerrainPolygons": 0,
+  "closedTerritorialFindings": 0,
+  "observations": [
+    {
+      "year": 1917,
+      "latviaSeparateRows": [],
+      "pointOwners": {
+        "Riga": [
+          [
+            12436,
+            "German Empire",
+            "336fd012b0ad389228f2a55a4149ac1fc0a6f8f1c9cf2e8d034bd913769f2575",
+            0.20627466240330683
+          ]
+        ],
+        "Liepaja": [
+          [
+            12436,
+            "German Empire",
+            "336fd012b0ad389228f2a55a4149ac1fc0a6f8f1c9cf2e8d034bd913769f2575",
+            0.0513365159920457
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12418,
+            "Russian Republic",
+            "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e",
+            0.2312615706958386
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12418,
+            "Russian Republic",
+            "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e",
+            1.8113921669509339
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12418,
+            "Russian Republic",
+            "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e",
+            1.8107878192584894
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1918,
+      "latviaSeparateRows": [],
+      "pointOwners": {
+        "Riga": [
+          [
+            12446,
+            "German Empire",
+            "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1",
+            0.19724883463771725
+          ]
+        ],
+        "Liepaja": [
+          [
+            12446,
+            "German Empire",
+            "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1",
+            0.0513365159920457
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12446,
+            "German Empire",
+            "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1",
+            1.1628079232636785
+          ]
+        ],
+        "Pytalovo": [],
+        "PytalovoControl": []
+      }
+    },
+    {
+      "year": 1919,
+      "latviaSeparateRows": [],
+      "pointOwners": {
+        "Riga": [
+          [
+            12487,
+            "German Empire",
+            "e765fac1c4100764ff7de4fed1cb7e6dc48cfca6f79502ca5260449e725f83e5",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12487,
+            "German Empire",
+            "e765fac1c4100764ff7de4fed1cb7e6dc48cfca6f79502ca5260449e725f83e5",
+            0.0513365159920457
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12487,
+            "German Empire",
+            "e765fac1c4100764ff7de4fed1cb7e6dc48cfca6f79502ca5260449e725f83e5",
+            0.1671475172035346
+          ]
+        ],
+        "Pytalovo": [],
+        "PytalovoControl": []
+      }
+    },
+    {
+      "year": 1920,
+      "latviaSeparateRows": [
+        12518
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12535,
+            "Republics of the Soviet Union",
+            "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12535,
+            "Republics of the Soviet Union",
+            "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1921,
+      "latviaSeparateRows": [
+        12518
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12535,
+            "Republics of the Soviet Union",
+            "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12535,
+            "Republics of the Soviet Union",
+            "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1922,
+      "latviaSeparateRows": [
+        12518
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12550,
+            "Union of Soviet Socialist Republics",
+            "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12550,
+            "Union of Soviet Socialist Republics",
+            "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1923,
+      "latviaSeparateRows": [
+        12518
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12550,
+            "Union of Soviet Socialist Republics",
+            "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12550,
+            "Union of Soviet Socialist Republics",
+            "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1924,
+      "latviaSeparateRows": [
+        12518
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12591,
+            "Union of Soviet Socialist Republics",
+            "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12591,
+            "Union of Soviet Socialist Republics",
+            "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1925,
+      "latviaSeparateRows": [
+        12518
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12591,
+            "Union of Soviet Socialist Republics",
+            "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12591,
+            "Union of Soviet Socialist Republics",
+            "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1926,
+      "latviaSeparateRows": [
+        12518
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12636,
+            "Union of Soviet Socialist Republics",
+            "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12636,
+            "Union of Soviet Socialist Republics",
+            "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1927,
+      "latviaSeparateRows": [
+        12518
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12636,
+            "Union of Soviet Socialist Republics",
+            "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12636,
+            "Union of Soviet Socialist Republics",
+            "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1928,
+      "latviaSeparateRows": [
+        12518
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12636,
+            "Union of Soviet Socialist Republics",
+            "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12636,
+            "Union of Soviet Socialist Republics",
+            "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1929,
+      "latviaSeparateRows": [
+        12518
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12673,
+            "Union of Soviet Socialist Republics",
+            "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12673,
+            "Union of Soviet Socialist Republics",
+            "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1930,
+      "latviaSeparateRows": [
+        12518
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12673,
+            "Union of Soviet Socialist Republics",
+            "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12673,
+            "Union of Soviet Socialist Republics",
+            "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1931,
+      "latviaSeparateRows": [
+        12518
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12673,
+            "Union of Soviet Socialist Republics",
+            "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12673,
+            "Union of Soviet Socialist Republics",
+            "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1932,
+      "latviaSeparateRows": [
+        12518
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12720,
+            "Union of Soviet Socialist Republics",
+            "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12720,
+            "Union of Soviet Socialist Republics",
+            "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1933,
+      "latviaSeparateRows": [
+        12518
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12720,
+            "Union of Soviet Socialist Republics",
+            "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12720,
+            "Union of Soviet Socialist Republics",
+            "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1934,
+      "latviaSeparateRows": [
+        12518
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12720,
+            "Union of Soviet Socialist Republics",
+            "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12720,
+            "Union of Soviet Socialist Republics",
+            "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1935,
+      "latviaSeparateRows": [
+        12518
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12518,
+            "Republic of Latvia",
+            "96f453d05fa77e0b0a69e14e50edee26b3311fdbc7773ddd28893ffd650a261e",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12720,
+            "Union of Soviet Socialist Republics",
+            "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12720,
+            "Union of Soviet Socialist Republics",
+            "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1936,
+      "latviaSeparateRows": [
+        12776
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12776,
+            "Republic of Latvia",
+            "24779544776005fdf817348f1f186ab7acb90dcb01292cc108de78a2a993d1b5",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12776,
+            "Republic of Latvia",
+            "24779544776005fdf817348f1f186ab7acb90dcb01292cc108de78a2a993d1b5",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12776,
+            "Republic of Latvia",
+            "24779544776005fdf817348f1f186ab7acb90dcb01292cc108de78a2a993d1b5",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12733,
+            "Union of Soviet Socialist Republics",
+            "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12733,
+            "Union of Soviet Socialist Republics",
+            "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1937,
+      "latviaSeparateRows": [
+        12776
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12776,
+            "Republic of Latvia",
+            "24779544776005fdf817348f1f186ab7acb90dcb01292cc108de78a2a993d1b5",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12776,
+            "Republic of Latvia",
+            "24779544776005fdf817348f1f186ab7acb90dcb01292cc108de78a2a993d1b5",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12776,
+            "Republic of Latvia",
+            "24779544776005fdf817348f1f186ab7acb90dcb01292cc108de78a2a993d1b5",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12733,
+            "Union of Soviet Socialist Republics",
+            "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12733,
+            "Union of Soviet Socialist Republics",
+            "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1938,
+      "latviaSeparateRows": [
+        12776
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12776,
+            "Republic of Latvia",
+            "24779544776005fdf817348f1f186ab7acb90dcb01292cc108de78a2a993d1b5",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12776,
+            "Republic of Latvia",
+            "24779544776005fdf817348f1f186ab7acb90dcb01292cc108de78a2a993d1b5",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12776,
+            "Republic of Latvia",
+            "24779544776005fdf817348f1f186ab7acb90dcb01292cc108de78a2a993d1b5",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12733,
+            "Union of Soviet Socialist Republics",
+            "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12733,
+            "Union of Soviet Socialist Republics",
+            "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1939,
+      "latviaSeparateRows": [
+        12810
+      ],
+      "pointOwners": {
+        "Riga": [
+          [
+            12810,
+            "Republic of Latvia",
+            "0edddc1b4057987b5a741db2dbedfe85eda07fc509d9f9a7fd776fcab0bf5ffc",
+            0.24296626231301816
+          ]
+        ],
+        "Liepaja": [
+          [
+            12810,
+            "Republic of Latvia",
+            "0edddc1b4057987b5a741db2dbedfe85eda07fc509d9f9a7fd776fcab0bf5ffc",
+            0.051336515992045695
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12810,
+            "Republic of Latvia",
+            "0edddc1b4057987b5a741db2dbedfe85eda07fc509d9f9a7fd776fcab0bf5ffc",
+            0.12392083042610536
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12733,
+            "Union of Soviet Socialist Republics",
+            "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12733,
+            "Union of Soviet Socialist Republics",
+            "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1940,
+      "latviaSeparateRows": [],
+      "pointOwners": {
+        "Riga": [
+          [
+            12839,
+            "Union of Soviet Socialist Republics",
+            "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7",
+            0.19724883463771725
+          ]
+        ],
+        "Liepaja": [
+          [
+            12839,
+            "Union of Soviet Socialist Republics",
+            "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7",
+            0.09956002468765167
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12839,
+            "Union of Soviet Socialist Republics",
+            "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7",
+            2.223478221995636
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12839,
+            "Union of Soviet Socialist Republics",
+            "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7",
+            0.7715832824707007
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12839,
+            "Union of Soviet Socialist Republics",
+            "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7",
+            0.7653305124707046
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1941,
+      "latviaSeparateRows": [],
+      "pointOwners": {
+        "Riga": [
+          [
+            12859,
+            "Union of Soviet Socialist Republics",
+            "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192",
+            0.19724883463771725
+          ]
+        ],
+        "Liepaja": [
+          [
+            12859,
+            "Union of Soviet Socialist Republics",
+            "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192",
+            0.09956002468765167
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12859,
+            "Union of Soviet Socialist Republics",
+            "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192",
+            2.223478221995636
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12859,
+            "Union of Soviet Socialist Republics",
+            "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192",
+            0.7715832824707007
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12859,
+            "Union of Soviet Socialist Republics",
+            "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192",
+            0.7653305124707046
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1942,
+      "latviaSeparateRows": [],
+      "pointOwners": {
+        "Riga": [
+          [
+            12882,
+            "Nazi Germany",
+            "25b2dcbc44cb42885d97dbcb26d4770bc1e58b440f19d33163d0180b87b8faef",
+            0.19724883463771725
+          ]
+        ],
+        "Liepaja": [
+          [
+            12882,
+            "Nazi Germany",
+            "25b2dcbc44cb42885d97dbcb26d4770bc1e58b440f19d33163d0180b87b8faef",
+            0.0513365159920457
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12882,
+            "Nazi Germany",
+            "25b2dcbc44cb42885d97dbcb26d4770bc1e58b440f19d33163d0180b87b8faef",
+            2.7009466374902176
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12882,
+            "Nazi Germany",
+            "25b2dcbc44cb42885d97dbcb26d4770bc1e58b440f19d33163d0180b87b8faef",
+            2.4417994951499664
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12882,
+            "Nazi Germany",
+            "25b2dcbc44cb42885d97dbcb26d4770bc1e58b440f19d33163d0180b87b8faef",
+            2.435477435629466
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1943,
+      "latviaSeparateRows": [],
+      "pointOwners": {
+        "Riga": [
+          [
+            12902,
+            "Nazi Germany",
+            "fa20c7a261761490b6bf5d28038e0f779c46d301910987baa413e8aef1d66e5e",
+            0.19724883463771725
+          ]
+        ],
+        "Liepaja": [
+          [
+            12902,
+            "Nazi Germany",
+            "fa20c7a261761490b6bf5d28038e0f779c46d301910987baa413e8aef1d66e5e",
+            0.0513365159920457
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12902,
+            "Nazi Germany",
+            "fa20c7a261761490b6bf5d28038e0f779c46d301910987baa413e8aef1d66e5e",
+            2.7009466374902176
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12902,
+            "Nazi Germany",
+            "fa20c7a261761490b6bf5d28038e0f779c46d301910987baa413e8aef1d66e5e",
+            2.4417994951499664
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12902,
+            "Nazi Germany",
+            "fa20c7a261761490b6bf5d28038e0f779c46d301910987baa413e8aef1d66e5e",
+            2.435477435629466
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1944,
+      "latviaSeparateRows": [],
+      "pointOwners": {
+        "Riga": [
+          [
+            12928,
+            "Nazi Germany",
+            "8fd67a6a91e4fcea342cb06f70ad8e01c7925dd19fb3c77c3645bd3bb517047a",
+            0.19724883463771725
+          ]
+        ],
+        "Liepaja": [
+          [
+            12928,
+            "Nazi Germany",
+            "8fd67a6a91e4fcea342cb06f70ad8e01c7925dd19fb3c77c3645bd3bb517047a",
+            0.0513365159920457
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12928,
+            "Nazi Germany",
+            "8fd67a6a91e4fcea342cb06f70ad8e01c7925dd19fb3c77c3645bd3bb517047a",
+            1.0242911664106953
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12944,
+            "Union of Soviet Socialist Republics",
+            "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf",
+            0.21255877819622593
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12944,
+            "Union of Soviet Socialist Republics",
+            "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf",
+            0.2060927016769788
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1945,
+      "latviaSeparateRows": [],
+      "pointOwners": {
+        "Riga": [
+          [
+            12966,
+            "Union of Soviet Socialist Republics",
+            "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567",
+            0.19724883463771725
+          ]
+        ],
+        "Liepaja": [
+          [
+            12966,
+            "Union of Soviet Socialist Republics",
+            "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567",
+            0.0513365159920457
+          ]
+        ],
+        "Daugavpils": [
+          [
+            12966,
+            "Union of Soviet Socialist Republics",
+            "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567",
+            2.223478221995636
+          ]
+        ],
+        "Pytalovo": [
+          [
+            12966,
+            "Union of Soviet Socialist Republics",
+            "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567",
+            2.4417994951499664
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            12966,
+            "Union of Soviet Socialist Republics",
+            "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567",
+            2.435477435629466
+          ]
+        ]
+      }
+    },
+    {
+      "year": 1946,
+      "latviaSeparateRows": [],
+      "pointOwners": {
+        "Riga": [
+          [
+            13004,
+            "Union of Soviet Socialist Republics",
+            "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b",
+            0.19724883463771725
+          ]
+        ],
+        "Liepaja": [
+          [
+            13004,
+            "Union of Soviet Socialist Republics",
+            "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b",
+            0.0513365159920457
+          ]
+        ],
+        "Daugavpils": [
+          [
+            13004,
+            "Union of Soviet Socialist Republics",
+            "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b",
+            2.223478221995636
+          ]
+        ],
+        "Pytalovo": [
+          [
+            13004,
+            "Union of Soviet Socialist Republics",
+            "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b",
+            2.4417994951499664
+          ]
+        ],
+        "PytalovoControl": [
+          [
+            13004,
+            "Union of Soviet Socialist Republics",
+            "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b",
+            2.435477435629466
+          ]
+        ]
+      }
+    }
+  ]
+}

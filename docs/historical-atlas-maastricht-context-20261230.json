@@ -1,0 +1,1447 @@
+{
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "manifestSha256": "f6c195a6e1604990726ddc3ec4f927813424a6046b2036ac41bf06a3cea54f52",
+  "point": [
+    5.69137,
+    50.85135
+  ],
+  "records": [
+    {
+      "id": "239f33d3181c406c1c9bd6f3922c6cbd665376be4c364b493a314671142bcca0",
+      "sourceIndex": 11014,
+      "sourceName": "Netherlands",
+      "geometryId": "a3eb8b734b6a48dcae7f2b8da6fd12031345134db1c8e77ee0d91e46b12b2ca7",
+      "from": 1820,
+      "to": 1829
+    },
+    {
+      "id": "29b83ae2b3b8aeab74ed769150d4be417df95db8c525e90bdb53cd7049921ddc",
+      "sourceIndex": 11210,
+      "sourceName": "Kingdom of Belgium",
+      "geometryId": "f910bd896c69eae9e411a6ca32b3aa39060067f4af136a3b5f2f712c1faf46c2",
+      "from": 1830,
+      "to": 1833
+    },
+    {
+      "id": "fdd19ed014cc303a8fc980079c11f5ef37634cee23864873aff0b87db5326d0a",
+      "sourceIndex": 11257,
+      "sourceName": "Kingdom of Belgium",
+      "geometryId": "72add8f3530bc5ecc47778c70a974b5a8195e7aef3f2717783d18d01b009ab9d",
+      "from": 1834,
+      "to": 1839
+    },
+    {
+      "id": "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee",
+      "sourceIndex": 11337,
+      "sourceName": "Kingdom of Belgium",
+      "geometryId": "644c84cd6a9dbef52589ab5a85b4430344a3ef7409d2721aaff95467e34da168",
+      "from": 1840,
+      "to": 1872
+    },
+    {
+      "id": "67c193482c1989aeed2a89937a68517171f5f4469400dc39ed18ffd3f038a982",
+      "sourceIndex": 11918,
+      "sourceName": "Kingdom of Belgium",
+      "geometryId": "710a0f108b465f93d8e7c396b7128b1ea4da4015ba1277b9ae87bf21086b6f28",
+      "from": 1873,
+      "to": 1884
+    },
+    {
+      "id": "0740ca1f41dbcdb5c9220c691548024e2558aa3ffbc35dbdfe701dd82d87d626",
+      "sourceIndex": 12002,
+      "sourceName": "Kingdom of Belgium",
+      "geometryId": "b3293ede013fa2e0dcbff96911b9981e9c2a38ad20e9bcd419a518a41bf6c743",
+      "from": 1885,
+      "to": 1899
+    },
+    {
+      "id": "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85",
+      "sourceIndex": 12193,
+      "sourceName": "Kingdom of Belgium",
+      "geometryId": "704b69ab3edb0e8de803ca3d57c1cdc0a107c82c4b77ea4a8de6747fc95ccfa8",
+      "from": 1900,
+      "to": 1918
+    },
+    {
+      "id": "290aeedb42bc87a022de15f88c9d3430c399779cc051202996508a5f25d9fc50",
+      "sourceIndex": 12366,
+      "sourceName": "German Empire",
+      "geometryId": "080f947c918b1c255cfbe79f463997392ec01fa58cdd43c404d6dd49ff34932c",
+      "from": 1915,
+      "to": 1915
+    },
+    {
+      "id": "0968f1bb43abfbed3f1f0e70371c92e8b03fc16d413eba26f4e78beed00fba6f",
+      "sourceIndex": 12410,
+      "sourceName": "German Empire",
+      "geometryId": "1833c4990e1e7b9acd110461239436f4744a3ae2329afee10bacb348ea454a90",
+      "from": 1916,
+      "to": 1916
+    },
+    {
+      "id": "fc58f53fcbc9d8fc9fe0a03d2db8382b04a217780fbcf0870985e464648d707a",
+      "sourceIndex": 12436,
+      "sourceName": "German Empire",
+      "geometryId": "336fd012b0ad389228f2a55a4149ac1fc0a6f8f1c9cf2e8d034bd913769f2575",
+      "from": 1917,
+      "to": 1917
+    },
+    {
+      "id": "d5f2c78413d4d122f64891587cc4c7d2a0b427bf1394c0cedb67da94203ae019",
+      "sourceIndex": 12446,
+      "sourceName": "German Empire",
+      "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1",
+      "from": 1918,
+      "to": 1918
+    },
+    {
+      "id": "29d250625d0a8cc70568f2fa4da59386f4829b8f56739c07b3279b15a1c44406",
+      "sourceIndex": 12493,
+      "sourceName": "Kingdom of Belgium",
+      "geometryId": "2d8b9be64b36d64841bb8c503d868e60a39f95e39819f97e4c89499ff7189699",
+      "from": 1919,
+      "to": 1921
+    },
+    {
+      "id": "d43bac29d38c3bc6f2941fbb6a66ea8df4ab77e9190cbed0fa3d7f659ad22811",
+      "sourceIndex": 12572,
+      "sourceName": "Kingdom of Belgium",
+      "geometryId": "145e22d10e8f3435351bdd616088df57c7a804cb03f66aaff3fa3bcfc194e289",
+      "from": 1922,
+      "to": 1923
+    },
+    {
+      "id": "a7cb314f16cf5486c862242e480a0f19d2c4e3f405e10981310d2b92f6708e43",
+      "sourceIndex": 12602,
+      "sourceName": "Kingdom of Belgium",
+      "geometryId": "e869a96cac692c40b41dff950f68a6a87c1eab646fe7db39208a1db608062821",
+      "from": 1924,
+      "to": 1925
+    },
+    {
+      "id": "a2138032124797ff5395435125220912005df7b0dd2e617cbc1e5ef801a79b47",
+      "sourceIndex": 12619,
+      "sourceName": "Kingdom of Belgium",
+      "geometryId": "f972e512bf7ad57c76ef7c6b8303d004b92ef2c1523ef0402a8ff7b93cc438a5",
+      "from": 1926,
+      "to": 1927
+    },
+    {
+      "id": "c3f848d7aa1b7a9ac81f5865552fa6ccab01e8984da5d9dc876821b480bb2889",
+      "sourceIndex": 12668,
+      "sourceName": "Kingdom of Belgium",
+      "geometryId": "f972e512bf7ad57c76ef7c6b8303d004b92ef2c1523ef0402a8ff7b93cc438a5",
+      "from": 1928,
+      "to": 1929
+    },
+    {
+      "id": "55203bde09af838979797a9b0f99b70f7f0aeb5ae9a1b261c97076f722a88b34",
+      "sourceIndex": 12693,
+      "sourceName": "Kingdom of Belgium",
+      "geometryId": "283fb0a6f134086e89f4e449717ace17694ee967b33a0d86d2f3c74024c03c6c",
+      "from": 1930,
+      "to": 1935
+    },
+    {
+      "id": "51d97a6c1936bbbac63a75da2353454151249b0844e5eaffe1461183a12bf0c3",
+      "sourceIndex": 12771,
+      "sourceName": "Kingdom of Belgium",
+      "geometryId": "2637c9460091aa4b7c8c1f436d22a8ea32954c73781dc22c41d5733905dd18ab",
+      "from": 1936,
+      "to": 1939
+    },
+    {
+      "id": "2731a987840d97afb869c7c826a8fd012b61b3c824270ab8f57a1efc8b597388",
+      "sourceIndex": 12852,
+      "sourceName": "Nazi Germany",
+      "geometryId": "c755aa76e590d9f74184439dcd2490ead32955c9867241452031fc12a99bd2d6",
+      "from": 1940,
+      "to": 1940
+    },
+    {
+      "id": "7ffbd2b50a61306556c0509fc463c3d7c7118f82663580b4bbd55b14b4fc6b0a",
+      "sourceIndex": 12870,
+      "sourceName": "Nazi Germany",
+      "geometryId": "3f40898cdaa20e066ffa126d242820bed3bd6b1de4d189b2e36f68d879f10f95",
+      "from": 1941,
+      "to": 1941
+    },
+    {
+      "id": "630c549ae13dc0d93df127b0a0df4b1e5ecea70dcda3572b1959927968e2ea62",
+      "sourceIndex": 12882,
+      "sourceName": "Nazi Germany",
+      "geometryId": "25b2dcbc44cb42885d97dbcb26d4770bc1e58b440f19d33163d0180b87b8faef",
+      "from": 1942,
+      "to": 1942
+    },
+    {
+      "id": "1fcc5f8da8d4a7d558d2ca3e1f5f6978c50597908911b029004e77dd3eb756ee",
+      "sourceIndex": 12902,
+      "sourceName": "Nazi Germany",
+      "geometryId": "fa20c7a261761490b6bf5d28038e0f779c46d301910987baa413e8aef1d66e5e",
+      "from": 1943,
+      "to": 1943
+    },
+    {
+      "id": "74b8eb5e4141ef0c65c4bc9f8e25151d52e0789eeaddc0d0f8bc0a2b9dda0c50",
+      "sourceIndex": 12928,
+      "sourceName": "Nazi Germany",
+      "geometryId": "8fd67a6a91e4fcea342cb06f70ad8e01c7925dd19fb3c77c3645bd3bb517047a",
+      "from": 1944,
+      "to": 1944
+    },
+    {
+      "id": "8b4eb091d57dacc24e46a6b4ff7c22a7bdfccd786f1fb4ca2020ed992592c237",
+      "sourceIndex": 12948,
+      "sourceName": "Kingdom of Belgium",
+      "geometryId": "cad4c8dd08a62f7b99256f184bb001035e69ca0772a392c6fb1d710a1d99dae5",
+      "from": 1945,
+      "to": 1949
+    },
+    {
+      "id": "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20",
+      "sourceIndex": 13109,
+      "sourceName": "Kingdom of Belgium",
+      "geometryId": "2b5856ddccab369f5ff7fd117a0a6d240afdf51abce9354ccaf50fcef5be8a57",
+      "from": 1950,
+      "to": 2023
+    },
+    {
+      "id": "9a7a93f112e2d2d8792eba4a5fc2017e85f95d68de6f8e1f6720360e53c601a4",
+      "sourceIndex": 13671,
+      "sourceName": "Kingdom of Belgium",
+      "geometryId": "42e7940d9ea2512c9a0526b15de992770961163cd7c4b27a49dfc5e0fb74c484",
+      "from": 2024,
+      "to": 2024
+    }
+  ],
+  "years": [
+    [
+      1828,
+      [
+        "239f33d3181c406c1c9bd6f3922c6cbd665376be4c364b493a314671142bcca0"
+      ]
+    ],
+    [
+      1829,
+      [
+        "239f33d3181c406c1c9bd6f3922c6cbd665376be4c364b493a314671142bcca0"
+      ]
+    ],
+    [
+      1830,
+      [
+        "29b83ae2b3b8aeab74ed769150d4be417df95db8c525e90bdb53cd7049921ddc"
+      ]
+    ],
+    [
+      1831,
+      [
+        "29b83ae2b3b8aeab74ed769150d4be417df95db8c525e90bdb53cd7049921ddc"
+      ]
+    ],
+    [
+      1832,
+      [
+        "29b83ae2b3b8aeab74ed769150d4be417df95db8c525e90bdb53cd7049921ddc"
+      ]
+    ],
+    [
+      1833,
+      [
+        "29b83ae2b3b8aeab74ed769150d4be417df95db8c525e90bdb53cd7049921ddc"
+      ]
+    ],
+    [
+      1834,
+      [
+        "fdd19ed014cc303a8fc980079c11f5ef37634cee23864873aff0b87db5326d0a"
+      ]
+    ],
+    [
+      1835,
+      [
+        "fdd19ed014cc303a8fc980079c11f5ef37634cee23864873aff0b87db5326d0a"
+      ]
+    ],
+    [
+      1836,
+      [
+        "fdd19ed014cc303a8fc980079c11f5ef37634cee23864873aff0b87db5326d0a"
+      ]
+    ],
+    [
+      1837,
+      [
+        "fdd19ed014cc303a8fc980079c11f5ef37634cee23864873aff0b87db5326d0a"
+      ]
+    ],
+    [
+      1838,
+      [
+        "fdd19ed014cc303a8fc980079c11f5ef37634cee23864873aff0b87db5326d0a"
+      ]
+    ],
+    [
+      1839,
+      [
+        "fdd19ed014cc303a8fc980079c11f5ef37634cee23864873aff0b87db5326d0a"
+      ]
+    ],
+    [
+      1840,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1841,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1842,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1843,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1844,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1845,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1846,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1847,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1848,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1849,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1850,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1851,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1852,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1853,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1854,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1855,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1856,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1857,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1858,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1859,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1860,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1861,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1862,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1863,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1864,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1865,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1866,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1867,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1868,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1869,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1870,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1871,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1872,
+      [
+        "4e0572f13275615f6225e872c08ff38977d9ce643bf2bf0eb82fcccc5fd7c7ee"
+      ]
+    ],
+    [
+      1873,
+      [
+        "67c193482c1989aeed2a89937a68517171f5f4469400dc39ed18ffd3f038a982"
+      ]
+    ],
+    [
+      1874,
+      [
+        "67c193482c1989aeed2a89937a68517171f5f4469400dc39ed18ffd3f038a982"
+      ]
+    ],
+    [
+      1875,
+      [
+        "67c193482c1989aeed2a89937a68517171f5f4469400dc39ed18ffd3f038a982"
+      ]
+    ],
+    [
+      1876,
+      [
+        "67c193482c1989aeed2a89937a68517171f5f4469400dc39ed18ffd3f038a982"
+      ]
+    ],
+    [
+      1877,
+      [
+        "67c193482c1989aeed2a89937a68517171f5f4469400dc39ed18ffd3f038a982"
+      ]
+    ],
+    [
+      1878,
+      [
+        "67c193482c1989aeed2a89937a68517171f5f4469400dc39ed18ffd3f038a982"
+      ]
+    ],
+    [
+      1879,
+      [
+        "67c193482c1989aeed2a89937a68517171f5f4469400dc39ed18ffd3f038a982"
+      ]
+    ],
+    [
+      1880,
+      [
+        "67c193482c1989aeed2a89937a68517171f5f4469400dc39ed18ffd3f038a982"
+      ]
+    ],
+    [
+      1881,
+      [
+        "67c193482c1989aeed2a89937a68517171f5f4469400dc39ed18ffd3f038a982"
+      ]
+    ],
+    [
+      1882,
+      [
+        "67c193482c1989aeed2a89937a68517171f5f4469400dc39ed18ffd3f038a982"
+      ]
+    ],
+    [
+      1883,
+      [
+        "67c193482c1989aeed2a89937a68517171f5f4469400dc39ed18ffd3f038a982"
+      ]
+    ],
+    [
+      1884,
+      [
+        "67c193482c1989aeed2a89937a68517171f5f4469400dc39ed18ffd3f038a982"
+      ]
+    ],
+    [
+      1885,
+      [
+        "0740ca1f41dbcdb5c9220c691548024e2558aa3ffbc35dbdfe701dd82d87d626"
+      ]
+    ],
+    [
+      1886,
+      [
+        "0740ca1f41dbcdb5c9220c691548024e2558aa3ffbc35dbdfe701dd82d87d626"
+      ]
+    ],
+    [
+      1887,
+      [
+        "0740ca1f41dbcdb5c9220c691548024e2558aa3ffbc35dbdfe701dd82d87d626"
+      ]
+    ],
+    [
+      1888,
+      [
+        "0740ca1f41dbcdb5c9220c691548024e2558aa3ffbc35dbdfe701dd82d87d626"
+      ]
+    ],
+    [
+      1889,
+      [
+        "0740ca1f41dbcdb5c9220c691548024e2558aa3ffbc35dbdfe701dd82d87d626"
+      ]
+    ],
+    [
+      1890,
+      [
+        "0740ca1f41dbcdb5c9220c691548024e2558aa3ffbc35dbdfe701dd82d87d626"
+      ]
+    ],
+    [
+      1891,
+      [
+        "0740ca1f41dbcdb5c9220c691548024e2558aa3ffbc35dbdfe701dd82d87d626"
+      ]
+    ],
+    [
+      1892,
+      [
+        "0740ca1f41dbcdb5c9220c691548024e2558aa3ffbc35dbdfe701dd82d87d626"
+      ]
+    ],
+    [
+      1893,
+      [
+        "0740ca1f41dbcdb5c9220c691548024e2558aa3ffbc35dbdfe701dd82d87d626"
+      ]
+    ],
+    [
+      1894,
+      [
+        "0740ca1f41dbcdb5c9220c691548024e2558aa3ffbc35dbdfe701dd82d87d626"
+      ]
+    ],
+    [
+      1895,
+      [
+        "0740ca1f41dbcdb5c9220c691548024e2558aa3ffbc35dbdfe701dd82d87d626"
+      ]
+    ],
+    [
+      1896,
+      [
+        "0740ca1f41dbcdb5c9220c691548024e2558aa3ffbc35dbdfe701dd82d87d626"
+      ]
+    ],
+    [
+      1897,
+      [
+        "0740ca1f41dbcdb5c9220c691548024e2558aa3ffbc35dbdfe701dd82d87d626"
+      ]
+    ],
+    [
+      1898,
+      [
+        "0740ca1f41dbcdb5c9220c691548024e2558aa3ffbc35dbdfe701dd82d87d626"
+      ]
+    ],
+    [
+      1899,
+      [
+        "0740ca1f41dbcdb5c9220c691548024e2558aa3ffbc35dbdfe701dd82d87d626"
+      ]
+    ],
+    [
+      1900,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85"
+      ]
+    ],
+    [
+      1901,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85"
+      ]
+    ],
+    [
+      1902,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85"
+      ]
+    ],
+    [
+      1903,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85"
+      ]
+    ],
+    [
+      1904,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85"
+      ]
+    ],
+    [
+      1905,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85"
+      ]
+    ],
+    [
+      1906,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85"
+      ]
+    ],
+    [
+      1907,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85"
+      ]
+    ],
+    [
+      1908,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85"
+      ]
+    ],
+    [
+      1909,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85"
+      ]
+    ],
+    [
+      1910,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85"
+      ]
+    ],
+    [
+      1911,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85"
+      ]
+    ],
+    [
+      1912,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85"
+      ]
+    ],
+    [
+      1913,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85"
+      ]
+    ],
+    [
+      1914,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85"
+      ]
+    ],
+    [
+      1915,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85",
+        "290aeedb42bc87a022de15f88c9d3430c399779cc051202996508a5f25d9fc50"
+      ]
+    ],
+    [
+      1916,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85",
+        "0968f1bb43abfbed3f1f0e70371c92e8b03fc16d413eba26f4e78beed00fba6f"
+      ]
+    ],
+    [
+      1917,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85",
+        "fc58f53fcbc9d8fc9fe0a03d2db8382b04a217780fbcf0870985e464648d707a"
+      ]
+    ],
+    [
+      1918,
+      [
+        "6db6692488437e8c4372aa7f6be2b6b59181e2541507c50663ca20e7c0561c85",
+        "d5f2c78413d4d122f64891587cc4c7d2a0b427bf1394c0cedb67da94203ae019"
+      ]
+    ],
+    [
+      1919,
+      [
+        "29d250625d0a8cc70568f2fa4da59386f4829b8f56739c07b3279b15a1c44406"
+      ]
+    ],
+    [
+      1920,
+      [
+        "29d250625d0a8cc70568f2fa4da59386f4829b8f56739c07b3279b15a1c44406"
+      ]
+    ],
+    [
+      1921,
+      [
+        "29d250625d0a8cc70568f2fa4da59386f4829b8f56739c07b3279b15a1c44406"
+      ]
+    ],
+    [
+      1922,
+      [
+        "d43bac29d38c3bc6f2941fbb6a66ea8df4ab77e9190cbed0fa3d7f659ad22811"
+      ]
+    ],
+    [
+      1923,
+      [
+        "d43bac29d38c3bc6f2941fbb6a66ea8df4ab77e9190cbed0fa3d7f659ad22811"
+      ]
+    ],
+    [
+      1924,
+      [
+        "a7cb314f16cf5486c862242e480a0f19d2c4e3f405e10981310d2b92f6708e43"
+      ]
+    ],
+    [
+      1925,
+      [
+        "a7cb314f16cf5486c862242e480a0f19d2c4e3f405e10981310d2b92f6708e43"
+      ]
+    ],
+    [
+      1926,
+      [
+        "a2138032124797ff5395435125220912005df7b0dd2e617cbc1e5ef801a79b47"
+      ]
+    ],
+    [
+      1927,
+      [
+        "a2138032124797ff5395435125220912005df7b0dd2e617cbc1e5ef801a79b47"
+      ]
+    ],
+    [
+      1928,
+      [
+        "c3f848d7aa1b7a9ac81f5865552fa6ccab01e8984da5d9dc876821b480bb2889"
+      ]
+    ],
+    [
+      1929,
+      [
+        "c3f848d7aa1b7a9ac81f5865552fa6ccab01e8984da5d9dc876821b480bb2889"
+      ]
+    ],
+    [
+      1930,
+      [
+        "55203bde09af838979797a9b0f99b70f7f0aeb5ae9a1b261c97076f722a88b34"
+      ]
+    ],
+    [
+      1931,
+      [
+        "55203bde09af838979797a9b0f99b70f7f0aeb5ae9a1b261c97076f722a88b34"
+      ]
+    ],
+    [
+      1932,
+      [
+        "55203bde09af838979797a9b0f99b70f7f0aeb5ae9a1b261c97076f722a88b34"
+      ]
+    ],
+    [
+      1933,
+      [
+        "55203bde09af838979797a9b0f99b70f7f0aeb5ae9a1b261c97076f722a88b34"
+      ]
+    ],
+    [
+      1934,
+      [
+        "55203bde09af838979797a9b0f99b70f7f0aeb5ae9a1b261c97076f722a88b34"
+      ]
+    ],
+    [
+      1935,
+      [
+        "55203bde09af838979797a9b0f99b70f7f0aeb5ae9a1b261c97076f722a88b34"
+      ]
+    ],
+    [
+      1936,
+      [
+        "51d97a6c1936bbbac63a75da2353454151249b0844e5eaffe1461183a12bf0c3"
+      ]
+    ],
+    [
+      1937,
+      [
+        "51d97a6c1936bbbac63a75da2353454151249b0844e5eaffe1461183a12bf0c3"
+      ]
+    ],
+    [
+      1938,
+      [
+        "51d97a6c1936bbbac63a75da2353454151249b0844e5eaffe1461183a12bf0c3"
+      ]
+    ],
+    [
+      1939,
+      [
+        "51d97a6c1936bbbac63a75da2353454151249b0844e5eaffe1461183a12bf0c3"
+      ]
+    ],
+    [
+      1940,
+      [
+        "2731a987840d97afb869c7c826a8fd012b61b3c824270ab8f57a1efc8b597388"
+      ]
+    ],
+    [
+      1941,
+      [
+        "7ffbd2b50a61306556c0509fc463c3d7c7118f82663580b4bbd55b14b4fc6b0a"
+      ]
+    ],
+    [
+      1942,
+      [
+        "630c549ae13dc0d93df127b0a0df4b1e5ecea70dcda3572b1959927968e2ea62"
+      ]
+    ],
+    [
+      1943,
+      [
+        "1fcc5f8da8d4a7d558d2ca3e1f5f6978c50597908911b029004e77dd3eb756ee"
+      ]
+    ],
+    [
+      1944,
+      [
+        "74b8eb5e4141ef0c65c4bc9f8e25151d52e0789eeaddc0d0f8bc0a2b9dda0c50"
+      ]
+    ],
+    [
+      1945,
+      [
+        "8b4eb091d57dacc24e46a6b4ff7c22a7bdfccd786f1fb4ca2020ed992592c237"
+      ]
+    ],
+    [
+      1946,
+      [
+        "8b4eb091d57dacc24e46a6b4ff7c22a7bdfccd786f1fb4ca2020ed992592c237"
+      ]
+    ],
+    [
+      1947,
+      [
+        "8b4eb091d57dacc24e46a6b4ff7c22a7bdfccd786f1fb4ca2020ed992592c237"
+      ]
+    ],
+    [
+      1948,
+      [
+        "8b4eb091d57dacc24e46a6b4ff7c22a7bdfccd786f1fb4ca2020ed992592c237"
+      ]
+    ],
+    [
+      1949,
+      [
+        "8b4eb091d57dacc24e46a6b4ff7c22a7bdfccd786f1fb4ca2020ed992592c237"
+      ]
+    ],
+    [
+      1950,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1951,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1952,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1953,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1954,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1955,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1956,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1957,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1958,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1959,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1960,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1961,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1962,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1963,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1964,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1965,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1966,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1967,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1968,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1969,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1970,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1971,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1972,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1973,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1974,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1975,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1976,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1977,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1978,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1979,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1980,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1981,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1982,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1983,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1984,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1985,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1986,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1987,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1988,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1989,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1990,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1991,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1992,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1993,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1994,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1995,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1996,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1997,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1998,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      1999,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2000,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2001,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2002,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2003,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2004,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2005,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2006,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2007,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2008,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2009,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2010,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2011,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2012,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2013,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2014,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2015,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2016,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2017,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2018,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2019,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2020,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2021,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2022,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2023,
+      [
+        "3e17cff884344f64c2cc5ca3f2c2c5215a06679f861555b7095dec4ebd15ef20"
+      ]
+    ],
+    [
+      2024,
+      [
+        "9a7a93f112e2d2d8792eba4a5fc2017e85f95d68de6f8e1f6720360e53c601a4"
+      ]
+    ]
+  ],
+  "scope": "1830–2024: historic city location, no geometry change or geographic acceptance",
+  "sources": [
+    {
+      "label": "Rijksdienst voor het Cultureel Erfgoed: ратуша, Markt 78, №27382",
+      "url": "https://monumentenregister.cultureelerfgoed.nl/monumenten/27382"
+    },
+    {
+      "label": "Mapcarta / OpenStreetMap: современная точка ратуши",
+      "url": "https://mapcarta.com/N13719180437"
+    },
+    {
+      "label": "Monumenten in Nederland: Limburg, Маастрихт",
+      "url": "https://www.dbnl.org/tekst/sten009monu08_01/sten009monu08_01_0090.php"
+    },
+    {
+      "label": "Лондонский договор 19 апреля 1839, ст. IV, п. 2 (французский текст)",
+      "url": "https://maxius.nl/tractaat-tussen-het-koninkrijk-der-nederlanden-en-het-koninkrijk-belgie-betreffende-de-scheiding-der-wederzijdse-grondgebieden-londen-19-04-1839"
+    },
+    {
+      "label": "Официальный реестр договоров Нидерландов: №001258",
+      "url": "https://verdragenbank.overheid.nl/en/Treaty/Details/001258.html"
+    },
+    {
+      "label": "Canon van Nederland: Лимбург в Первую мировую войну",
+      "url": "https://www.canonvannederland.nl/nl/limburg/limburg/venster-91-de-eerste-wereldoorlog"
+    },
+    {
+      "label": "Исторический маршрут Маастрихта: оккупация и освобождение",
+      "url": "https://www.visitmaastricht.com/en/routes/city-walk-maastricht-80-years-liberated"
+    },
+    {
+      "label": "Национальный комитет 4 и 5 мая: памятник освобождению Маастрихта",
+      "url": "https://www.4en5mei.nl/oorlogsmonumenten/zoeken/663/maastricht-bevrijdingsmonument/"
+    }
+  ]
+}

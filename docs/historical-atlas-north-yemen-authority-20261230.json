@@ -1,0 +1,256 @@
+{
+  "schemaVersion": 1,
+  "baselineGeneratedPackage": ".night-generated-tenth",
+  "baselineManifestSha256": "f6c195a6e1604990726ddc3ec4f927813424a6046b2036ac41bf06a3cea54f52",
+  "mode": "exact title and authority annotations only",
+  "source": "Cliopatria 0.2.1",
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "verification": {
+    "years": 71,
+    "controls": 4,
+    "sourceRows": [
+      12480,
+      12626,
+      12708,
+      12778,
+      13441
+    ],
+    "blocks": [
+      [
+        1916,
+        1920,
+        "20010149c0dfeaaa8657e104ed47bc377945d3238710b182fa6efd257cb8beda"
+      ],
+      [
+        1921,
+        1930,
+        "dacbb8cc36607e0421c140b4d56286887d717fd1f28bc89110e2a467507a75b1"
+      ],
+      [
+        1931,
+        1940,
+        "1ac8624af5b60737ffa085a0188afcd59bc91e56d42bcebf7c6552f7f1d85472"
+      ],
+      [
+        1941,
+        1945,
+        "3069bb7aff6867d42e179279b0251c0837ba116791a77e0cdfaec75e14207666"
+      ],
+      [
+        1946,
+        1950,
+        "825a62871981b304d3ee5c8efb3c264fa5070afc4f7774211785a822b7d8ac06"
+      ],
+      [
+        1951,
+        1960,
+        "e79935538a5351cced2f7577367ca525124af2dca8c45756f622a32111fb9a6c"
+      ],
+      [
+        1961,
+        1970,
+        "0b0e9f6c94c1bca705d39e8e7cdef38b1014cd702127f65cd4862705b98c7341"
+      ],
+      [
+        1971,
+        1980,
+        "ab703830f0cb8e4d602590d5d75a5fe95f7e1dd95e9ab5fd2f1f807fc393c4de"
+      ],
+      [
+        1981,
+        1990,
+        "8f8cbdcc7e6dbb52ec91633c6d9e4e03f9e90fb9496890d104121b8bb49e1c9f"
+      ],
+      [
+        1991,
+        2000,
+        "e70709960323f8306b597ccb785c7e1b9d662ee00750bdc80b6a1cb9091b595d"
+      ]
+    ],
+    "geometryChanged": 0
+  },
+  "spatialSamples": [
+    {
+      "year": 1917,
+      "sanaa": [
+        [
+          12432,
+          "Ottoman Empire"
+        ]
+      ],
+      "positiveOverlaps": []
+    },
+    {
+      "year": 1918,
+      "sanaa": [
+        [
+          12448,
+          "Ottoman Empire"
+        ]
+      ],
+      "positiveOverlaps": []
+    },
+    {
+      "year": 1919,
+      "sanaa": [
+        [
+          12480,
+          "North Yemen"
+        ]
+      ],
+      "positiveOverlaps": []
+    },
+    {
+      "year": 1926,
+      "sanaa": [
+        [
+          12626,
+          "North Yemen"
+        ]
+      ],
+      "positiveOverlaps": []
+    },
+    {
+      "year": 1932,
+      "sanaa": [
+        [
+          12708,
+          "North Yemen"
+        ]
+      ],
+      "positiveOverlaps": []
+    },
+    {
+      "year": 1936,
+      "sanaa": [
+        [
+          12778,
+          "North Yemen"
+        ]
+      ],
+      "positiveOverlaps": []
+    },
+    {
+      "year": 1948,
+      "sanaa": [
+        [
+          12778,
+          "North Yemen"
+        ]
+      ],
+      "positiveOverlaps": []
+    },
+    {
+      "year": 1970,
+      "sanaa": [
+        [
+          12778,
+          "North Yemen"
+        ]
+      ],
+      "positiveOverlaps": [
+        [
+          13306,
+          "People's Democratic Republic of Yemen",
+          0.004195340443795381,
+          0.03295902478898439
+        ]
+      ]
+    },
+    {
+      "year": 1986,
+      "sanaa": [
+        [
+          12778,
+          "North Yemen"
+        ]
+      ],
+      "positiveOverlaps": [
+        [
+          13306,
+          "People's Democratic Republic of Yemen",
+          0.004195340443795381,
+          0.03295902478898439
+        ]
+      ]
+    },
+    {
+      "year": 1987,
+      "sanaa": [
+        [
+          13441,
+          "North Yemen"
+        ]
+      ],
+      "positiveOverlaps": []
+    },
+    {
+      "year": 1989,
+      "sanaa": [
+        [
+          13441,
+          "North Yemen"
+        ]
+      ],
+      "positiveOverlaps": []
+    },
+    {
+      "year": 1990,
+      "sanaa": [
+        [
+          13461,
+          "Republic of Yemen"
+        ]
+      ],
+      "positiveOverlaps": []
+    },
+    {
+      "year": 1991,
+      "sanaa": [
+        [
+          13461,
+          "Republic of Yemen"
+        ]
+      ],
+      "positiveOverlaps": []
+    }
+  ],
+  "limitations": [
+    "1917–1918 source maps still show Ottoman Empire at Sanaa: 1918 transition not reconstructed.",
+    "Existing small North–South Yemen overlap in 1970 and 1986 remains untouched (square degrees not physical area).",
+    "Candidate boundaries are not certified; no new geometry, authority, sovereignty, group or entity mapping inferred.",
+    "1990 merger remains a different source identity."
+  ],
+  "primaryEvidence": [
+    {
+      "source": "LN Treaty Series vol 157 no 3605, arts 1 and 3",
+      "url": "https://treaties.un.org/doc/Publication/UNTS/LON/Volume%20157/v157.pdf#page=64",
+      "finding": "Treaty of 11 February 1934; ratifications exchanged 4 September; independence acknowledged and southern frontier left unsettled."
+    },
+    {
+      "source": "1958 UN Human Rights Yearbook, Charter of the United Arab States",
+      "url": "https://digitallibrary.un.org/record/860967/files/1958-E.pdf#page=312",
+      "finding": "Confederative charter names Kingdom of Yemen and UAR; Art 2 preserves separate international personality and government."
+    },
+    {
+      "source": "UK Hansard, 19 Nov 1958",
+      "url": "https://hansard.parliament.uk/commons/1958-11-19/debates/b2a12587-62cd-4feb-90f8-aed60d2e74e9/UnitedArabRepublicAndTheYemen%28DiplomaticRepresentation%29",
+      "finding": "Contemporary official statement supports Article 2."
+    },
+    {
+      "source": "US FRUS 1961–1963 XVIII d60",
+      "url": "https://history.state.gov/historicaldocuments/frus1961-63v18/d60",
+      "finding": "Republic declared and authority contested, September 1962."
+    },
+    {
+      "source": "US FRUS 1969–1976 XXIV d180/d158",
+      "url": "https://history.state.gov/historicaldocuments/frus1969-76v24/d180",
+      "finding": "1967 republican leadership changed; 1970 reconciliation and Saudi recognition on 23 July."
+    },
+    {
+      "source": "UN Member States / Yemen",
+      "url": "https://www.un.org/en/about-us/member-states/yemen",
+      "finding": "1947 membership and actual 22 May 1990 merger."
+    }
+  ]
+}
