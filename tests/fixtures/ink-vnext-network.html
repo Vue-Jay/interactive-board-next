@@ -4,7 +4,7 @@
 <body><svg id="surface" width="800" height="600" viewBox="0 0 800 600"><g id="world"></g></svg>
 <script type="module">
 import {openOwnedInkSession} from "/src/inkVNextSession.ts";
-import {mountInkSurface} from "/src/inkVNextSurface.ts";
+import {mountInkSurface} from "/tests/fixtures/archive-vnext/inkVNextSurface.ts";
 import {rawInkPoints} from "/src/inkVNextStore.ts";
 
 import {createPhaseTrace} from "./ink-phase-trace.mjs";
@@ -48,11 +48,11 @@ window.networkInk={
     if(session)throw Error("already open");
     scope=JSON.stringify(config.mixedOrder?[config.author,config.board,config.writer,config.mixedOrder.epoch]:[config.author,config.board,config.writer]);
     tool={kind:"draw",style:{kind:"pen",color:config.color,weight:4}};
-    const shared=config.mixedOrder?await import("/src/BoardInkLegacyVisuals.tsx"):null;
-    const pilotSurface=shared?await import("/src/BoardInkPilotSurface.ts"):null;
+    const shared=config.mixedOrder?await import("/tests/fixtures/archive-vnext/BoardInkLegacyVisuals.tsx"):null;
+    const pilotSurface=shared?await import("/tests/fixtures/archive-vnext/BoardInkPilotSurface.ts"):null;
     const legacy=shared?shared.prepareBoardInkLegacy(config.mixedOrder.version,config.mixedOrder.document,config.mixedOrder.importedInkIds):null;
     if(legacy)await import("/src/App.css");
-    const assets=legacy?(await import("/src/inkPilotRasterConnection.ts")).createPilotRasterConnection({
+    const assets=legacy?(await import("/tests/fixtures/archive-vnext/inkPilotRasterConnection.ts")).createPilotRasterConnection({
       ...config,legacyVersion:config.mixedOrder.version,pilotEpoch:config.mixedOrder.epoch,
       sourceDigest:config.mixedOrder.sourceDigest,canWrite:true,rasterGrant:{board:config.board,author:config.author,
         legacyVersion:config.mixedOrder.version,pilotEpoch:config.mixedOrder.epoch,assets:config.mixedOrder.rasterAssets??[]}

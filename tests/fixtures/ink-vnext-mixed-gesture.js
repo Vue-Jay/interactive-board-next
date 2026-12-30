@@ -1,5 +1,5 @@
-import {mountMixedSlots} from "/src/inkVNextMixedSlots.ts";
-import {mountMixedInkRenderer} from "/src/inkVNextMixedRenderer.ts";
+import {mountMixedSlots} from "/tests/fixtures/archive-vnext/inkVNextMixedSlots.ts";
+import {mountMixedInkRenderer} from "/tests/fixtures/archive-vnext/inkVNextMixedRenderer.ts";
 import {createConfirmedInkStore} from "/src/inkVNextStore.ts";
 
 export function runMixedGestureSlotsRegression(world){

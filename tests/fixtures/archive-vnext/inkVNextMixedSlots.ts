@@ -2,7 +2,7 @@
  * Call at coordinated membership/order boundaries, not on every pen sample.
  * The caller supplies immutable, authenticated inventories from the same fence.
  */
-import {createMixedLiveOrder,type MixedOrderFrame,type MixedOwner} from "./inkVNextMixedLiveOrder";
+import {createMixedLiveOrder,type MixedOrderFrame,type MixedOwner} from "../../../src/inkVNextMixedLiveOrder";
 const NS="http://www.w3.org/2000/svg";
 type Body=Readonly<{id:string}>;
 export type MixedSlotBody=Readonly<{body:Body;hidden:boolean;groupId:string|null}>;

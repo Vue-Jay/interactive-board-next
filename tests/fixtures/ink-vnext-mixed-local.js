@@ -1,4 +1,4 @@
-import {mountMixedInkRenderer} from "/src/inkVNextMixedRenderer.ts";
+import {mountMixedInkRenderer} from "/tests/fixtures/archive-vnext/inkVNextMixedRenderer.ts";
 import {createConfirmedInkStore} from "/src/inkVNextStore.ts";
 import {createLocalInkProjection} from "/src/inkVNextLocal.ts";
 

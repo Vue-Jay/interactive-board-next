@@ -1,8 +1,8 @@
-import type {Item} from "./boardModel";
-import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
-import type {ConfirmedObjectPose,ConfirmedStroke} from "./inkVNextStore";
+import type {Item} from "../../../src/boardModel";
+import type {MixedOrderFrame} from "../../../src/inkVNextMixedLiveOrder";
+import type {ConfirmedObjectPose,ConfirmedStroke} from "../../../src/inkVNextStore";
 import {projectAuthorityStroke} from "./boardAppAuthorityProjection";
-import {projectNativeConnectors} from "./boardConnectorProjection";
+import {projectNativeConnectors} from "../../../src/boardConnectorProjection";
 
 type View={
   pose:(key:string)=>ConfirmedObjectPose|undefined;

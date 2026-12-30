@@ -4,16 +4,16 @@
 <script type="module">
 import {portableContents,withStoredAttachments} from "/src/backupStore.ts";
 import {createConfirmedInkStore} from "/src/inkVNextStore.ts";
-import {mountInkRenderer,createFrozenInkNode} from "/src/inkVNextRenderer.ts";
-import {mountMixedInkRenderer} from "/src/inkVNextMixedRenderer.ts";
+import {mountInkRenderer,createFrozenInkNode} from "/tests/fixtures/archive-vnext/inkVNextRenderer.ts";
+import {mountMixedInkRenderer} from "/tests/fixtures/archive-vnext/inkVNextMixedRenderer.ts";
 import {createStreamingObjectMove} from "/src/inkVNextObjectMove.ts";
 import {runMixedSlotsRegression} from "./ink-vnext-mixed-slots.js";
 import {runMixedStreamingRegression} from "./ink-vnext-mixed-stream.js";
 import {runMixedLocalRegression} from "./ink-vnext-mixed-local.js";
 import {runMixedGestureSlotsRegression,runMixedGestureRendererRegression} from "./ink-vnext-mixed-gesture.js";
-import {mountFrozenMixedBaseline} from "/src/inkVNextMixedBaseline.ts";
+import {mountFrozenMixedBaseline} from "/tests/fixtures/archive-vnext/inkVNextMixedBaseline.ts";
 import {openInkOutbox,openInkRecovery,matchesQueuedInkIntent} from "/src/inkVNextOutbox.ts";
-import {pilotRasterDimensions,verifyPilotRasterDecode} from "/src/inkPilotRasterPolicy.ts";
+import {pilotRasterDimensions,verifyPilotRasterDecode} from "/tests/fixtures/archive-vnext/inkPilotRasterPolicy.ts";
 const check=(condition,message)=>{if(!condition)throw Error(message)};
 const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 const store=createConfirmedInkStore();
@@ -365,7 +365,7 @@ try{
   check(wrongPage,"PDF page is refused instead of clamped");
   // Combined resource boundary, with actual PDF.js and browser blob URLs.
   // Only HTTP fixture bytes/grant are supplied by the test. No production admission.
-  const {createPilotMixedAssets}=await import("/src/inkPilotMixedAssets.ts");
+  const {createPilotMixedAssets}=await import("/tests/fixtures/archive-vnext/inkPilotMixedAssets.ts");
   const mixedScope={board:"00000000-0000-4000-8000-000000000001",author:"00000000-0000-4000-8000-000000000002",
     pilotEpoch:1,legacyVersion:1,sourceDigest:"a".repeat(64),url:"ws://127.0.0.1:12345/ink"};
   const {url:mixedSocket,...mixedBinding}=mixedScope;

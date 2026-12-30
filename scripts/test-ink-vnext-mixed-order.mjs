@@ -1,9 +1,10 @@
+import {readArchivedInkSource} from "./archived-ink-source.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
 import vm from "node:vm";
 const exports={};
-vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkVNextMixedOrder.ts",import.meta.url),"utf8"),
+vm.runInNewContext(ts.transpileModule(readArchivedInkSource("inkVNextMixedOrder"),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,structuredClone});
 const {decodeFrozenMixedOrder}=exports;
 const clone=x=>JSON.parse(JSON.stringify(x));

@@ -1,3 +1,4 @@
+import {readArchivedInkSource} from "./archived-ink-source.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
@@ -15,7 +16,7 @@ const tick=ms=>{
 };
 function load(name){
   const exports={};
-  vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/"+name+".ts",import.meta.url),"utf8"),
+  vm.runInNewContext(ts.transpileModule(readArchivedInkSource(name),
     {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
     {exports,performance:{now:()=>now},requestAnimationFrame,cancelAnimationFrame});
   return exports;

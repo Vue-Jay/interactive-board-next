@@ -2,7 +2,7 @@ import {useEffect,useState} from "react";
 import BoardInkPilotApp,{type BoardInkPilotProps} from "./BoardInkPilotApp";
 import LegacyRetainedRecoveryMenu from "../../../src/LegacyRetainedRecoveryMenu";
 import InkRetainedRecoveryMenu from "../../../src/InkRetainedRecoveryMenu";
-import {readControlledEntry,type EntryDecision} from "../../../src/controlledWriterEntry";
+import {readControlledEntry,type EntryDecision} from "./controlledWriterEntry";
 
 type Resolved={config:BoardInkPilotProps;decision:EntryDecision;pilot?:BoardInkPilotProps};
 // This explicit disposable entry is not used by the production App router.

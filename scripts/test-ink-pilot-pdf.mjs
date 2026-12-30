@@ -1,9 +1,10 @@
+import {readArchivedInkSource} from "./archived-ink-source.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
 const modules={};
 for(const name of ["inkPilotPdfPolicy","inkPilotPdfPreview"]){
-  const exports={};new Function("exports","require",ts.transpileModule(readFileSync(new URL(`../src/${name}.ts`,import.meta.url),"utf8"),
+  const exports={};new Function("exports","require",ts.transpileModule(readArchivedInkSource(name),
     {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(exports,name=>modules[name]);
   modules["./"+name]=exports;
 }

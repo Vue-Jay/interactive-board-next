@@ -1,10 +1,18 @@
+import {readArchivedInkSource} from "./archived-ink-source.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
 import vm from "node:vm";
-const exports={};
-vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkVNextRenderer.ts",import.meta.url),"utf8"),
-  {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports});
+const modules=new Map();
+function load(name){
+  if(modules.has(name))return modules.get(name);
+  const output={};modules.set(name,output);
+  vm.runInNewContext(ts.transpileModule(readArchivedInkSource(name),
+    {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
+    {exports:output, require:path=>load(path.slice(2)),TextEncoder});
+  return output;
+}
+const exports=load("inkVNextRenderer");
 // Minimal DOM/clock contract, deterministic frames. The existing Chromium
 // suite separately exercises the same renderer against actual SVG elements.
 class Node{

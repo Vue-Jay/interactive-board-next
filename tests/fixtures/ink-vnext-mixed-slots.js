@@ -1,4 +1,4 @@
-import {mountMixedSlots} from "/src/inkVNextMixedSlots.ts";
+import {mountMixedSlots} from "/tests/fixtures/archive-vnext/inkVNextMixedSlots.ts";
 export function runMixedSlotsRegression(world,makeInk){
   const check=(ok,message)=>{if(!ok)throw Error(message)};
   const entry=(id,hidden=false,groupId=null)=>({body:{id,kind:"text",text:id},hidden,groupId});

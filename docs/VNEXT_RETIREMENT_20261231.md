@@ -29,3 +29,11 @@ The production service no longer starts or registers an operation gateway. Old g
 - Role/permissions preview contract: 96 scenarios pass.
 - Local disposable PostgreSQL 16.2 broad ordinary API suite: 138 passed. This run preceded the final native upload/attachment/pair removal, which is independently retested: 37/37 ordinary API/asset/retirement tests and 5/5 final targeted admin/pair/retirement tests pass.
 - No production database, remote Git branch, deploy or real user account has been modified. Physical-device Android and production acceptance remain out of scope.
+
+## Second package: physical archive relocation
+
+An import-closure audit from the normal web entry point identified 22 more old-only client modules, now physically relocated to `tests/fixtures/archive-vnext`. This includes the controlled writer entry, standalone surface/renderer, mixed slots/baseline/order, and old raster/PDF preview adapters. Their historical tests read the relocated modules; 24/24 affected fixture scripts pass after two historical VM loaders were corrected to resolve real dependencies. These modules are neither app TypeScript input nor normal web bundle entry points.
+
+The old server gateway implementation, pilot gateway and native replace logic now physically reside in `server/retired_vnext`; the top-level module COPY of both server images excludes this directory. The old gateway unit suite remains explicitly accessible through pytest (55/55 pass), but the production app imports none of them. Historical standalone scripts that need them should be run only on the previous release or with explicit archive PYTHONPATH in a disposable environment. The active server routes, SQL and data rules are unchanged by this relocation.
+
+Remaining source cleanup: the shared BoardApp authority branch, shared type imports and old recovery/export helpers should be detached. Do not equate old module names with active execution.

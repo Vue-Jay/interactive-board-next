@@ -1,5 +1,5 @@
 import {createConfirmedInkStore} from "/src/inkVNextStore.ts";
-import {mountMixedInkRenderer} from "/src/inkVNextMixedRenderer.ts";
+import {mountMixedInkRenderer} from "/tests/fixtures/archive-vnext/inkVNextMixedRenderer.ts";
 import {createInkMixedOrderSync} from "/src/inkVNextMixedWire.ts";
 
 export function runMixedStreamingRegression(world){

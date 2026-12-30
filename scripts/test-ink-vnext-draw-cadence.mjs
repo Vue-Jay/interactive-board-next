@@ -1,10 +1,18 @@
+import {readArchivedInkSource} from "./archived-ink-source.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
 import vm from "node:vm";
-const exports={};
-vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkVNextLocal.ts",import.meta.url),"utf8"),
-  {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports});
+const modules=new Map();
+function load(name){
+  if(modules.has(name))return modules.get(name);
+  const output={};modules.set(name,output);
+  vm.runInNewContext(ts.transpileModule(readArchivedInkSource(name),
+    {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
+    {exports:output, require:path=>load(path.slice(2)),TextEncoder});
+  return output;
+}
+const exports=load("inkVNextLocal");
 const {createLocalInkProjection}=exports;
 const style={id:"stroke",kind:"pen",color:"#123456",weight:3};
 async function settle(){for(let i=0;i<12;i++)await Promise.resolve()}

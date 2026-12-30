@@ -6,7 +6,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && useradd --create-home --uid 10001 lektrus \
     && mkdir -p /srv/lektrus-assets \
     && chown lektrus:lektrus /srv/lektrus-assets
-# Match the Amvera runtime module inventory; do not omit vNext gateway imports.
+# Match the Amvera runtime module inventory. Retired gateway fixtures stay outside the image.
 COPY --chown=lektrus:lektrus *.py ./
 COPY --chown=lektrus:lektrus sql ./sql
 # Available for explicit isolated acceptance only. apply_schema still reads sql/ only.

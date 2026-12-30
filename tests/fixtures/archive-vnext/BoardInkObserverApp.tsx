@@ -5,12 +5,12 @@ import {useEffect,useRef,useState} from "react";
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
 import {createInkTransport} from "../../../src/inkVNextTransport";
 import {createConfirmedInkStore} from "../../../src/inkVNextStore";
-import {mountMixedInkRenderer} from "../../../src/inkVNextMixedRenderer";
-import {prepareBoardInkLegacy,prepareBoardInkPdfPreviewLegacy,renderBoardInkLegacy,visiblePilotRasterIds} from "../../../src/BoardInkLegacyVisuals";
-import {createPilotPdfConnection} from "../../../src/inkPilotPdfConnection";
-import {createPilotRasterConnection} from "../../../src/inkPilotRasterConnection";
-import {controlledAdmissionUrl} from "../../../src/controlledWriterEntry";
-import {mountInkPilotCamera,readInkPilotControls} from "../../../src/inkPilotCamera";
+import {mountMixedInkRenderer} from "./inkVNextMixedRenderer";
+import {prepareBoardInkLegacy,prepareBoardInkPdfPreviewLegacy,renderBoardInkLegacy,visiblePilotRasterIds} from "./BoardInkLegacyVisuals";
+import {createPilotPdfConnection} from "./inkPilotPdfConnection";
+import {createPilotRasterConnection} from "./inkPilotRasterConnection";
+import {controlledAdmissionUrl} from "./controlledWriterEntry";
+import {mountInkPilotCamera,readInkPilotControls} from "./inkPilotCamera";
 import "../../../src/App.css";
 
 export default function BoardInkObserverApp({config}:{config:BoardInkPilotProps}){

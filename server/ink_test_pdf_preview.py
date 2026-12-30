@@ -152,11 +152,11 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
             await page.goto(page_url)
             await page.wait_for_function("!!window.networkInk")
             evidence=await page.evaluate("""async ({api,token,student,asset,board,digest,author})=>{
-                const {createPilotMixedAssets}=await import("/src/inkPilotMixedAssets.ts");
+                const {createPilotMixedAssets}=await import("/tests/fixtures/archive-vnext/inkPilotMixedAssets.ts");
                 const {openPilotPdfPreview}=await import("/src/pdfPagination.ts");
-                const {prepareBoardInkLegacy,prepareBoardInkPdfPreviewLegacy,renderBoardInkLegacy}=await import("/src/BoardInkLegacyVisuals.tsx");
-                const {mountMixedSlots}=await import("/src/inkVNextMixedSlots.ts");
-                const {createPilotPreviewSlotResources}=await import("/src/inkPilotPreviewSlotResources.ts");
+                const {prepareBoardInkLegacy,prepareBoardInkPdfPreviewLegacy,renderBoardInkLegacy}=await import("/tests/fixtures/archive-vnext/BoardInkLegacyVisuals.tsx");
+                const {mountMixedSlots}=await import("/tests/fixtures/archive-vnext/inkVNextMixedSlots.ts");
+                const {createPilotPreviewSlotResources}=await import("/tests/fixtures/archive-vnext/inkPilotPreviewSlotResources.ts");
                 const assert=(value,message)=>{if(!value)throw Error(message)};
                 async function fetchGrant(secret,signal){
                     const response=await fetch(api+"/test/pdf-preview",{headers:{Authorization:"Bearer "+secret},

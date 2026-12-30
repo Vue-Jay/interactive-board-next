@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
 const exports={};
-new Function("exports",ts.transpileModule(readFileSync(new URL("../src/controlledWriterEntry.ts",import.meta.url),"utf8"),
+new Function("exports",ts.transpileModule(readFileSync(new URL("../tests/fixtures/archive-vnext/controlledWriterEntry.ts",import.meta.url),"utf8"),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(exports);
 const {classifyControlledEntry:select,controlledAdmissionUrl:url,readControlledEntry:read}=exports;
 const scope={board:"b",author:"a",pilotEpoch:3,legacyVersion:2};

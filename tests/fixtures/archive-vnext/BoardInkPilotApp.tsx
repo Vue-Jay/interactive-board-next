@@ -3,18 +3,18 @@
  * protocol switch, and it cannot open an arbitrary remote board endpoint.
  */
 import {useEffect,useRef,useState} from "react";
-import {controlledAdmissionUrl} from "../../../src/controlledWriterEntry";
+import {controlledAdmissionUrl} from "./controlledWriterEntry";
 import {openOwnedInkSession} from "../../../src/inkVNextSession";
 import type {InkCredentialLease} from "../../../src/inkVNextTransport";
 import BoardInkObserverApp from "./BoardInkObserverApp";
-import {mountBoardInkPilotSurface} from "../../../src/BoardInkPilotSurface";
-import {prepareBoardInkLegacy,prepareBoardInkPdfPreviewLegacy,renderBoardInkLegacy,visiblePilotRasterIds} from "../../../src/BoardInkLegacyVisuals";
-import {createPilotPdfConnection} from "../../../src/inkPilotPdfConnection";
-import type {PilotRasterGrant} from "../../../src/inkPilotRasterAssets";
-import {createPilotRasterConnection} from "../../../src/inkPilotRasterConnection";
-import {mountInkPilotCamera,readInkPilotControls} from "../../../src/inkPilotCamera";
+import {mountBoardInkPilotSurface} from "./BoardInkPilotSurface";
+import {prepareBoardInkLegacy,prepareBoardInkPdfPreviewLegacy,renderBoardInkLegacy,visiblePilotRasterIds} from "./BoardInkLegacyVisuals";
+import {createPilotPdfConnection} from "./inkPilotPdfConnection";
+import type {PilotRasterGrant} from "./inkPilotRasterAssets";
+import {createPilotRasterConnection} from "./inkPilotRasterConnection";
+import {mountInkPilotCamera,readInkPilotControls} from "./inkPilotCamera";
 import {inkPilotMountKey} from "../../../src/inkPilotBoardScope";
-import type {InkSurfaceTool} from "../../../src/inkVNextSurface";
+import type {InkSurfaceTool} from "./inkVNextSurface";
 import type {StreamingEraserMode} from "../../../src/inkVNextStreamErase";
 import type {RetainedInkOutbox} from "../../../src/inkVNextOutbox";
 import {inkStrokeStyle,readInkPreferences,withInkSetting,writeInkPreferences,type InkTool,type InkToolSettings,

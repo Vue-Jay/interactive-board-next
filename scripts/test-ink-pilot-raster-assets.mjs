@@ -1,3 +1,4 @@
+import {readArchivedInkSource} from "./archived-ink-source.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {webcrypto,createHash} from "node:crypto";
@@ -16,14 +17,14 @@ const grant={board:scope.board,author:scope.author,pilotEpoch:8,legacyVersion:2,
 let reply=()=>new Response(data,{headers:{"content-type":"image/png","content-length":String(data.length)}});
 let decode=async()=>({width:3,height:2,close(){closed++}}),closed=0;
 const policy={};
-vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkPilotRasterPolicy.ts",import.meta.url),"utf8"),
+vm.runInNewContext(ts.transpileModule(readArchivedInkSource("inkPilotRasterPolicy"),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{
     exports:policy,createImageBitmap:blob=>decode(blob)
   });
 const admission={};
-vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/controlledWriterEntry.ts",import.meta.url),"utf8"),
+vm.runInNewContext(ts.transpileModule(readArchivedInkSource("controlledWriterEntry"),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:admission,URL:TestURL});
-vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkPilotRasterAssets.ts",import.meta.url),"utf8"),
+vm.runInNewContext(ts.transpileModule(readArchivedInkSource("inkPilotRasterAssets"),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{
     exports,require:name=>{if(name==="./controlledWriterEntry")return admission;assert.equal(name,"./inkPilotRasterPolicy");return policy},URL:TestURL,Blob,crypto:webcrypto,AbortController,setTimeout,clearTimeout,
     fetch:async(url,init)=>{calls.push({url,init});return reply(url,init)}

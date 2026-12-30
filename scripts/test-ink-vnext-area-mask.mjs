@@ -1,3 +1,4 @@
+import {readArchivedInkSource} from "./archived-ink-source.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
@@ -7,7 +8,7 @@ const modules=new Map();
 function load(name){
   if(modules.has(name))return modules.get(name);
   const exports={};modules.set(name,exports);
-  vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/"+name+".ts",import.meta.url),"utf8"),
+  vm.runInNewContext(ts.transpileModule(readArchivedInkSource(name),
     {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
     {exports,require:path=>load(path.slice(2)),TextEncoder});
   return exports;

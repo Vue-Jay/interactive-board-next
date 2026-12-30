@@ -6,8 +6,8 @@
  * Partial eraser geometry, streaming remote dragging and BoardApp wiring
  * are intentionally not implemented here.
  */
-import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
-import type {QueuedInkBatch} from "./inkVNextOutbox";
+import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "../../../src/inkVNextStore";
+import type {QueuedInkBatch} from "../../../src/inkVNextOutbox";
 type View=Pick<ConfirmedInkStore,"get"|"getIds"|"subscribeChanges">;
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 type Options={

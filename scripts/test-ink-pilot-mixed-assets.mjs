@@ -1,3 +1,4 @@
+import {readArchivedInkSource} from "./archived-ink-source.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {webcrypto,createHash} from "node:crypto";
@@ -25,7 +26,7 @@ const globals={URL:TestURL,Blob,crypto:webcrypto,AbortController,setTimeout,clea
   document:{createElement(){canvasCount++;return {width:0,height:0,toBlob(fn){fn(new Blob(["preview"],{type:"image/png"}))}}}},
   fetch:async(url,init)=>{calls.push({url,init});return reply(url,init)}};
 for(const name of ["controlledWriterEntry","inkPilotRasterPolicy","inkPilotRasterAssets","inkPilotPdfPolicy","inkPilotPdfPreview","inkPilotMixedAssets"]){
-  const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL(`../src/${name}.ts`,import.meta.url),"utf8"),
+  const exports={};vm.runInNewContext(ts.transpileModule(readArchivedInkSource(name),
     {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{...globals,exports,require:name=>modules[name]});modules["./"+name]=exports;
 }
 const {createPilotMixedAssets:create}=modules["./inkPilotMixedAssets"];
@@ -97,7 +98,7 @@ console.log("Pilot mixed attachment resources: exact grants, shared budget, auth
 // backend and fetch fixture. A fresh authenticated envelope is mandatory.
 const load=name=>{
   const exports={};
-  vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/"+name+".ts",import.meta.url),"utf8"),
+  vm.runInNewContext(ts.transpileModule(readArchivedInkSource(name),
     {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
     {...globals,exports,require:name=>modules[name]});
   modules["./"+name]=exports;

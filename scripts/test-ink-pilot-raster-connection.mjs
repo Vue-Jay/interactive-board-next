@@ -1,3 +1,4 @@
+import {readArchivedInkSource} from "./archived-ink-source.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
@@ -21,7 +22,7 @@ const deps={
       dispose(){if(!dead){dead=true;disposed++}}};
   }}
 };
-vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkPilotRasterConnection.ts",import.meta.url),"utf8"),
+vm.runInNewContext(ts.transpileModule(readArchivedInkSource("inkPilotRasterConnection"),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:name=>deps[name]});
 const create=exports.createPilotRasterConnection;
 const entry={id:"photo",mime:"image/png",size:5,sha256:"a".repeat(64)};
@@ -96,7 +97,7 @@ const context=vm.createContext({URL:ScopedURL,Blob,crypto:webcrypto,AbortControl
 function actual(name){
   if(modules.has(name))return modules.get(name);
   const output={};modules.set(name,output);
-  const compiled=ts.transpileModule(readFileSync(new URL("../src/"+name+".ts",import.meta.url),"utf8"),
+  const compiled=ts.transpileModule(readArchivedInkSource(name),
     {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   vm.runInContext("(function(exports,require){"+compiled+"\n})",context)(output,p=>actual(p.slice(2)));
   return output;

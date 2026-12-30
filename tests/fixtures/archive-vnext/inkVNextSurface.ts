@@ -4,9 +4,9 @@
  * Cancellation finalizes sampled intent; never replay an invented endpoint.
  */
 import {mountInkRenderer} from "./inkVNextRenderer";
-import type {createInkSession} from "./inkVNextSession";
-import type {InkPoint} from "./inkVNextStore";
-import type {StreamingEraserMode} from "./inkVNextStreamErase";
+import type {createInkSession} from "../../../src/inkVNextSession";
+import type {InkPoint} from "../../../src/inkVNextStore";
+import type {StreamingEraserMode} from "../../../src/inkVNextStreamErase";
 type Session=ReturnType<typeof createInkSession>;
 export type InkSurfaceTool=
   |{kind:"draw";style:{kind:"pen"|"marker";color:string;weight:number}}

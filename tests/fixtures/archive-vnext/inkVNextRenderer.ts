@@ -3,9 +3,9 @@
  * on the legacy drawing. Coordinates are raw world points, not screen pixels.
  * Stable group per logical stroke, bounded mutable tail, sealed path segments.
  */
-import {rawInkPoints} from "./inkVNextStore";
-import {sameMasks,type InkMask} from "./inkAreaMask";
-import type {ConfirmedInkStore,ConfirmedStroke,InkChunk,InkPoint} from "./inkVNextStore";
+import {rawInkPoints} from "../../../src/inkVNextStore";
+import {sameMasks,type InkMask} from "../../../src/inkAreaMask";
+import type {ConfirmedInkStore,ConfirmedStroke,InkChunk,InkPoint} from "../../../src/inkVNextStore";
 const NS="http://www.w3.org/2000/svg";
 export const RENDER_SEGMENT_POINTS=128;
 type Clock={request:(cb:()=>void)=>number;cancel:(id:number)=>void};

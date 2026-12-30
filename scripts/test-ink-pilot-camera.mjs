@@ -1,8 +1,9 @@
+import {readArchivedInkSource} from "./archived-ink-source.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
 const exports={};
-new Function("exports",ts.transpileModule(readFileSync(new URL("../src/inkPilotCamera.ts",import.meta.url),"utf8"),
+new Function("exports",ts.transpileModule(readArchivedInkSource("inkPilotCamera"),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(exports);
 const {checkedPilotView,zoomPilotView,panPilotView,touchPilotView,HOME_VIEW,readInkPilotControls,DEFAULT_PILOT_CONTROLS,wheelPilotView}=exports;
 const view=checkedPilotView({x:30,y:-15,zoom:2}),anchor={x:170,y:100};

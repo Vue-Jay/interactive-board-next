@@ -1,7 +1,7 @@
 /** Connection-scoped raster authorization. Never reuse a previous socket's URLs. */
 import {readControlledEntry,controlledAdmissionUrl,type EntryScope} from "./controlledWriterEntry";
 import {createPilotRasterAssets,type PilotRasterGrant} from "./inkPilotRasterAssets";
-import {checkedInkBoard} from "./inkPilotBoardScope";
+import {checkedInkBoard} from "../../../src/inkPilotBoardScope";
 import {MAX_RASTER_BOARD_PIXELS} from "./inkPilotRasterPolicy";
 import {mountPilotRasterCanvas} from "./inkPilotRasterCanvas";
 type Config=EntryScope&{url:string;sourceDigest?:string;rasterGrant?:PilotRasterGrant;canWrite:boolean;applicationOrigin?:string;legacyDocument?:unknown;importedInkIds?:readonly string[]};
