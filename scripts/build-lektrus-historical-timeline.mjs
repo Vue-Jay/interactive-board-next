@@ -10,6 +10,7 @@ import polygonClipping from 'polygon-clipping';
 import {capitalInsideCountry} from './atlas-2026-capitals.mjs';
 import {haitiChronologyWitness,haitiChronologyCuts,haitiChronologyReview} from './atlas-haiti-chronology.mjs';
 import {modernStatusRulesFor,modernStatusAt} from './atlas-modern-political-status.mjs';
+import {congoFreeStateCuts,congoFreeStateReview} from './atlas-congo-free-state.mjs';
 import {nogaiChronologyCuts,nogaiChronologyReview,deriveNogaiSplit} from './atlas-russia-nogai-split.mjs';
 import {siberianChronologyCuts,siberianChronologyReview} from './atlas-russia-siberian-chronology.mjs';
 import {crimeanChronologyCuts,crimeanChronologyReview} from './atlas-russia-crimean-chronology.mjs';
@@ -42,6 +43,43 @@ export function componentHash(polygon){
 }
 
 const MALI_SOURCES = ['https://digitallibrary.un.org/record/620443','https://legal.un.org/ilc/publications/yearbooks/english/ilc_1962_v2.pdf'];
+// Raw Cliopatria inserts a separate "Unitary State" entity between two
+// records of the same Brazilian Republic Q155. The constitutions expressly
+// retained federal organization despite the centralization of actual power.
+export const brazilConstitutionWitness=Object.freeze({name:'Unitary State of Brazil',qid:'Q155',predecessor:12670,successor:13012,rows:[
+ [12725,1932,1935,'6b9b3570be5a54c1c5dca925da153f07ba06573d3a1116d5641127d4218377f2'],
+ [12759,1936,1944,'b39259be3a6ae561fffebd04a9e851a95724e766f2be8cbacf8b56d81ddb40f0'],
+ [12967,1945,1945,'8075fdeef88200dd3b3e21b1e70f442a77a68d1c4668fb2f9737dd1e15b9f844']
+]});
+function isBrazilConstitutionWitness(base){return base.role==='polity'&&base.sourceName===brazilConstitutionWitness.name&&base.sourceWikidata===brazilConstitutionWitness.qid&&brazilConstitutionWitness.rows.some(([i,start,end,geometry])=>base.sourceIndex===i&&base.sourceFrom===start&&base.sourceTo===end&&base.geometryId===geometry);}
+export function brazilAuthorityAt(base,from,to){
+ if(!isBrazilConstitutionWitness(base)||from<base.sourceFrom||to>base.sourceTo||from>to)return null;
+ const provisional='https://www2.camara.leg.br/legin/fed/decret/1930-1939/decreto-19398-11-novembro-1930-517605-publicacaooriginal-1-pe.html';
+ const constitution34='https://www.planalto.gov.br/ccivil_03/constituicao/constituicao34.htm';
+ const constitution37='https://www.planalto.gov.br/ccivil_03/constituicao/constituicao37.htm';
+ const result=(name,nameRu,reason,reasonRu,sources)=>({name,nameRu,nameStatus:'reviewed',entityId:identity('source-polity','Brazilian Republic','Q155'),review:{reason,reasonRu,sources}});
+ if(from>=1932&&to<=1933)return result('United States of Brazil (Vargas Provisional Government)','Соединённые Штаты Бразилии (Временное правительство Варгаса)',
+  'Decree 19,398 of 11 November 1930 instituted the Provisional Government of the Republic of the United States of Brazil. It concentrated executive and legislative powers, dissolved legislatures and assigned federal interveners to the states. This exceptional centralized government did not establish a separate new Brazilian state. The original source outline remains a candidate.',
+  'Декрет 19 398 от 11 ноября 1930 г. учредил Временное правительство Республики Соединённых Штатов Бразилии. Оно сосредоточило исполнительные и законодательные полномочия, распустило законодательные собрания и назначало федеральных интервенторов в штатах. Этот чрезвычайный централизованный режим не образовал отдельного нового бразильского государства. Исходный контур остаётся кандидатом.',[provisional]);
+ if(from===1934&&to===1934)return result('United States of Brazil (federal constitution from 16 July)','Соединённые Штаты Бразилии (федеративная конституция с 16 июля)',
+  'At its promulgation on 16 July 1934, Article 1 of the constitution expressly maintained the federal republic constituted by the union of states and territories. The annual label dates the end of the earlier provisional regime; it does not assert the constitutional status throughout the entire year or certify territorial boundaries.',
+  'Статья 1 Конституции, обнародованной 16 июля 1934 г., прямо сохраняла федеративную республику, образованную союзом штатов и территорий. Годовая подпись датирует окончание прежнего временного режима; она не утверждает действие Конституции весь год или проверенность границ.',[constitution34,provisional]);
+ if(from>=1935&&to<=1936)return result('United States of Brazil (federal republic)','Соединённые Штаты Бразилии (федеративная республика)',
+  'The 1934 constitution formally defined Brazil as a federal republic, not a unitary state. This constitutional description does not certify the actual scope of state autonomy, emergency powers, or the territorial outline.',
+  'Конституция 1934 г. формально определяла Бразилию как федеративную республику, а не унитарное государство. Конституционная характеристика не удостоверяет фактическую самостоятельность штатов, чрезвычайные полномочия или исходный контур.',[constitution34]);
+ if(from===1937&&to===1937)return result('United States of Brazil (Estado Novo from 10 November; formally federal)','Соединённые Штаты Бразилии (Estado Novo с 10 ноября; формально федерация)',
+  'The constitution decreed on 10 November 1937 retained federal organization in Article 3 while Article 178 dissolved legislative bodies and Article 180 gave the president broad lawmaking powers. The annual label dates the authoritarian transition; legal form and actual centralization are distinct. No frontier is inferred from this change.',
+  'Конституция, установленная 10 ноября 1937 г., сохраняла федеральное устройство в статье 3, но статья 178 распускала законодательные органы, а статья 180 наделяла президента широкими законодательными полномочиями. Подпись датирует авторитарный переход; формальное устройство и фактическая централизация различаются. Смена режима не определяет границы.',[constitution37,constitution34]);
+ if(from>=1938&&to<=1944)return result('United States of Brazil (Estado Novo; formally federal)','Соединённые Штаты Бразилии (Estado Novo; формально федерация)',
+  'Under the authoritarian Estado Novo, the promulgated 1937 constitution retained a formally federal state in Article 3 despite the centralization of power in Articles 178–180. The same Brazilian Republic continues; this political description does not assert actual democratic government or independently verified borders.',
+  'При авторитарном Estado Novo обнародованная Конституция 1937 г. сохраняла формально федеративное государство в статье 3, несмотря на централизацию власти по статьям 178–180. Продолжается та же Бразильская республика; характеристика не означает фактической демократии или независимо проверенных границ.',[constitution37]);
+ if(from===1945&&to===1945)return result('United States of Brazil (end of Estado Novo on 29 October)','Соединённые Штаты Бразилии (конец Estado Novo 29 октября)',
+  'Vargas was removed on 29 October 1945. Constitutional Law 13, signed by José Linhares on 12 November, provided for a constituent assembly elected on 2 December. The 1946 constitution followed; the annual label records transition in government, not the creation of a new country or the 1946 constitutional regime throughout 1945.',
+  'Варгас был отстранён 29 октября 1945 г. Конституционный закон 13, подписанный Жозе Линьярисом 12 ноября, предусматривал учредительное собрание из избранных 2 декабря представителей. Новая Конституция последовала в 1946 г.; годовая подпись отмечает смену управления, а не создание другой страны или действие Конституции 1946 г. весь 1945 г.',[
+   'https://www2.camara.leg.br/a-camara/conheca/historia/historia/a4republica.html','https://www2.camara.leg.br/legin/fed/leicon/1940-1949/leiconstitucional-13-12-novembro-1945-364994-publicacaooriginal-1-pe.html','https://planalto.gov.br/ccivil_03/constituicao/constituicao46.htm'
+  ]);
+ return null;
+}
 const INDONESIA_SOURCE = 'https://peacekeeping.un.org/sites/default/files/past/unsfbackgr.html';
 const ZIMBABWE_SOURCE = 'https://legal.un.org/repertory/art73/english/rep_supp6_vol5_art73.pdf';
 // Exact pinned political-attribution review. Do not equate imported drawable
@@ -1110,10 +1148,12 @@ export function editorialSegments(base,derived=[]){
  if(base.sourceName==='Republic of Benin'&&base.sourceWikidata==='Q962'){cut(1975);cut(1990)}
  if(isRhodesiaAuthorityWitness(base)&&base.sourceIndex===13289){cut(1970);cut(1971);}
  if(base.sourceIndex===13249)cut(1984);
+ if(isBrazilConstitutionWitness(base)){for(const year of [1934,1935,1937,1938])cut(year);}
  if(base.sourceIndex===13267)cut(1966);
  if(base.sourceIndex===13245)cut(1963);
  if(base.sourceIndex===13306)cut(1970);
  if(base.sourceIndex===13371)cut(1990);
+ for(const boundary of congoFreeStateCuts(base))cut(boundary);
  // Regional review: preserve source identity and isolate historical transitions.
  if(sakhalinExchangeEvidence.records.slice(0,2).some(([index,name,f,t,hash])=>base.sourceIndex===index&&base.sourceName===name&&base.geometryId===hash)&&base.role==='polity'){cut(1875);cut(1876);}
  if(base.role==='polity'){
@@ -1190,6 +1230,8 @@ export function editorialSegments(base,derived=[]){
    r={...r,name:zanzibarReview.name,nameRu:zanzibarReview.nameRu,entityId:identity(...zanzibarChronologyWitness.identity),nameStatus:'reviewed'};
    note(zanzibarReview.reason,zanzibarReview.sources,zanzibarReview.reasonRu);
   }
+  const brazilAuthority=brazilAuthorityAt(base,from,to);
+  if(brazilAuthority){const {name,nameRu,entityId,review}=brazilAuthority;r={...r,name,nameRu,entityId,nameStatus:'reviewed'};note(review.reason,review.sources,review.reasonRu);}
   if(base.role==='polity'&&base.sourceName==='Qatar Protectorate'&&base.sourceWikidata==='Q944391'&&
      [13047,13143].includes(base.sourceIndex)&&base.geometryId===muscatWitnessHash){
    r={...r,entityId:identity('source-polity','Sultanate of Muscat and Oman','Q157734')};
@@ -1605,6 +1647,11 @@ export function editorialSegments(base,derived=[]){
   if(base.sourceIndex===13267&&from<1966)rename('Kingdom of Burundi','Королевство Бурунди','https://www.mae.gov.bi/histoire/','The monarchy was abolished on 28 November 1966.','Монархия упразднена 28 ноября 1966 года.');
   if(base.sourceIndex===13245&&from<1963)rename('Federation of Nigeria','Федерация Нигерия','https://sccr.gov.ng/?page_id=119','The republic constitution entered into force on 1 October 1963.','Республиканская конституция вступила в силу 1 октября 1963 года.');
   if(base.sourceIndex===13306&&from<1970)rename("People's Republic of Southern Yemen",'Народная Республика Южного Йемена','https://history.state.gov/countries/yemen','South Yemen adopted its later official name in 1970.','Южный Йемен изменил официальное название в 1970 году.');
+  const congoReview=congoFreeStateReview(base,from,to);
+  if(congoReview){
+   r={...r,name:congoReview.name,nameRu:congoReview.nameRu,nameStatus:'reviewed'};
+   note(congoReview.reason,congoReview.sources,congoReview.reasonRu);
+  }
   if(base.sourceIndex===13371&&from<1990)rename("People's Republic of Mozambique",'Народная Республика Мозамбик','https://www.ts.gov.mz/legislacao/','The 1990 Constitution established the Republic of Mozambique.','Конституция 1990 года закрепила наименование Республика Мозамбик.');
   if(territorialResolutions.kandy.indices.includes(base.sourceIndex)){
    const d=territorialResolutions.kandy;

@@ -1,0 +1,463 @@
+{
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "base": "9b684fd (fifth generated baseline; no source/geometry change)",
+  "baselineBlocks": [
+    {
+      "from": 1551,
+      "to": 1600,
+      "file": "packs/ae6e3dfb45df740af4341de3af923cf9a6bda4c86df5644ccaecde52defa57aa.json",
+      "sha256": "ae6e3dfb45df740af4341de3af923cf9a6bda4c86df5644ccaecde52defa57aa"
+    },
+    {
+      "from": 1601,
+      "to": 1650,
+      "file": "packs/8da202d389e7bbd33170cf10424dec50a00cb390bddd18fbfaae24fbe4503cdf.json",
+      "sha256": "8da202d389e7bbd33170cf10424dec50a00cb390bddd18fbfaae24fbe4503cdf"
+    },
+    {
+      "from": 1651,
+      "to": 1700,
+      "file": "packs/c7d94d159ac61994fccb9dc2d9b79e2f0004390259b0448ae19cc6dcdf843c7d.json",
+      "sha256": "c7d94d159ac61994fccb9dc2d9b79e2f0004390259b0448ae19cc6dcdf843c7d"
+    }
+  ],
+  "controlYears": [
+    1579,
+    1669
+  ],
+  "years": [
+    1580,
+    1668
+  ],
+  "expectedAnnualCards": 120,
+  "points": {
+    "Lisbon": [
+      -9.1393,
+      38.7223
+    ],
+    "Madrid": [
+      -3.7038,
+      40.4168
+    ],
+    "Ceuta": [
+      -5.3213,
+      35.8894
+    ]
+  },
+  "records": [
+    {
+      "id": "052cbfb3c45525ba1856739cf5cf55aa6c82d2502081e11b0e35049b1bc6770f",
+      "sourceIndex": 8250,
+      "sourceName": "Kingdom of Portugal",
+      "sourceWikidata": "Q45670",
+      "sourceFrom": 1564,
+      "sourceTo": 1581,
+      "from": 1564,
+      "to": 1581,
+      "entityId": "578892ea8fcb0ff4f06ec5084baaa347ea3d601b3e614ba76c783df87f9effb8",
+      "geometryId": "1c41274e29148107dc33f81ee1539f22d184d0d8af913f7e7561494cd1749533",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Kingdom of Portugal",
+      "components": [],
+      "memberOf": [
+        "(Portuguese Empire)"
+      ]
+    },
+    {
+      "id": "5b7b39d1ead9f37ce54e9b135e5c4e1ebeea4474bbf12e31b8ae529a162ec4db",
+      "sourceIndex": 8375,
+      "sourceName": "Kingdom of Spain",
+      "sourceWikidata": "Q29",
+      "sourceFrom": 1579,
+      "sourceTo": 1581,
+      "from": 1579,
+      "to": 1581,
+      "entityId": "be492d7fb57d9788877cec259d1efd951ea537ea664e12e703799b900b58fcea",
+      "geometryId": "59e5072cb39c062601765c291ec6820b85fec80b58c52a5803e07484a9f38ab7",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Kingdom of Spain",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "864d3f4b3808c49210f5f16633ecc5a14732b83d4068fd84cf7397100d390012",
+      "sourceIndex": 8384,
+      "sourceName": "Iberian Union",
+      "sourceWikidata": "Q377350",
+      "sourceFrom": 1582,
+      "sourceTo": 1587,
+      "from": 1582,
+      "to": 1587,
+      "entityId": "a8040d81b3f941821060ef12e28982670be15f1c93957bed479e5768b4708c24",
+      "geometryId": "c48e932bed88e8a3360d9bc88259d48acc3ac2486dcc000448de9303201122a3",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Iberian Union",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "a5a2c66eed1006601dcb2986631c909e13c72959d934b30aa387e14885c6052b",
+      "sourceIndex": 8420,
+      "sourceName": "Iberian Union",
+      "sourceWikidata": "Q377350",
+      "sourceFrom": 1588,
+      "sourceTo": 1594,
+      "from": 1588,
+      "to": 1594,
+      "entityId": "a8040d81b3f941821060ef12e28982670be15f1c93957bed479e5768b4708c24",
+      "geometryId": "586900c2304db2235944d31237ea7570cb72e27b5d54c1f5ca3e8ee9f2c4f2eb",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Iberian Union",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "49e6f97fd6b12264c70e10fb1b96b8836ebe12b28b598c58c39caa3977b71513",
+      "sourceIndex": 8495,
+      "sourceName": "Iberian Union",
+      "sourceWikidata": "Q377350",
+      "sourceFrom": 1595,
+      "sourceTo": 1599,
+      "from": 1595,
+      "to": 1599,
+      "entityId": "a8040d81b3f941821060ef12e28982670be15f1c93957bed479e5768b4708c24",
+      "geometryId": "ecbf47bc072a967b60ea30d9f807d7ebb0f92d96adc908ee89ee23766ec3b647",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Iberian Union",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "0ae064e6105e4d9d3b87f5b5ead2a55b819c279f478554602823279e4321c70d",
+      "sourceIndex": 8539,
+      "sourceName": "Iberian Union",
+      "sourceWikidata": "Q377350",
+      "sourceFrom": 1600,
+      "sourceTo": 1601,
+      "from": 1600,
+      "to": 1601,
+      "entityId": "a8040d81b3f941821060ef12e28982670be15f1c93957bed479e5768b4708c24",
+      "geometryId": "30a964d65e805eca5d01cff28ed207a33389ccb193ad55e284c03f8442995852",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Iberian Union",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "125921426c3fb6249acdbdbb6f69105e0c267049ec04283f1f21ce4a8723bc5e",
+      "sourceIndex": 8546,
+      "sourceName": "Iberian Union",
+      "sourceWikidata": "Q377350",
+      "sourceFrom": 1602,
+      "sourceTo": 1608,
+      "from": 1602,
+      "to": 1608,
+      "entityId": "a8040d81b3f941821060ef12e28982670be15f1c93957bed479e5768b4708c24",
+      "geometryId": "34802bfd9ba02aa4fa7ca1daf7763915e3b2087e2cf461b4d246cf481da24323",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Iberian Union",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "8f30e40098e89fa7fdbce9fbcb4ac229d2ef6bd1a15a9550576800fae336fd89",
+      "sourceIndex": 8572,
+      "sourceName": "Iberian Union",
+      "sourceWikidata": "Q377350",
+      "sourceFrom": 1609,
+      "sourceTo": 1618,
+      "from": 1609,
+      "to": 1618,
+      "entityId": "a8040d81b3f941821060ef12e28982670be15f1c93957bed479e5768b4708c24",
+      "geometryId": "a1dffa03b30fb6d929f47b6d34d1d141961cbfbf0c7503dc26f92c0257f3333c",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Iberian Union",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "9cbec5c7a466db49c5e6132d0b4622810c8727c5a2519ece113bae40cfeb6354",
+      "sourceIndex": 8662,
+      "sourceName": "Iberian Union",
+      "sourceWikidata": "Q377350",
+      "sourceFrom": 1619,
+      "sourceTo": 1621,
+      "from": 1619,
+      "to": 1621,
+      "entityId": "a8040d81b3f941821060ef12e28982670be15f1c93957bed479e5768b4708c24",
+      "geometryId": "3b828f3637ccecd7729dfd06d11c77d2967807637c337d6872d5877ddced32c5",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Iberian Union",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "da3092cbe990d3bf480905bb4c4ec27bf2e71ebe66b893fb8123bbf430b47b59",
+      "sourceIndex": 8667,
+      "sourceName": "Iberian Union",
+      "sourceWikidata": "Q377350",
+      "sourceFrom": 1622,
+      "sourceTo": 1625,
+      "from": 1622,
+      "to": 1625,
+      "entityId": "a8040d81b3f941821060ef12e28982670be15f1c93957bed479e5768b4708c24",
+      "geometryId": "a36767a24fd236c986a867999932cfa471b7514969b85fdd9cb28ffc174aa631",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Iberian Union",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "6204da973acf24fa647275a0da8bdd33aee85e70866aa8fb17e03ec1dd9a62f2",
+      "sourceIndex": 8707,
+      "sourceName": "Iberian Union",
+      "sourceWikidata": "Q377350",
+      "sourceFrom": 1626,
+      "sourceTo": 1631,
+      "from": 1626,
+      "to": 1631,
+      "entityId": "a8040d81b3f941821060ef12e28982670be15f1c93957bed479e5768b4708c24",
+      "geometryId": "111f61fa096c641daa74b1b210d397ce1ce46908bbc0e7373d71b18b6e83ac3d",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Iberian Union",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "12b3eb2f8d5c2a1132095b9e2601016ebf4c94e5c67674bcbf6c9465fe5ffd64",
+      "sourceIndex": 8768,
+      "sourceName": "Iberian Union",
+      "sourceWikidata": "Q377350",
+      "sourceFrom": 1632,
+      "sourceTo": 1635,
+      "from": 1632,
+      "to": 1635,
+      "entityId": "a8040d81b3f941821060ef12e28982670be15f1c93957bed479e5768b4708c24",
+      "geometryId": "f9e8cc3164cf2f1e4e9d73cf167337e6cd3a1b78d58fd1f7a12997d046c76e9f",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Iberian Union",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "25897393a0f6141c8dd464e7b960757c5784cfe96c9d2132dc7f95bdd4f38e79",
+      "sourceIndex": 8790,
+      "sourceName": "Iberian Union",
+      "sourceWikidata": "Q377350",
+      "sourceFrom": 1636,
+      "sourceTo": 1639,
+      "from": 1636,
+      "to": 1639,
+      "entityId": "a8040d81b3f941821060ef12e28982670be15f1c93957bed479e5768b4708c24",
+      "geometryId": "44fb6bb91989a5895732115688ba6643d8e083c6bb3eba7ed04581e6db3ba1b4",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Iberian Union",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "7f4194e21603cd4ffcca54e4bcd7b127f4c33ad2672d1b8f42b605ac1bacc8c9",
+      "sourceIndex": 8861,
+      "sourceName": "Kingdom of Portugal",
+      "sourceWikidata": "Q45670",
+      "sourceFrom": 1640,
+      "sourceTo": 1705,
+      "from": 1640,
+      "to": 1705,
+      "entityId": "578892ea8fcb0ff4f06ec5084baaa347ea3d601b3e614ba76c783df87f9effb8",
+      "geometryId": "f326b5e0aff15e4b4c8c1533ac5ec4071a7ecb1dc8b5c2d97ec5b9327b22952e",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Kingdom of Portugal",
+      "components": [],
+      "memberOf": [
+        "(Portuguese Empire)"
+      ]
+    },
+    {
+      "id": "a1b8da1d54d9b4e3ee4203e485c745fd8ea135a2107c284cad9104ee40e6e15a",
+      "sourceIndex": 8869,
+      "sourceName": "Kingdom of Spain",
+      "sourceWikidata": "Q29",
+      "sourceFrom": 1640,
+      "sourceTo": 1641,
+      "from": 1640,
+      "to": 1641,
+      "entityId": "be492d7fb57d9788877cec259d1efd951ea537ea664e12e703799b900b58fcea",
+      "geometryId": "338d26432ab6cde836596710f5c39d8a3de8179ae7453da9f7e026e8680f02b3",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Kingdom of Spain",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "fe76aae4465452d6e75d5b1777751eb03eaab2e86d43d0c8b96abc5e9c085b55",
+      "sourceIndex": 8889,
+      "sourceName": "Kingdom of Spain",
+      "sourceWikidata": "Q29",
+      "sourceFrom": 1642,
+      "sourceTo": 1644,
+      "from": 1642,
+      "to": 1644,
+      "entityId": "be492d7fb57d9788877cec259d1efd951ea537ea664e12e703799b900b58fcea",
+      "geometryId": "bddd266c7835ab5a43014b368f5f5edae62a11155a93929287e7dbc1e73a6d59",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Kingdom of Spain",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "4cb703b6e6fea353aeacf90c764af0dca3b35e92208f806a4dfc090819f4836e",
+      "sourceIndex": 8912,
+      "sourceName": "Kingdom of Spain",
+      "sourceWikidata": "Q29",
+      "sourceFrom": 1645,
+      "sourceTo": 1647,
+      "from": 1645,
+      "to": 1647,
+      "entityId": "be492d7fb57d9788877cec259d1efd951ea537ea664e12e703799b900b58fcea",
+      "geometryId": "ba8018d35858187954468ca56c94944777f21e3096156d286f78a785c8117dd5",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Kingdom of Spain",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "73b6a1d252aa3d5d6d28412e7267d7ae58d87f33dec22012b0f38dce589d5ea2",
+      "sourceIndex": 8946,
+      "sourceName": "Kingdom of Spain",
+      "sourceWikidata": "Q29",
+      "sourceFrom": 1648,
+      "sourceTo": 1652,
+      "from": 1648,
+      "to": 1652,
+      "entityId": "be492d7fb57d9788877cec259d1efd951ea537ea664e12e703799b900b58fcea",
+      "geometryId": "962eeac515017069fa96bfd942fd19a335d7e2b2c7df5bf43862847d7d163e17",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Kingdom of Spain",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "446faa19a19357e366955f729b41f61494ebc6777b7a6119f2c17d69206c25ce",
+      "sourceIndex": 9010,
+      "sourceName": "Kingdom of Spain",
+      "sourceWikidata": "Q29",
+      "sourceFrom": 1653,
+      "sourceTo": 1658,
+      "from": 1653,
+      "to": 1658,
+      "entityId": "be492d7fb57d9788877cec259d1efd951ea537ea664e12e703799b900b58fcea",
+      "geometryId": "f8d49cda8553a13bd4085eb00639bb7b53d5a0d9bd9ae39a4d60ad552ac30550",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Kingdom of Spain",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    },
+    {
+      "id": "75d2cbf5e8365d7a08e70a2d5c2b9fd1499c84b2388e383a092e0d5f7eba070e",
+      "sourceIndex": 9055,
+      "sourceName": "Kingdom of Spain",
+      "sourceWikidata": "Q29",
+      "sourceFrom": 1659,
+      "sourceTo": 1669,
+      "from": 1659,
+      "to": 1669,
+      "entityId": "be492d7fb57d9788877cec259d1efd951ea537ea664e12e703799b900b58fcea",
+      "geometryId": "50c647ba05742c555bb9232b4b0cd1d55881d2f8a5e883ba9f4655ebb0eeb237",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "name": "Kingdom of Spain",
+      "components": [],
+      "memberOf": [
+        "(Spanish Empire)"
+      ]
+    }
+  ],
+  "editorialStatus": "context only, no territory acceptance",
+  "sources": [
+    {
+      "url": "https://doi.org/10.15366/rha2018.12.005",
+      "title": "Ana Teresa Graça de Sousa, La frontera del Alentejo..., Revista Historia Autónoma 12 (2018), pp. 100–101.",
+      "fact": "Dynastic union from 1580; Tomar 1581; separate administration; restoration proclaimed in 1640."
+    },
+    {
+      "url": "https://www.defesa.gov.pt/pt/defesa/organizacao/comissoes/cphm/rphm/edicoes/ANO4/72024/7_10/",
+      "title": "Abílio Pires Lousada, Portugal na União Dinástica. O Tempo dos Filipes. Revista Portuguesa de História Militar.",
+      "fact": "Tomar 16 April 1581; preservation of Portuguese legal and administrative institutions and dependent foreign policy."
+    },
+    {
+      "url": "https://portugal.gov.pt/gc21/comunicacao/noticias/20161201-pm-1dezembro",
+      "title": "Portugal government, restoration day, 1 December 2016.",
+      "fact": "Official commemoration of restoration in 1640."
+    },
+    {
+      "url": "https://www.defesa.gov.pt/pt/defesa/organizacao/comissoes/cphm/rphm/edicoes/ano5/n82025/2/",
+      "title": "Ana Leal de Faria, Guerra e Diplomacia na Restauração de Portugal, 2025.",
+      "fact": "Composite monarchy, restoration on 1 December 1640, Portuguese-Spanish peace and recognition 13 February 1668, Ceuta exception."
+    },
+    {
+      "url": "https://antt.dglab.gov.pt/biblioteca-documento-maio/",
+      "title": "Arquivo Nacional Torre do Tombo: bibliography entry for printed 1668 treaty (SV 9446 (2), SP 2534 (21)).",
+      "fact": "Treaty concluded Lisbon 13 February 1668."
+    }
+  ]
+}

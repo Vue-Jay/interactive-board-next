@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "6c9768752a74a44bccb2b03cf33a9b074b49e73e",
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "status": "not-applied",
+  "findingIds": [
+    "a5d60cb88ff6ac9ce5a3",
+    "d30d2fccbbbf5f996919"
+  ],
+  "year": 1897,
+  "baselineBlock": {
+    "from": 1876,
+    "to": 1900,
+    "file": "packs/e4957d94b2e7df0e0adc69009027e81a94a129a73606ff544356af829c75cbd6.json",
+    "sha256": "e4957d94b2e7df0e0adc69009027e81a94a129a73606ff544356af829c75cbd6"
+  },
+  "baselineSourceIndex": 12145,
+  "baselineRevisionId": "219574585a0d1ee2bc80a035007742e84fedf1086054dc0e70d2030a92076d13",
+  "baselineGeometryId": "acdde8d7eb8d16da2b3a6c911b956b6d3d58ad03fb9509b51271580d633d276c",
+  "externalSource": {
+    "title": "Transcultural Empire: GIS of the 1897 and 1926 General Censuses",
+    "version": "V3.1",
+    "doi": "https://doi.org/10.11588/DATA/10064",
+    "authors": [
+      "Sablin I.",
+      "Kuchinskiy A.",
+      "Korobeinikov A.",
+      "Mikhaylov S.",
+      "Kudinov O.",
+      "Kitaeva Y.",
+      "Aleksandrov P.",
+      "Zimina M.",
+      "Zhidkov G."
+    ],
+    "yearPublished": 2015,
+    "license": "CC-BY-4.0",
+    "catalog": "https://b2find.eudat.eu/dataset/670e298a-6e3c-5220-b59d-d0f8f71f8920",
+    "authorsPage": "https://www.uni-heidelberg.de/fakultaeten/philosophie/zegk/erc-project/Sablin.html",
+    "sourceLayer": "1897RussianEmpire",
+    "fid": 84,
+    "sourceNameEng": "Dagestanskaya oblast",
+    "sourceNameRu": "Дагестанская область",
+    "crs": "EPSG:4326 WGS84",
+    "sourceFiles": {
+      "cpg": "3ad3031f5503a4404af825262ee8232cc04d4ea6683d42c5dd0a2f2a27ac9824",
+      "dbf": "7735b81cc1229b8bfb25d7c44f5dec8235d7a64088993e3815073af4df15516c",
+      "prj": "a02a27b1d1982c8516d83398e85a3c8b1aef1713c13ef4d84d7bde17430c07c4",
+      "shp": "0971fe115f1e8d74770d96d40dad6c197cc77a8b46f7b0c48be4f6ce2f76ae3a",
+      "shx": "52f869b744ada72954560740dcd80b112b87cc28aac0e38169e1212bd6fe4bbd"
+    },
+    "extraction": "ogr2ogr exact NAMEENG, NAMERUS,NAMEENG, output EPSG:4326 precision8",
+    "extractedRawSha256": "1549cf78e76af25a406a6a08ac35e9e5e3fdf33a2235be67df3e9241d4e52870",
+    "artifactSha256": "f47176e81ccb6fff9a853605787440bf6a33ce30461ca998a8fdaa4c84d684a4",
+    "artifactBytes": 10133
+  },
+  "geometryDryRun": {
+    "provinceAreaSquareDegrees": 2.6959589066336567,
+    "overlapExistingEmpireSquareDegrees": 2.4582640508544236,
+    "addedAreaSquareDegrees": 0.2376948557792332,
+    "bounds": [
+      47.37639999,
+      41.53061035,
+      48.80495614,
+      43.43347203
+    ],
+    "otherCandidatePolitiesChecked": 96,
+    "thirdOverlap": 0,
+    "adjacentIndependentProvinceOverlap": 0,
+    "normalizedWkbSha256": {
+      "province": "a79f60b2b68e38a26b47fe12541d538f1c7ce80e5af77e61635ba8df5b338fa3",
+      "mask": "0839195e2766de7cec547b3827236cd42cdd02ed528ddee639ca331ff967f2a3",
+      "union": "cbf92417c27e8e9d080dc14367c44234d6d6460f0c188594cc8204cb0be6156a"
+    },
+    "allValid": true,
+    "oldLoss": 0,
+    "newAreaOutsideMask": 0,
+    "outlineUncoveredAfterUnion": 0
+  },
+  "centers": {
+    "includedInMissingMask": [
+      [
+        48.29,
+        42.06
+      ],
+      [
+        48.27417,
+        42.05306
+      ],
+      [
+        47.5,
+        42.98
+      ]
+    ],
+    "negativeControls": [
+      [
+        49,
+        42.3
+      ],
+      [
+        47.12,
+        42.82
+      ],
+      [
+        49.89,
+        40.4
+      ]
+    ]
+  },
+  "otherHistoricalSources": [
+    "https://www.prlib.ru/item/436268",
+    "https://commons.wikimedia.org/wiki/File:Daghestan_ethnographic_and_administrative_map_1895.jpg",
+    "https://commons.wikimedia.org/wiki/File:Карта_волостей_Дагестанской_области.jpg",
+    "https://www.prlib.ru/item/436597",
+    "https://caucasushistory.ru/index.php/2618-6772/ru/article/download/legacy-1196/pdf#page=4",
+    "https://whc.unesco.org/en/list/1070/"
+  ],
+  "limits": "Only 1897 dated administrative GIS; nearby 1892/1895 maps inspected as historical context, not georeferenced survey. No extrapolation to 1814–1914 or modern comparator. 101 earlier uncovered years remain unresolved; current artifact is dry evidence only, not a sovereignty, survey coastline, or installed map claim.",
+  "territorialClosures": 0,
+  "discoveryClosures": 0
+}

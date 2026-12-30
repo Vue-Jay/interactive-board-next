@@ -1,8 +1,11 @@
+import {historicalMemelContext} from './lektrusHistoricalMemelContext.ts';
+import {historicalIberianContext} from './lektrusHistoricalIberianContext.ts';
 import {historicalBessarabiaContext} from './lektrusHistoricalBessarabiaContext.ts';
 import {historicalPetsamoContext} from './lektrusHistoricalPetsamoContext.ts';
 import {historicalRigaBorderContext} from './lektrusHistoricalRigaBorderContext.ts';
 /** Evidence-led political dependencies; the source shape is not a legal survey. */
 export function historicalRealmContext(name:string,year:number){
+ const iberia=historicalIberianContext(name,year); if(iberia)return iberia;
  if(year>=1385&&year<=1401&&['Golden Horde','Blue Horde','Золотая Орда','Синяя Орда','Голубая Орда'].includes(name)){
   const phase=year<=1390?'К 1380 году Тохтамыш объединил под своей властью основные владения Улуса Джучи. Одновременная заливка Синей и Золотой Орд в источнике не означает существование двух самостоятельных государств на одной территории.':year<=1394?'После поражения Тохтамыша от Тимура в 1391 году усилился распад на отдельные улусы. Дублирующиеся контуры Синей и Золотой Орд не являются доказательством отдельных суверенных границ.':year===1395?'В 1395 году Тимур вновь нанёс поражение Тохтамышу; началась новая фаза борьбы за ханскую власть. Это переходный год, а не мгновенная устойчивая передача всех степей одному правителю.':'После поражения Тохтамыша в 1395 году шла борьба за власть; Идегей и Тимур-Кутлуг, а затем другие ханы контролировали отдельные владения. Неизменные дублирующиеся контуры не удостоверяют их точную ежегодную принадлежность.';
   return {title:'Улус Джучи: объединение и последующая борьба',description:phase+' Названия Белой и Синей Орд неодинаково употребляются в историографии; географические остатки исходных заливок не имеют здесь независимого точного датированного подтверждения. Поэтому обе записи пока сохранены, границы открыты для проверки.',sources:[{label:'Encyclopaedia Iranica: Golden Horde',url:'https://www.iranicaonline.org/articles/golden-horde/'},{label:'Татарская энциклопедия: Токтамыш',url:'https://tatarica.org/ru/razdely/istoriya/srednie-veka/personalii/toktamysh'},{label:'КФУ: хронология объединения по документам и монетам',url:'https://kpfu.ru/portal/docs/F_298715952/152_3_1_gum_10.pdf'},{label:'Татарская энциклопедия: Золотая Орда',url:'https://tatarica.org/ru/razdely/istoriya/srednie-veka/gosudarstva/zolotaya-orda'}]};
@@ -43,6 +46,7 @@ export function historicalRealmContext(name:string,year:number){
  const riga=historicalRigaBorderContext(name,year); if(riga)return riga;
  const petsamo=historicalPetsamoContext(name,year); if(petsamo)return petsamo;
  const bessarabia=historicalBessarabiaContext(name,year); if(bessarabia)return bessarabia;
+ const memel=historicalMemelContext(name,year); if(memel)return memel;
  if(!['Denmark','Kingdom of Denmark','Дания'].includes(name)||year<1948||year>2024)return null;
  const faroe='Фарерские острова обладают автономией в составе Королевства Дания с 23 марта 1948 года.';
  const greenland=year>=2009?'Гренландия получила расширенное самоуправление в 2009 году, оставаясь частью Королевства Дания.':year>=1979?'Гренландия получила домашнее правление в 1979 году, оставаясь частью Королевства Дания.':'Домашнее правление Гренландии началось позднее, в 1979 году.';

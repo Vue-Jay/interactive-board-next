@@ -1,0 +1,3393 @@
+{
+  "schemaVersion": 1,
+  "mode": "read-only 1929 source/dry run, no transfer and no atlas geometry change",
+  "baseManifestSha256": "a35a58631d7bc3ca845e4d4338f01a98f69b34184f4b70dc92e1d4aec75afec8",
+  "cliopatriaSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "source": {
+    "referenceYear": 1929,
+    "downloadUrl": "https://data.gov.lt/datasets/3547/distribution/16601/download/",
+    "originalPortalDownload": "https://www.geoportal.lt/download/opendata/Valsciai/Tarpukario_valsciai.zip",
+    "catalog": "https://data.gov.lt/datasets/3547/?resource_version=3181",
+    "metadata": "https://www.geoportal.lt/metadata-catalog/catalog/search/resource/details.page?uuid=%7BC55AA111-006F-49EA-8591-7F378130787F%7D",
+    "sha256": "2e00793aa66873d140f78f09ed425a7f397ec2823554b19308f83a22fbabf7b7",
+    "attribution": "Statybos sektoriaus vystymo agentūra / Lithuanian Geoportal, Tarpukario Lietuvos administracinis suskirstymas (2018 release; downloaded from Lithuanian Open Data Portal dataset 3547), 1929 cartographic source, CC BY 4.0; transformed, selected and intersected",
+    "license": "CC BY 4.0",
+    "originalCRS": "EPSG:3346",
+    "outputCRS": "OGC:CRS84",
+    "counties": 32,
+    "volosts": 413,
+    "borderLines": 2,
+    "roundtripChecks": [
+      {
+        "county": "Klaipėdos",
+        "roundtripHausdorffMetres": 0.0006271707820429377,
+        "roundtripIoU": 0.9999999561685889
+      },
+      {
+        "county": "Šilutės",
+        "roundtripHausdorffMetres": 0.000665855611794915,
+        "roundtripIoU": 0.9999999653742091
+      },
+      {
+        "county": "Pagėgių",
+        "roundtripHausdorffMetres": 0.0006683461436823438,
+        "roundtripIoU": 0.9999999653810064
+      },
+      {
+        "county": "Kretingos",
+        "roundtripHausdorffMetres": 0.000670682673684946,
+        "roundtripIoU": 0.9999999834328537
+      },
+      {
+        "county": "Tauragės",
+        "roundtripHausdorffMetres": 0.0006708203209871686,
+        "roundtripIoU": 0.999999981923959
+      }
+    ],
+    "projectionCaveat": "explicit identical PRJs; roundtrip checks numerical conversion only, not historical map position accuracy; source map 1:750000",
+    "mapOriginal": "https://bib.gwsh.edu.pl/ici/recorddetail?id=oai%3Apolona.pl%3A113778958",
+    "mapPreview": "https://commons.wikimedia.org/wiki/File:Mapa_rozsiedlenia_ludno%C5%9Bci_polskiej_na_terenie_Litwy_w_1929.jpg",
+    "mapPreviewRenderedJpegSha256": "8fda339b6e9115fb274e113a475d1670a87ebea1fc5c5cb94f6af64b67e33235",
+    "mapPreviewCaveat": "visual web-returned 1000x757 preview; no raw high-resolution raster, no georeferencing, not used to derive polygons",
+    "volostAggregateSymmetricDifferenceSquareDegrees": 0.0,
+    "volostCaveat": "three county aggregate records have null subdivision names; no claim to independent 1929 lower-level boundaries",
+    "germanBorderLineLengthDegrees": 2.2190573071544404,
+    "germanBorderLineSharedWithMemelDegrees": 2.2184357565344586
+  },
+  "software": {
+    "shapely": "2.1.2",
+    "geos": "3.13.1",
+    "gdal": "GDAL 3.10.3, released 2025/04/01"
+  },
+  "annualStatesInspected": 23,
+  "wrongDanzigPointYears1920To1923": 24,
+  "duplicatePointYears1924To1935": 72,
+  "transitional1919ObservationsNotIncluded": 6,
+  "countCaveat": "6 rounded probes × 16 years=96 repeated observations (24 wrong,72 duplicate); 1919 transitional 6 separate; not independent boundaries; Nida edge probe not counted",
+  "annualPointObservations": [
+    {
+      "year": 1918,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12446,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "532963834c55110c40d20768c63118519132188607a614d171e8e92b00613eb1"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1919,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12499,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "6d8ba29138b3c5a6fc85bf62b456ae64b6d684fb38ac2c3cc0bfb2884af6fafa"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12499,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "6d8ba29138b3c5a6fc85bf62b456ae64b6d684fb38ac2c3cc0bfb2884af6fafa"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12499,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "6d8ba29138b3c5a6fc85bf62b456ae64b6d684fb38ac2c3cc0bfb2884af6fafa"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12499,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "6d8ba29138b3c5a6fc85bf62b456ae64b6d684fb38ac2c3cc0bfb2884af6fafa"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12499,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "6d8ba29138b3c5a6fc85bf62b456ae64b6d684fb38ac2c3cc0bfb2884af6fafa"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12499,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "6d8ba29138b3c5a6fc85bf62b456ae64b6d684fb38ac2c3cc0bfb2884af6fafa"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12499,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "6d8ba29138b3c5a6fc85bf62b456ae64b6d684fb38ac2c3cc0bfb2884af6fafa"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12482,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "200ca254520c6a81783a2b203cb298aca694ead1bc176ef18e0c6f5afe203e11"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12482,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "200ca254520c6a81783a2b203cb298aca694ead1bc176ef18e0c6f5afe203e11"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "German Empire",
+            "sourceIndex": 12487,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "e765fac1c4100764ff7de4fed1cb7e6dc48cfca6f79502ca5260449e725f83e5"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12482,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "200ca254520c6a81783a2b203cb298aca694ead1bc176ef18e0c6f5afe203e11"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1920,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12525,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "22d3c4d0865f493ad57bcc4c657095afee57e4ba967d4e1b30351681526df29e"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12525,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "22d3c4d0865f493ad57bcc4c657095afee57e4ba967d4e1b30351681526df29e"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Weimar Republic",
+            "sourceIndex": 12516,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "af7ccce32dbfba0e9ccf54d04e116ba38cf95ec00fb152437319197806b567ed"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12525,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "22d3c4d0865f493ad57bcc4c657095afee57e4ba967d4e1b30351681526df29e"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1921,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12525,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "22d3c4d0865f493ad57bcc4c657095afee57e4ba967d4e1b30351681526df29e"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12525,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "22d3c4d0865f493ad57bcc4c657095afee57e4ba967d4e1b30351681526df29e"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Weimar Republic",
+            "sourceIndex": 12516,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "af7ccce32dbfba0e9ccf54d04e116ba38cf95ec00fb152437319197806b567ed"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12525,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "22d3c4d0865f493ad57bcc4c657095afee57e4ba967d4e1b30351681526df29e"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1922,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12525,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "22d3c4d0865f493ad57bcc4c657095afee57e4ba967d4e1b30351681526df29e"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12525,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "22d3c4d0865f493ad57bcc4c657095afee57e4ba967d4e1b30351681526df29e"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Weimar Republic",
+            "sourceIndex": 12571,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "1ecede458f9f85b6754e9b0f8536dbea182b5e9b223de16f561b2ddc3b74cf75"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12525,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "22d3c4d0865f493ad57bcc4c657095afee57e4ba967d4e1b30351681526df29e"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1923,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12525,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "22d3c4d0865f493ad57bcc4c657095afee57e4ba967d4e1b30351681526df29e"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12525,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "22d3c4d0865f493ad57bcc4c657095afee57e4ba967d4e1b30351681526df29e"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Weimar Republic",
+            "sourceIndex": 12571,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "1ecede458f9f85b6754e9b0f8536dbea182b5e9b223de16f561b2ddc3b74cf75"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12525,
+            "sourceFrom": 1920,
+            "sourceTo": 1923,
+            "geometryId": "22d3c4d0865f493ad57bcc4c657095afee57e4ba967d4e1b30351681526df29e"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1924,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Weimar Republic",
+            "sourceIndex": 12604,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "9c34604d51dde31075c7a104739c8a2807f3744337af2625e2e3307bcfe6cb74"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1925,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Weimar Republic",
+            "sourceIndex": 12604,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "9c34604d51dde31075c7a104739c8a2807f3744337af2625e2e3307bcfe6cb74"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1926,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Weimar Republic",
+            "sourceIndex": 12618,
+            "sourceFrom": 1926,
+            "sourceTo": 1929,
+            "geometryId": "4291da7cd5fbaa941bb320649c0dd659630e57069bfae5629adda81cd2723513"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1927,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Weimar Republic",
+            "sourceIndex": 12618,
+            "sourceFrom": 1926,
+            "sourceTo": 1929,
+            "geometryId": "4291da7cd5fbaa941bb320649c0dd659630e57069bfae5629adda81cd2723513"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1928,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Weimar Republic",
+            "sourceIndex": 12618,
+            "sourceFrom": 1926,
+            "sourceTo": 1929,
+            "geometryId": "4291da7cd5fbaa941bb320649c0dd659630e57069bfae5629adda81cd2723513"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1929,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Weimar Republic",
+            "sourceIndex": 12618,
+            "sourceFrom": 1926,
+            "sourceTo": 1929,
+            "geometryId": "4291da7cd5fbaa941bb320649c0dd659630e57069bfae5629adda81cd2723513"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1930,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Weimar Republic",
+            "sourceIndex": 12694,
+            "sourceFrom": 1930,
+            "sourceTo": 1931,
+            "geometryId": "81a1e5ab8e6f27875e7f70373e48ec880760d3ad0794be546661c37f5a75730c"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1931,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Weimar Republic",
+            "sourceIndex": 12694,
+            "sourceFrom": 1930,
+            "sourceTo": 1931,
+            "geometryId": "81a1e5ab8e6f27875e7f70373e48ec880760d3ad0794be546661c37f5a75730c"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1932,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Weimar Republic",
+            "sourceIndex": 12700,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a2c235c4a5f2af9da82fed58b71f3450a1f8cae60da9008b947f41154f7b549"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1933,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Weimar Republic",
+            "sourceIndex": 12700,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a2c235c4a5f2af9da82fed58b71f3450a1f8cae60da9008b947f41154f7b549"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1934,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Weimar Republic",
+            "sourceIndex": 12700,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a2c235c4a5f2af9da82fed58b71f3450a1f8cae60da9008b947f41154f7b549"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1935,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          },
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12548,
+            "sourceFrom": 1920,
+            "sourceTo": 1935,
+            "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Weimar Republic",
+            "sourceIndex": 12700,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a2c235c4a5f2af9da82fed58b71f3450a1f8cae60da9008b947f41154f7b549"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12610,
+            "sourceFrom": 1924,
+            "sourceTo": 1935,
+            "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1936,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12756,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a8a6810a71f874214ba0e8f69a726fe93af3e660cc54fea51f3c7742cd7b4426"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12766,
+            "sourceFrom": 1936,
+            "sourceTo": 1937,
+            "geometryId": "2e32fb6ff84fbf76e5eecb2f778ecc023e5307629d1ef44187042d902cc4f059"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1937,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12756,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a8a6810a71f874214ba0e8f69a726fe93af3e660cc54fea51f3c7742cd7b4426"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12766,
+            "sourceFrom": 1936,
+            "sourceTo": 1937,
+            "geometryId": "2e32fb6ff84fbf76e5eecb2f778ecc023e5307629d1ef44187042d902cc4f059"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1938,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12756,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a8a6810a71f874214ba0e8f69a726fe93af3e660cc54fea51f3c7742cd7b4426"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12790,
+            "sourceFrom": 1938,
+            "sourceTo": 1938,
+            "geometryId": "a6853c59fa92ee8143e72373be1a0c80fbc2d62a3d81752d868fb638a065decc"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12779,
+            "sourceFrom": 1936,
+            "sourceTo": 1938,
+            "geometryId": "a4b47b351bc4175342240157af866c22d7660661004e260ee99b0d725766def9"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1939,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12807,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "fc9c6e8a78a92638e7bb6a456f443db45f856af4d6d3c4666a7043b3d01730d3"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12807,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "fc9c6e8a78a92638e7bb6a456f443db45f856af4d6d3c4666a7043b3d01730d3"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12807,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "fc9c6e8a78a92638e7bb6a456f443db45f856af4d6d3c4666a7043b3d01730d3"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12807,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "fc9c6e8a78a92638e7bb6a456f443db45f856af4d6d3c4666a7043b3d01730d3"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12807,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "fc9c6e8a78a92638e7bb6a456f443db45f856af4d6d3c4666a7043b3d01730d3"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12807,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "fc9c6e8a78a92638e7bb6a456f443db45f856af4d6d3c4666a7043b3d01730d3"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Free City of Danzig",
+            "sourceIndex": 12829,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "a8a6810a71f874214ba0e8f69a726fe93af3e660cc54fea51f3c7742cd7b4426"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12814,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "7447d5417d8101fd9821a36d8f397086aad199c417bd1bc1fd1c764a9a4f58ad"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12814,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "7447d5417d8101fd9821a36d8f397086aad199c417bd1bc1fd1c764a9a4f58ad"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12807,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "fc9c6e8a78a92638e7bb6a456f443db45f856af4d6d3c4666a7043b3d01730d3"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Kingdom of Lithuania",
+            "sourceIndex": 12814,
+            "sourceFrom": 1939,
+            "sourceTo": 1939,
+            "geometryId": "7447d5417d8101fd9821a36d8f397086aad199c417bd1bc1fd1c764a9a4f58ad"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    },
+    {
+      "year": 1940,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Klaipeda": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12852,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "c755aa76e590d9f74184439dcd2490ead32955c9867241452031fc12a99bd2d6"
+          }
+        ],
+        "Silute": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12852,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "c755aa76e590d9f74184439dcd2490ead32955c9867241452031fc12a99bd2d6"
+          }
+        ],
+        "Pagegiai": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12852,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "c755aa76e590d9f74184439dcd2490ead32955c9867241452031fc12a99bd2d6"
+          }
+        ],
+        "Rusne-probe": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12852,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "c755aa76e590d9f74184439dcd2490ead32955c9867241452031fc12a99bd2d6"
+          }
+        ],
+        "Priekule-probe": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12852,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "c755aa76e590d9f74184439dcd2490ead32955c9867241452031fc12a99bd2d6"
+          }
+        ],
+        "Kintai-probe": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12852,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "c755aa76e590d9f74184439dcd2490ead32955c9867241452031fc12a99bd2d6"
+          }
+        ],
+        "Gdansk": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12852,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "c755aa76e590d9f74184439dcd2490ead32955c9867241452031fc12a99bd2d6"
+          }
+        ],
+        "Gargzdai": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Palanga": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Sovetsk": [
+          {
+            "sourceName": "Nazi Germany",
+            "sourceIndex": 12852,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "c755aa76e590d9f74184439dcd2490ead32955c9867241452031fc12a99bd2d6"
+          }
+        ],
+        "Taurage": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Nida-edge-probe": []
+      }
+    }
+  ],
+  "dated1929PointObservations": {
+    "Klaipeda": {
+      "point": [
+        21.14,
+        55.71
+      ],
+      "counties": [
+        {
+          "name": "Klaipėdos",
+          "interiorMarginDegrees": 0.012705553403560388
+        }
+      ],
+      "memelSourceCovers": true
+    },
+    "Silute": {
+      "point": [
+        21.48,
+        55.35
+      ],
+      "counties": [
+        {
+          "name": "Šilutės",
+          "interiorMarginDegrees": 0.10358777131933823
+        }
+      ],
+      "memelSourceCovers": true
+    },
+    "Pagegiai": {
+      "point": [
+        21.91,
+        55.14
+      ],
+      "counties": [
+        {
+          "name": "Pagėgių",
+          "interiorMarginDegrees": 0.05411379193206901
+        }
+      ],
+      "memelSourceCovers": true
+    },
+    "Rusne-probe": {
+      "point": [
+        21.38,
+        55.3
+      ],
+      "counties": [
+        {
+          "name": "Šilutės",
+          "interiorMarginDegrees": 0.005717133759213352
+        }
+      ],
+      "memelSourceCovers": true
+    },
+    "Priekule-probe": {
+      "point": [
+        21.32,
+        55.56
+      ],
+      "counties": [
+        {
+          "name": "Klaipėdos",
+          "interiorMarginDegrees": 0.0657396829181343
+        }
+      ],
+      "memelSourceCovers": true
+    },
+    "Kintai-probe": {
+      "point": [
+        21.26,
+        55.42
+      ],
+      "counties": [
+        {
+          "name": "Šilutės",
+          "interiorMarginDegrees": 0.011889684917272736
+        }
+      ],
+      "memelSourceCovers": true
+    },
+    "Gdansk": {
+      "point": [
+        18.64,
+        54.35
+      ],
+      "counties": [],
+      "memelSourceCovers": false
+    },
+    "Gargzdai": {
+      "point": [
+        21.4,
+        55.71
+      ],
+      "counties": [
+        {
+          "name": "Kretingos",
+          "interiorMarginDegrees": 0.01178266216788301
+        }
+      ],
+      "memelSourceCovers": false
+    },
+    "Palanga": {
+      "point": [
+        21.07,
+        55.92
+      ],
+      "counties": [
+        {
+          "name": "Kretingos",
+          "interiorMarginDegrees": 0.016060894678786908
+        }
+      ],
+      "memelSourceCovers": false
+    },
+    "Sovetsk": {
+      "point": [
+        21.88,
+        55.08
+      ],
+      "counties": [],
+      "memelSourceCovers": false
+    },
+    "Taurage": {
+      "point": [
+        22.28,
+        55.25
+      ],
+      "counties": [
+        {
+          "name": "Tauragės",
+          "interiorMarginDegrees": 0.07645807884256875
+        }
+      ],
+      "memelSourceCovers": false
+    },
+    "Nida-edge-probe": {
+      "point": [
+        21.01,
+        55.31
+      ],
+      "counties": [
+        {
+          "name": "Klaipėdos",
+          "interiorMarginDegrees": 0.0001339278285519262
+        }
+      ],
+      "memelSourceCovers": true
+    }
+  },
+  "mapCardYears1919To1939": [
+    1919,
+    1920,
+    1921,
+    1922,
+    1923,
+    1924,
+    1925,
+    1926,
+    1927,
+    1928,
+    1929,
+    1930,
+    1931,
+    1932,
+    1933,
+    1934,
+    1935,
+    1936,
+    1937,
+    1938,
+    1939
+  ],
+  "dryRun1929": {
+    "danzigRecord": {
+      "sourceName": "Free City of Danzig",
+      "sourceIndex": 12548,
+      "sourceFrom": 1920,
+      "sourceTo": 1935,
+      "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+    },
+    "lithuaniaRecord": {
+      "sourceName": "Kingdom of Lithuania",
+      "sourceIndex": 12610,
+      "sourceFrom": 1924,
+      "sourceTo": 1935,
+      "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+    },
+    "germanyRecord": {
+      "sourceName": "Weimar Republic",
+      "sourceIndex": 12618,
+      "sourceFrom": 1926,
+      "sourceTo": 1929,
+      "geometryId": "4291da7cd5fbaa941bb320649c0dd659630e57069bfae5629adda81cd2723513"
+    },
+    "originalDanzigWesternAreaSquareDegrees": 0.358041354076704,
+    "originalDanzigEasternAreaSquareDegrees": 0.3281039083522046,
+    "originalDanzigEasternWkbSha256": "6939ed6dea3e8d1f89e58937b7084a208f001755a2a6803d1d4566e9596a15d6",
+    "externalMemelAreaSquareDegrees": 0.35264709645852776,
+    "sourceComparisonIoU": 0.55728172122994,
+    "externalRegionIntersections": [
+      {
+        "record": {
+          "sourceName": "Free City of Danzig",
+          "sourceIndex": 12548,
+          "sourceFrom": 1920,
+          "sourceTo": 1935,
+          "geometryId": "cb208f675a99885cbb5dba8512f1fdc8ccbf29e46e5381446d76f4ac676b5c39"
+        },
+        "intersectionSquareDegrees": 0.24361044409505458
+      },
+      {
+        "record": {
+          "sourceName": "Kingdom of Lithuania",
+          "sourceIndex": 12610,
+          "sourceFrom": 1924,
+          "sourceTo": 1935,
+          "geometryId": "fd9e1b6e9128bab2250a6832873f6061bd156e6de6570c5afa3e0cfa56b4201a"
+        },
+        "intersectionSquareDegrees": 0.3100456255430365
+      },
+      {
+        "record": {
+          "sourceName": "Weimar Republic",
+          "sourceIndex": 12618,
+          "sourceFrom": 1926,
+          "sourceTo": 1929,
+          "geometryId": "4291da7cd5fbaa941bb320649c0dd659630e57069bfae5629adda81cd2723513"
+        },
+        "intersectionSquareDegrees": 0.034682457548862254
+      }
+    ],
+    "externalUncoveredSquareDegrees": 0.007365250961134123,
+    "originalEasternDanzigLithuaniaOverlapSquareDegrees": 0.3087464497988813,
+    "originalEasternDanzigGermanyOverlapSquareDegrees": 0.011899516237419697,
+    "selectedDuplicateAreaSquareDegrees": 0.23470654377314737,
+    "selectedDuplicateWkbSha256": "8a5bc49cd41f1c021dfae67558f14c9fd618df9029b3fe5600ed7ae9e05a9151",
+    "selectedPartsSquareDegrees": [
+      0.22876326140332784,
+      0.005933891113104571,
+      9.39125671494617e-06
+    ],
+    "thirdPolitiesBoundaryTouch": [
+      {
+        "record": {
+          "sourceName": "Weimar Republic",
+          "sourceIndex": 12618,
+          "sourceFrom": 1926,
+          "sourceTo": 1929,
+          "geometryId": "4291da7cd5fbaa941bb320649c0dd659630e57069bfae5629adda81cd2723513"
+        },
+        "contactType": "MultiLineString",
+        "areaSquareDegrees": 0.0,
+        "lengthDegrees": 0.15899962210630747
+      }
+    ],
+    "newDanzigWkbSha256": "377867f568595883bfd9fb4505d3d593bd7eba603ae5cff28ef48d8f6ee7d568",
+    "remainingDanzigLithuaniaOverlapSquareDegrees": 0.07403990602573418,
+    "unchangedDanzigGermanyOverlapSquareDegrees": 0.011899516237419697,
+    "combinedTerritorySymmetricDifferenceSquareDegrees": 0.0,
+    "probeChanges": [
+      {
+        "name": "Klaipeda",
+        "before": [
+          "Free City of Danzig",
+          "Kingdom of Lithuania"
+        ],
+        "after": [
+          "Kingdom of Lithuania"
+        ]
+      },
+      {
+        "name": "Silute",
+        "before": [
+          "Free City of Danzig",
+          "Kingdom of Lithuania"
+        ],
+        "after": [
+          "Kingdom of Lithuania"
+        ]
+      },
+      {
+        "name": "Pagegiai",
+        "before": [
+          "Free City of Danzig",
+          "Kingdom of Lithuania"
+        ],
+        "after": [
+          "Kingdom of Lithuania"
+        ]
+      },
+      {
+        "name": "Rusne-probe",
+        "before": [
+          "Free City of Danzig",
+          "Kingdom of Lithuania"
+        ],
+        "after": [
+          "Kingdom of Lithuania"
+        ]
+      },
+      {
+        "name": "Priekule-probe",
+        "before": [
+          "Free City of Danzig",
+          "Kingdom of Lithuania"
+        ],
+        "after": [
+          "Kingdom of Lithuania"
+        ]
+      },
+      {
+        "name": "Kintai-probe",
+        "before": [
+          "Free City of Danzig",
+          "Kingdom of Lithuania"
+        ],
+        "after": [
+          "Kingdom of Lithuania"
+        ]
+      },
+      {
+        "name": "Gdansk",
+        "before": [
+          "Free City of Danzig"
+        ],
+        "after": [
+          "Free City of Danzig"
+        ]
+      },
+      {
+        "name": "Gargzdai",
+        "before": [
+          "Kingdom of Lithuania"
+        ],
+        "after": [
+          "Kingdom of Lithuania"
+        ]
+      },
+      {
+        "name": "Palanga",
+        "before": [
+          "Kingdom of Lithuania"
+        ],
+        "after": [
+          "Kingdom of Lithuania"
+        ]
+      },
+      {
+        "name": "Sovetsk",
+        "before": [
+          "Weimar Republic"
+        ],
+        "after": [
+          "Weimar Republic"
+        ]
+      },
+      {
+        "name": "Taurage",
+        "before": [
+          "Kingdom of Lithuania"
+        ],
+        "after": [
+          "Kingdom of Lithuania"
+        ]
+      },
+      {
+        "name": "Nida-edge-probe",
+        "before": [],
+        "after": []
+      }
+    ],
+    "open": "No import, no transfer, no full component removal. Existing Germany overlap and all unproven remainder retained; no Nida coast reconstruction."
+  },
+  "historicalSources": {
+    "VersaillesArticle99": "https://history.state.gov/historicaldocuments/frus1919Parisv13/ch12subch10",
+    "VersaillesArticle100": "https://history.state.gov/historicaldocuments/frus1919Parisv13/ch12subch11",
+    "MemelConvention1924": "https://treaties.un.org/doc/Publication/UNTS/LON/Volume%2029/v29.pdf#page=87",
+    "MemelMuseum": "https://archyvas.mlimuziejus.lt/en/history-of-the-region/",
+    "LithuanianEncyclopedia": "https://www.vle.lt/straipsnis/klaipedos-krastas/"
+  },
+  "geometryEvidenceSha256": "2a6ba2f38886ffd0d1a003215aad5be318a36d4c8597719f21b6dd65b24ce3da",
+  "actualGeometryCardsChanged": 0,
+  "territorialFindingsClosed": 0
+}

@@ -1,0 +1,205 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "9b684fd527bfd840677a181a6b2afe22a2a5c588",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "mode": "dated-federal-form-authoritarian-government-and-state-continuity-candidate-only",
+  "counts": {
+    "sourceRows": 3,
+    "annualPoliticalStatusClarifications": 14,
+    "correctedArtificialIdentityBreaks": 2,
+    "closedTerritorialCandidates": 0,
+    "closedDiscoveryFindings": 0
+  },
+  "period": {
+    "from": 1932,
+    "to": 1945,
+    "unchangedControlYears": [
+      1930,
+      1931,
+      1946,
+      1947
+    ]
+  },
+  "baselineBlocks": [
+    {
+      "from": 1921,
+      "to": 1930,
+      "file": "packs/641988845d0bbd7aaaa6ddcb0e07e527f61547738bd9a4d25eb2b50d6b3a30f6.json",
+      "sha256": "641988845d0bbd7aaaa6ddcb0e07e527f61547738bd9a4d25eb2b50d6b3a30f6"
+    },
+    {
+      "from": 1931,
+      "to": 1940,
+      "file": "packs/cfa956bea5d44cbeba886b8ca092f63141f0d5fa08a73590f09f17218ce2ea7d.json",
+      "sha256": "cfa956bea5d44cbeba886b8ca092f63141f0d5fa08a73590f09f17218ce2ea7d"
+    },
+    {
+      "from": 1941,
+      "to": 1945,
+      "file": "packs/2a8445629b952d9453ff12b0993e661b1b4ce2053bc2de474039f585e0e4a9dc.json",
+      "sha256": "2a8445629b952d9453ff12b0993e661b1b4ce2053bc2de474039f585e0e4a9dc"
+    },
+    {
+      "from": 1946,
+      "to": 1950,
+      "file": "packs/73b1bbc8091de1bb9dcc93eaefd04e5167a7a6221e5273974d28fc8de5aeb753.json",
+      "sha256": "73b1bbc8091de1bb9dcc93eaefd04e5167a7a6221e5273974d28fc8de5aeb753"
+    }
+  ],
+  "records": [
+    {
+      "sourceIndex": 12725,
+      "sourceName": "Unitary State of Brazil",
+      "sourceWikidata": "Q155",
+      "sourceFrom": 1932,
+      "sourceTo": 1935,
+      "entityId": "a24534535ff029948476b7c5ff9f4d2069b1ac1800b9d9099bba3e75b510d7e9",
+      "geometryId": "6b9b3570be5a54c1c5dca925da153f07ba06573d3a1116d5641127d4218377f2",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "previousRevisionId": "99334f527a8857f3ac1c264537ec176f1514bd0794253de918eb113b64fa46c0",
+      "ranges": [
+        {
+          "from": 1932,
+          "to": 1933,
+          "labelRu": "Соединённые Штаты Бразилии (Временное правительство Варгаса)"
+        },
+        {
+          "from": 1934,
+          "to": 1934,
+          "labelRu": "Соединённые Штаты Бразилии (федеративная конституция с 16 июля)"
+        },
+        {
+          "from": 1935,
+          "to": 1935,
+          "labelRu": "Соединённые Штаты Бразилии (федеративная республика)"
+        }
+      ]
+    },
+    {
+      "sourceIndex": 12759,
+      "sourceName": "Unitary State of Brazil",
+      "sourceWikidata": "Q155",
+      "sourceFrom": 1936,
+      "sourceTo": 1944,
+      "entityId": "a24534535ff029948476b7c5ff9f4d2069b1ac1800b9d9099bba3e75b510d7e9",
+      "geometryId": "b39259be3a6ae561fffebd04a9e851a95724e766f2be8cbacf8b56d81ddb40f0",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "previousRevisionId": "c1b24e801614a36cd19503650cb054c8208e9066bb16f8282e69492c7b4dfd80",
+      "ranges": [
+        {
+          "from": 1936,
+          "to": 1936,
+          "labelRu": "Соединённые Штаты Бразилии (федеративная республика)"
+        },
+        {
+          "from": 1937,
+          "to": 1937,
+          "labelRu": "Соединённые Штаты Бразилии (Estado Novo с 10 ноября; формально федерация)"
+        },
+        {
+          "from": 1938,
+          "to": 1944,
+          "labelRu": "Соединённые Штаты Бразилии (Estado Novo; формально федерация)"
+        }
+      ]
+    },
+    {
+      "sourceIndex": 12967,
+      "sourceName": "Unitary State of Brazil",
+      "sourceWikidata": "Q155",
+      "sourceFrom": 1945,
+      "sourceTo": 1945,
+      "entityId": "a24534535ff029948476b7c5ff9f4d2069b1ac1800b9d9099bba3e75b510d7e9",
+      "geometryId": "8075fdeef88200dd3b3e21b1e70f442a77a68d1c4668fb2f9737dd1e15b9f844",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "previousRevisionId": "a55d24a5b9db68e21f21bed968f60299c4b5ec06e365cd776ad3bde54486998b",
+      "ranges": [
+        {
+          "from": 1945,
+          "to": 1945,
+          "labelRu": "Соединённые Штаты Бразилии (конец Estado Novo 29 октября)"
+        }
+      ]
+    }
+  ],
+  "neighborWitnesses": [
+    {
+      "sourceIndex": 12670,
+      "sourceName": "Brazilian Republic",
+      "sourceWikidata": "Q155",
+      "sourceFrom": 1928,
+      "sourceTo": 1931,
+      "entityId": "fba4bbc9674871fdb8d9de9b90f1c630d4dcf2c84f6d347e7ebe374a96240dcf",
+      "geometryId": "6b9b3570be5a54c1c5dca925da153f07ba06573d3a1116d5641127d4218377f2",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "revisionId": "56c2a506180630da824b227711c4e0553ba333f86984ed1f847b65e9ac363f33"
+    },
+    {
+      "sourceIndex": 13012,
+      "sourceName": "Brazilian Republic",
+      "sourceWikidata": "Q155",
+      "sourceFrom": 1946,
+      "sourceTo": 1962,
+      "entityId": "fba4bbc9674871fdb8d9de9b90f1c630d4dcf2c84f6d347e7ebe374a96240dcf",
+      "geometryId": "8075fdeef88200dd3b3e21b1e70f442a77a68d1c4668fb2f9737dd1e15b9f844",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "revisionId": "2b4e0427f2873672ddb7b205941ffa919eeb078e8c1f7335047f358b854df7db"
+    }
+  ],
+  "stateEntityId": "fba4bbc9674871fdb8d9de9b90f1c630d4dcf2c84f6d347e7ebe374a96240dcf",
+  "sources": [
+    {
+      "url": "https://www2.camara.leg.br/legin/fed/decret/1930-1939/decreto-19398-11-novembro-1930-517605-publicacaooriginal-1-pe.html",
+      "type": "primary Decree 19,398 of 11 November 1930",
+      "evidence": "title retains Republic of United States of Brazil; Arts 1–2 concentrate powers and dissolve legislatures; federal state intervention provisions remain"
+    },
+    {
+      "url": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao34.htm",
+      "type": "primary Constitution promulgated 16 July 1934",
+      "evidence": "Article 1 explicitly maintains federal republic"
+    },
+    {
+      "url": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao37.htm",
+      "type": "primary Constitution decreed 10 November 1937",
+      "evidence": "Article 3 explicitly federal state; Arts 178–180 dissolve legislatures and centralize legislative powers; do not mistake formal federation for actual autonomy"
+    },
+    {
+      "url": "https://www2.camara.leg.br/a-camara/conheca/historia/historia/a4republica.html",
+      "type": "official Chamber of Deputies history",
+      "evidence": "Vargas removed on 29 October 1945; 2 December elections; Constitution 1946"
+    },
+    {
+      "url": "https://www2.camara.leg.br/legin/fed/leicon/1940-1949/leiconstitucional-13-12-novembro-1945-364994-publicacaooriginal-1-pe.html",
+      "type": "primary Constitutional Law 13 (12 November 1945), signed by José Linhares",
+      "evidence": "2 December elections for constituent assembly"
+    },
+    {
+      "url": "https://planalto.gov.br/ccivil_03/constituicao/constituicao46.htm",
+      "type": "primary Constitution 1946",
+      "evidence": "continued United States of Brazil; new federal constitution after 1945 transition"
+    }
+  ],
+  "identityEvidence": {
+    "existingKey": [
+      "source-polity",
+      "Brazilian Republic",
+      "Q155"
+    ],
+    "predecessor1931to1932SameGeometry": true,
+    "successor1945to1946SameGeometry": true,
+    "sameCountryEntityIdInBothNeighbors": true,
+    "noNewSyntheticEntity": true
+  },
+  "limits": "Political authority and formal constitutional organization, not a claim that the Vargas regimes followed democratic/federal practices. Exact raw source index/name/QID/dates/polygons retained with candidate geometry. Only three erroneous unitary-form source rows receive the existing Brazilian Republic identity, avoiding two false country transitions on the annual map. No geography change, territorial or ledger closure."
+}

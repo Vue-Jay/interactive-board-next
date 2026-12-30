@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "reviewedAt": "2026-12-30",
+  "title": "Азовская крепость в 1637–1642 гг.: датированный городской ориентир без передачи окружающей территории",
+  "decision": "Add four nonoverlapping dated locators (six annual cards). No alteration of raw source records, territory, sovereignty, coverage, thematic contours, or geometry. Historical fortress control is documented; exact territorial limits are not proved.",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "point": {
+    "lon": 39.416951,
+    "lat": 47.1169197,
+    "type": "modern orientation point: center of published modern satellite image, not surveyed historical fortress center",
+    "source": "https://azovmuseum.ru/upload/medialibrary/6d3/ca5469ozusxtvqafzd2uyoiwm8n1oe5d.pdf#page=9",
+    "figure": "Figure 1, p.216, image 2; figure caption records Google Maps URL with coordinates and viewing date 14.04.2021. Image 1 is 1736 plan, hence not a 1637 boundary. Present-day remains reference XVII–XVIII archaeology, not exact 1637 walls."
+  },
+  "candidateGeometry": [
+    {
+      "sourceIndex": 8824,
+      "sourceName": "Ottoman Empire",
+      "sourceWikidata": "Q12560",
+      "sourceSeshatId": "tr_ottoman_emp_2",
+      "sourceFrom": 1636,
+      "sourceTo": 1639,
+      "revisionId": "aa060f8d3ce15da51f7218f5241dc7252ca6094ac188342ad85a0a47e7eea79e",
+      "candidateStatus": "candidate",
+      "geometryId": "f66b743dcb0270a419a9eb70a89564b3d5dca830bb8d29e601ea0aad2d73f1ed",
+      "rawGeometrySha256": "f66b743dcb0270a419a9eb70a89564b3d5dca830bb8d29e601ea0aad2d73f1ed",
+      "polygonPart": 29,
+      "packPolygonPart": 29,
+      "polygonCount": 30,
+      "componentCanonicalHash": "500b7efa7b0317164a480e1170d8faeae52d17c9313503cb9e57ff00f3fc139e"
+    },
+    {
+      "sourceIndex": 8853,
+      "sourceName": "Ottoman Empire",
+      "sourceWikidata": "Q12560",
+      "sourceSeshatId": "tr_ottoman_emp_2",
+      "sourceFrom": 1640,
+      "sourceTo": 1644,
+      "revisionId": "f69960f18698d448f0b1cc556d97bba7cb43165872750e3615cd067e7117eb34",
+      "candidateStatus": "candidate",
+      "geometryId": "f665390b38f8eaa62b6518176c34bcb7fd50d9c292407db2692b135c6a12aab2",
+      "rawGeometrySha256": "f665390b38f8eaa62b6518176c34bcb7fd50d9c292407db2692b135c6a12aab2",
+      "polygonPart": 28,
+      "packPolygonPart": 28,
+      "polygonCount": 29,
+      "componentCanonicalHash": "500b7efa7b0317164a480e1170d8faeae52d17c9313503cb9e57ff00f3fc139e"
+    }
+  ],
+  "geometryDiagnostics": {
+    "sameComponentCanonicalHash": "500b7efa7b0317164a480e1170d8faeae52d17c9313503cb9e57ff00f3fc139e",
+    "bounds": [
+      39.1145133972168,
+      47.005828857421875,
+      39.52638626098633,
+      47.46647262573242
+    ],
+    "planarAreaDegreesSquared": 0.11650774998997804,
+    "approximateAreaKm2AtLatitude": 982.4992379857928,
+    "geosBothValid": true,
+    "geosSymmetricDifferenceDegreesSquared": 0.0,
+    "geosPointInsideBoth": true,
+    "nearestBoundaryAngularDegrees": 0.059172141623231506,
+    "rawAndPackHashesIdentical": true,
+    "soleDrawableOwnerAtPoint": "Ottoman Empire, 1636–1644",
+    "whyNotTransfer": "Detached near-1000 km² source component cannot be identified with the historical fortress or a precisely mapped Cossack-controlled province. Historical evidence proves urban fortress control, not the shape or extent of its hinterland."
+  },
+  "annualMarkers": [
+    {
+      "id": "historical-center-rus-azov-cossack-capture-1637",
+      "from": 1637,
+      "to": 1637,
+      "meaning": "Control changes from Ottomans to Don Cossacks with Zaporizhzhia participation; no formal Russian annexation; transition within year."
+    },
+    {
+      "id": "historical-center-rus-azov-cossack-control-1638-1640",
+      "from": 1638,
+      "to": 1640,
+      "meaning": "Continuing Cossack control of fortress, distinct from legal Russian sovereignty."
+    },
+    {
+      "id": "historical-center-rus-azov-cossack-siege-1641",
+      "from": 1641,
+      "to": 1641,
+      "meaning": "After the 1641 siege, the fortress still Cossack-held; petition to tsar is not annexation."
+    },
+    {
+      "id": "historical-center-rus-azov-ottoman-return-1642",
+      "from": 1642,
+      "to": 1642,
+      "meaning": "Tsar declines acquisition; orders departure; 22 May letter reports the order and 28 May Cossacks report departure (editorial note 82); Ottoman reinforcement noted after departure (note 83). Transition during year; source fill consistent only with eventual control."
+    }
+  ],
+  "evidence": [
+    {
+      "url": "https://feb-web.ru/feb/irl/il0/i22/i22-2572.htm?cmd=p",
+      "kind": "scholarly survey quoting contemporary Host report, 3 Dec 1637; capture and continuing control",
+      "limit": "Evidence of fortress/settlement, not a sovereignty polygon."
+    },
+    {
+      "url": "https://azovmuseum.ru/exhibition/14235.html",
+      "kind": "museum collection and 2017 historic exhibition on 1637 occupation",
+      "limit": "Physical artifacts and event chronology, not geographic limits."
+    },
+    {
+      "url": "https://history.ru/read/articles/kazaki-vziali-azov-event",
+      "kind": "Russian historical education chronology, Don and Zaporizhzhia participation and 1637 event",
+      "limit": "Used only for actors/year, not boundary."
+    },
+    {
+      "url": "https://www.vostlit.info/Texts/rus7/Azov2/text.phtml?id=1668",
+      "kind": "primary contemporary literary testimony of 1641, publication 1898",
+      "limit": "A literary account calling for acceptance, cannot alone prove geography, military numbers or sovereignty; corroborated by editor and historical records."
+    },
+    {
+      "url": "https://vostlit.info/Texts/rus7/Azov/pred.phtml",
+      "kind": "editorial introduction, manuscript БАН 32.11.7 XVII century / 1985 edition; capture 1637, siege1641, no acceptance and departure1642",
+      "limit": "Read alongside primary diplomatic evidence."
+    },
+    {
+      "url": "https://www.vostlit.info/Texts/Dokumenty/Rumanien/XV/1400-1420/Russ_Rum_II/21-40/22.htm",
+      "kind": "primary diplomatic charter of Moldavian ruler Vasily Lupu to Mikhail Fyodorovich, dated 22 May 1642; ЦГАДА ф.68 оп.2 1642 д.13 лл.1–2. Notes 82–83 include Apr 30 order, May 28 report of departure and later Ottoman fortification.",
+      "limit": "Do not infer exact day of Ottoman reentry or exact extent. Distinguish date of report from actual departure."
+    },
+    {
+      "url": "https://guides.rusarchives.ru/funds/donskie-dela",
+      "kind": "State archive guide, Don affairs: capture and return 1637–1642",
+      "limit": "Finding aid, not substitute for primary record."
+    }
+  ],
+  "verification": {
+    "baseline": "fifth generated actual annual data",
+    "localFocusedPass": true,
+    "gitApplyCheckPass": true,
+    "fullGeneratedComparison": "pending seventh candidate; compare all records and feature collection for 1636–1644. If any independently approved companion overlaps, exact separate check is required, never a broad mask.",
+    "generatedChangeExpected": {
+      "revisions": 0,
+      "polygons": 0,
+      "rejected": 0,
+      "newVisibleGeometryIds": 0,
+      "annualCityLocatorCards": 6
+    },
+    "test": "node scripts/test-lektrus-russia-azov-locator.mjs PREVIOUS [NEXT]"
+  },
+  "patchSha256": "af234d72636d8779e157e3cd7c241d88a7f78c5d261433fa9cf385376fae1e3d"
+}
