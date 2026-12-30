@@ -18,7 +18,7 @@ function load(name){
   const exports={};
   vm.runInNewContext(ts.transpileModule(readArchivedInkSource(name),
     {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
-    {exports,performance:{now:()=>now},requestAnimationFrame,cancelAnimationFrame});
+    {exports,require:path=>load(path.slice(2)),performance:{now:()=>now},requestAnimationFrame,cancelAnimationFrame});
   return exports;
 }
 const store=load("boardRemoteCursors").createRemoteCursorStore({now:()=>now,requestFrame:requestAnimationFrame,
