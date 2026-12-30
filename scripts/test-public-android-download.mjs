@@ -13,6 +13,7 @@ assert.equal(stable.apk,"https://lektrus.ru/api/v1/mobile/android-apk/latest/Lek
 assert.equal(stable.sha256,stable.apk+".sha256");assert.equal(stable.beget,false);
 assert.equal(beget.apk,"https://lectrus.ru/api/v1/mobile/android-apk/latest/Lektrus-Android-Beget.apk");
 assert.equal(beget.sha256,beget.apk+".sha256");assert.equal(beget.beget,true);
-for(const origin of ["https://www.lectrus.ru","https://lectrus.ru.evil.invalid","http://lectrus.ru","https://lectrus.ru/","https://localhost"])assert.equal(links(origin).apk,stable.apk);
+assert.equal(links("https://www.lectrus.ru").apk,beget.apk);
+for(const origin of ["https://lectrus.ru.evil.invalid","http://lectrus.ru","https://lectrus.ru/","https://localhost"])assert.equal(links(origin).apk,stable.apk);
 assert.ok(site.includes("const androidDownload=publicAndroidDownload(window.location.origin)")&&site.includes("href={androidDownload.apk}")&&site.includes("href={androidDownload.sha256}")&&site.includes("Скачать тестовый APK")&&site.includes("Обычное приложение не заменяется."));
 console.log("Public download route: exact Beget origin and side-by-side instructions, stable link unchanged.");

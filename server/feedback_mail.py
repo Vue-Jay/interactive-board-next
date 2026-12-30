@@ -47,7 +47,7 @@ def build_feedback_email(row, sender: str, origin: str) -> EmailMessage:
     msg.set_content(row["body"] + ("\n\nОткрыть администрирование: " + action if action else "") + "\n\nКоманда Lektrus")
     msg.add_alternative(branded_email(row["subject"], "Обратная связь" if notification else "Ответ службы поддержки",
         [row["body"]], action_url=action, action_label="Открыть администрирование" if action else "",
-        note="Это сообщение отправлено из формы обратной связи Lektrus." if notification else "Если у вас остались вопросы, напишите нам через форму обратной связи."), subtype="html")
+        note="Это сообщение отправлено из формы обратной связи Lektrus." if notification else "Если у вас остались вопросы, напишите нам через форму обратной связи.", site_origin=origin), subtype="html")
     return msg
 
 

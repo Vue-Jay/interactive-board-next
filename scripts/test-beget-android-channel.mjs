@@ -19,10 +19,17 @@ function run(beget,trialOrigin,hostname){
 const token="a".repeat(64),path="/join/"+token,version="1.0.9876",meta={version,minimum_version:version,size_bytes:25};
 const stable="https://github.com/Vue-Jay/interactive-board-next/releases/download/android-v"+version+"/Lektrus-Android.apk";
 const test="https://github.com/Vue-Jay/interactive-board-next/releases/download/android-beget-v"+version+"/Lektrus-Android-Beget.apk";
-const prod=run(false,false,"localhost"),qa=run(true,false,"localhost"),trialWeb=run(false,true,"lectrus.ru");
+const prod=run(false,false,"localhost"),qa=run(true,false,"localhost"),trialWeb=run(false,true,"lectrus.ru"),trialOldWeb=run(false,false,"lectrus.ru"),trialWww=run(false,false,"www.lectrus.ru");
 assert.equal(prod.routes.nativeBoardUrl(path),"ru.lektrus.board://join/"+token);
 assert.equal(qa.routes.nativeBoardUrl(path),"ru.lektrus.board.beget://join/"+token);
-assert.equal(trialWeb.routes.nativeBoardUrl(path),qa.routes.nativeBoardUrl(path));
+for(const web of [trialWeb,trialOldWeb,trialWww]){
+  assert.equal(web.routes.nativeBoardUrl(path),qa.routes.nativeBoardUrl(path));
+  assert.equal(web.shares.boardShareUrl(token),"https://lectrus.ru"+path);
+  assert.equal(web.routes.nativeBoardPath("https://lektrus.ru"+path),null);
+  assert.equal(web.channel.NATIVE_PUBLIC_ORIGIN,"https://lectrus.ru");
+}
+assert.equal(prod.routes.nativeBoardPath("https://lectrus.ru"+path),null);
+assert.equal(prod.routes.nativeBoardPath("https://www.lectrus.ru"+path),null);
 assert.equal(qa.routes.nativeBoardPath(qa.routes.nativeBoardUrl(path)),path);
 assert.equal(qa.routes.nativeBoardPath(prod.routes.nativeBoardUrl(path)),null);
 assert.equal(prod.routes.nativeBoardPath(qa.routes.nativeBoardUrl(path)),null);

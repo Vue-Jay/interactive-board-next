@@ -3,7 +3,8 @@ from html import escape
 
 
 def branded_email(title: str, eyebrow: str, paragraphs: list[str], *,
-                  action_url: str = "", action_label: str = "", note: str = "") -> str:
+                  action_url: str = "", action_label: str = "", note: str = "", site_origin: str = "https://lektrus.ru") -> str:
+    site_host = "lectrus.ru" if site_origin == "https://lectrus.ru" else "lektrus.ru"
     font = "font-family:Arial,'Segoe UI',sans-serif;"
     body = "".join(
         f'<p style="margin:0 0 16px;color:#344962;font-size:15px;line-height:1.65;">{escape(p).replace(chr(10), "<br>")}</p>'
@@ -30,6 +31,6 @@ def branded_email(title: str, eyebrow: str, paragraphs: list[str], *,
         f'<h1 style="margin:10px 0 22px;color:#172e4c;font-size:26px;line-height:1.25;font-weight:bold;">{escape(title)}</h1>'
         f'{body}{action}{callout}</td></tr>'
         f'<tr><td bgcolor="#f8fafd" style="padding:19px 29px;border-top:1px solid #dfe8f2;border-radius:0 0 15px 15px;{font}color:#647a92;font-size:12px;line-height:1.65;">'
-        '<strong style="color:#294665;font-size:13px;">Команда Lektrus</strong><br>Пространство для обучения · <a href="https://lektrus.ru" style="color:#245dcc;text-decoration:underline;">lektrus.ru</a> · '
+        f'<strong style="color:#294665;font-size:13px;">Команда Lektrus</strong><br>Пространство для обучения · <a href="https://{site_host}" style="color:#245dcc;text-decoration:underline;">{site_host}</a> · '
         '<a href="https://t.me/lektrus" style="color:#245dcc;text-decoration:underline;">Telegram</a></td></tr></table></td></tr></table></body></html>'
     )

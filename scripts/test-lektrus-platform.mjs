@@ -58,9 +58,10 @@ const compiled = ts.transpileModule(read("src/pwaInstallController.ts"), {
   compilerOptions: {module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022}
 }).outputText;
 const {createPwaInstallController} = await import("data:text/javascript;base64," + Buffer.from(compiled).toString("base64"));
-function browser({ua = "Android Chrome/126.0.0.0", platform = "", touch = 0, standalone = false, native = false, frame = false, stored = new Map(), local = new Map(), relatedApps} = {}) {
+function browser({ua = "Android Chrome/126.0.0.0", platform = "", touch = 0, standalone = false, native = false, frame = false, stored = new Map(), local = new Map(), relatedApps, origin="https://lektrus.ru"} = {}) {
   const win = new EventTarget();
   win.self = win;
+  win.location={origin};
   win.top = frame ? {} : win;
   win.matchMedia = () => ({matches: standalone});
   win.sessionStorage = {getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value)};
@@ -165,6 +166,10 @@ assert.equal(existing.install.getSnapshot().checkingInstalled, false);
 assert.equal(existing.install.getSnapshot().installed, true, "discover PWA installed before this release");
 assert.equal(existing.install.getSnapshot().offerVisible, false);
 assert.equal(existing.install.getSnapshot().installNotice, false);
+const testWrong = browser({origin:"https://lectrus.ru",relatedApps:async()=>[{platform:"webapp",url:"https://lektrus.ru/manifest.webmanifest"}]});
+await flush();assert.equal(testWrong.install.getSnapshot().installed,false,"stable PWA must not count as installed test PWA");
+const testCorrect = browser({origin:"https://lectrus.ru",relatedApps:async()=>[{platform:"webapp",url:"https://lectrus.ru/manifest.webmanifest"}]});
+await flush();assert.equal(testCorrect.install.getSnapshot().installed,true);
 const fresh = browser({relatedApps: async () => []});
 prompt(fresh.win);
 assert.equal(fresh.install.getSnapshot().offerVisible, false, "wait for detection even if prompt arrived");

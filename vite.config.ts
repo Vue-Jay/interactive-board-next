@@ -1,7 +1,8 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
 
 
 // Ship the same branded, dependency-free recovery screen in every web and
@@ -46,6 +47,21 @@ export default defineConfig({
     __LEKTRUS_BEGET_APK__:JSON.stringify(process.env.LEKTRUS_ANDROID_BEGET==='true'&&process.env.LEKTRUS_NATIVE_BUILD==='true'),
     __LEKTRUS_KEEP_TRIAL_ORIGIN__:JSON.stringify(process.env.VITE_LEKTRUS_KEEP_TRIAL_ORIGIN==='true')},
   plugins: [react(), {
+    name: 'lektrus-isolated-test-manifest',
+    // Vite copies public/ before writing the bundle. Keep the manifest URL/ID
+    // unchanged for installed PWAs while replacing its contents on Beget only.
+    writeBundle(options){
+      if(process.env.VITE_LEKTRUS_KEEP_TRIAL_ORIGIN!=='true')return;
+      if(!options.dir)throw Error('Missing Beget web output directory');
+      const manifest=JSON.parse(readFileSync(new URL('./public/manifest.webmanifest',import.meta.url),'utf8'));
+      manifest.name='Lektrus TEST — интерактивная доска';manifest.short_name='Lektrus TEST';
+      manifest.related_applications=[{platform:'webapp',url:'https://lectrus.ru/manifest.webmanifest'}];
+      writeFileSync(resolve(options.dir,'manifest.webmanifest'),JSON.stringify(manifest,null,2)+'\n');
+    },
+    transformIndexHtml(html){
+      return process.env.VITE_LEKTRUS_KEEP_TRIAL_ORIGIN==='true'?html.replace('name="apple-mobile-web-app-title" content="Lektrus"','name="apple-mobile-web-app-title" content="Lektrus TEST"'):html;
+    }
+  }, {
     name: 'lektrus-pdf-standard-fonts',
     configureServer(server){
       server.middlewares.use((req,res,next)=>{

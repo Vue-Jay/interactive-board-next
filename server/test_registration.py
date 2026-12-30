@@ -385,3 +385,18 @@ async def test_registration_disabled_or_no_mail_fails_closed(client,monkeypatch)
         assert await conn.fetchval(
             "SELECT count(*) FROM account_users WHERE email=$1",data["email"]
         )==0
+
+
+def test_beget_email_brand_links_do_not_leave_test_host():
+    from registration import build_account_email
+    from feedback_mail import build_feedback_email
+    from uuid import uuid4
+    for host, other in [('lectrus.ru','lektrus.ru'),('lektrus.ru','lectrus.ru')]:
+        origin = 'https://' + host
+        for reset in (True, False):
+            message = build_account_email('user@example.test', origin+'/app?token=sample', 'sender@example.test', reset=reset)
+            html = message.get_body(preferencelist=('html',)).get_content()
+            assert origin in html and 'https://'+other not in html
+        message = build_feedback_email(dict(id=uuid4(), kind='notification', recipient='user@example.test', subject='test', body='sample'), 'sender@example.test', origin)
+        html = message.get_body(preferencelist=('html',)).get_content()
+        assert origin in html and 'https://'+other not in html

@@ -15,7 +15,7 @@ const STABLE_ANDROID_DOWNLOAD="https://lektrus.ru/api/v1/mobile/android-apk/late
 const BEGET_ANDROID_DOWNLOAD="https://lectrus.ru/api/v1/mobile/android-apk/latest/Lektrus-Android-Beget.apk";
 const STABLE_ANDROID_CHECKSUM="https://lektrus.ru/api/v1/mobile/android-apk/latest/Lektrus-Android.apk.sha256";
 export function publicAndroidDownload(origin:string){
- const beget=origin==="https://lectrus.ru";
+ const beget=origin==="https://lectrus.ru"||origin==="https://www.lectrus.ru";
  return {beget,apk:beget?BEGET_ANDROID_DOWNLOAD:STABLE_ANDROID_DOWNLOAD,sha256:beget?BEGET_ANDROID_DOWNLOAD+".sha256":STABLE_ANDROID_CHECKSUM};
 }
 

@@ -34,6 +34,13 @@
     reverse_proxy 127.0.0.1:8000
   }
 
+  handle /manifest.webmanifest {
+    root * /srv/web
+    header Content-Type application/manifest+json
+    header Cache-Control "no-store, max-age=0, must-revalidate"
+    file_server
+  }
+
   handle /web-build.json {
     root * /srv/web
     header Cache-Control "no-store, max-age=0, must-revalidate"

@@ -124,7 +124,7 @@ def build_account_email(email: str, link: str, sender: str, *, reset: bool) -> E
     )
     msg.add_alternative(branded_email(title, "Безопасность аккаунта", ["Здравствуйте!", greeting],
         action_url=link, action_label="Установить новый пароль" if reset else "Подтвердить email",
-        note=f"Ссылка действует {expiration}.\n{disclaimer}"), subtype="html")
+        note=f"Ссылка действует {expiration}.\n{disclaimer}", site_origin="https://lectrus.ru" if urlsplit(link).netloc=="lectrus.ru" and urlsplit(link).scheme=="https" else "https://lektrus.ru"), subtype="html")
     return msg
 
 

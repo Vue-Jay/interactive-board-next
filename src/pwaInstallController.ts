@@ -119,7 +119,10 @@ export function createPwaInstallController(win: Window, nav: Navigator, native: 
       const timer = setTimeout(finishCheck, 2000);
       void Promise.resolve().then(() => relatedApps.call(nav)).then(apps => {
         // The manifest lists only Lektrus itself as a related webapp.
-        if (apps.some(app => app.platform === "webapp")) markInstalled();
+        const origin=win.location?.origin;
+        const testOrigin=origin==="https://lectrus.ru"||origin==="https://www.lectrus.ru";
+        const expected=testOrigin?"https://lectrus.ru/manifest.webmanifest":"https://lektrus.ru/manifest.webmanifest";
+        if (apps.some(app => app.platform === "webapp" && app.url === expected)) markInstalled();
       }).catch(() => { /* unsupported manifest or browser */ }).finally(() => {
         clearTimeout(timer);
         finishCheck();

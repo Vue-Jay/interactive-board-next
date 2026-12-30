@@ -1,4 +1,4 @@
-import {BEGET_NATIVE_APK,NATIVE_LINK_SCHEME} from "./nativeChannel";
+import {BEGET_NATIVE_APK,BEGET_WEB_ORIGIN,NATIVE_LINK_SCHEME} from "./nativeChannel";
 export type AppRoute = { kind: "site" } | { kind: "tool"; tool: "atlas" | "laboratory" } | { kind: "demo" } | { kind: "home" } | { kind: "board"; boardId: string } | { kind: "join"; token: string } | { kind: "invalid" };
 const PENDING_KEY = "lesson-board.pending-share.v1";
 const PENDING_CROSS_TAB_KEY = "lesson-board.pending-share.v2";
@@ -6,7 +6,8 @@ const PENDING_BOARD_KEY = "lektrus.pending-board-route.v1";
 const PENDING_BOARD_CROSS_TAB_KEY = "lektrus.pending-board-route.v2";
 const PENDING_TTL_MS = 2 * 60 * 60 * 1000;
 const TOKEN = /^[a-f0-9]{64}$/;
-const PUBLIC_HOSTS = new Set(["lektrus.ru","www.lektrus.ru","lectrus.ru","www.lectrus.ru"]);
+const PUBLIC_HOSTS = new Set(["lektrus.ru","www.lektrus.ru"]);
+const TEST_HOSTS = new Set(["lectrus.ru","www.lectrus.ru"]);
 /** Accept only board and invitation routes from trusted HTTPS or app links. */
 export function nativeBoardPath(value:string):string|null {
   try {
@@ -20,7 +21,7 @@ export function nativeBoardPath(value:string):string|null {
     }
     const url=new URL(value);
     if(url.username||url.password||url.port||url.search||url.hash)return null;
-    const path=url.protocol==="https:"&&(BEGET_NATIVE_APK?url.hostname==="lectrus.ru":PUBLIC_HOSTS.has(url.hostname))?url.pathname:"";
+    const path=url.protocol==="https:"&&((BEGET_NATIVE_APK||BEGET_WEB_ORIGIN)?TEST_HOSTS.has(url.hostname):PUBLIC_HOSTS.has(url.hostname))?url.pathname:"";
     const route=parseRoute(path);
     return route.kind==="join"?`/join/${route.token}`:route.kind==="board"?`/board/${route.boardId}`:null;
   } catch { return null; }

@@ -1,10 +1,9 @@
-import {NATIVE_PUBLIC_ORIGIN} from "./nativeChannel";
+import {NATIVE_PUBLIC_ORIGIN,isBegetPublicOrigin} from "./nativeChannel";
 import { isRemoteBackendEnabled, remoteRequest } from "./backend";
 import { isSelfhostBackendEnabled, selfhostRequest } from "./selfhostApi";
 import type { BoardSummary } from "./boardStore";
 import type { BoardRole, BoardParticipantRole, InvitedParticipantRole } from "./authStore";
 
-declare const __LEKTRUS_KEEP_TRIAL_ORIGIN__: boolean;
 
 export type ShareRole = Exclude<BoardRole, "owner">;
 
@@ -189,10 +188,10 @@ const BOARD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 // tab remains open on an alias. Preserve local/test and independent installs.
 function boardLinkOrigin() {
   const origin = window.location.origin;
-  if (typeof __LEKTRUS_KEEP_TRIAL_ORIGIN__ !== "undefined" && __LEKTRUS_KEEP_TRIAL_ORIGIN__ && origin === "https://lectrus.ru") return origin;
+  if (isBegetPublicOrigin(origin)) return "https://lectrus.ru";
   if (origin === "https://localhost" || origin === "capacitor://localhost" ||
       (window.location.protocol === "capacitor:" && window.location.hostname === "localhost")) return NATIVE_PUBLIC_ORIGIN;
-  return /^https?:\/\/(?:lektrus\.ru|www\.lektrus\.ru|lectrus\.ru|www\.lectrus\.ru|lektrus-vuejay\.msk1\.amvera\.tech)$/i.test(origin)
+  return /^https?:\/\/(?:lektrus\.ru|www\.lektrus\.ru|lektrus-vuejay\.msk1\.amvera\.tech)$/i.test(origin)
     ? "https://lektrus.ru" : origin;
 }
 

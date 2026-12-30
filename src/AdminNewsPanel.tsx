@@ -1,3 +1,4 @@
+import {NATIVE_PUBLIC_ORIGIN} from "./nativeChannel";
 import {useEffect,useState} from "react";
 import {EMPTY_NEWS_DRAFT,loadAdminNews,NEWS_CATEGORIES,newsDate,saveAdminNews,type NewsArticle,type NewsCategory,type NewsDraft} from "./siteNews";
 import "./lektrusAdminNews.css";
@@ -22,7 +23,7 @@ export default function AdminNewsPanel(){
     catch(e){setError(e instanceof Error?e.message:"Не удалось сохранить запись.")}finally{setBusy(false)}
   };
   return <section className="admin-news-panel" aria-label="Управление новостями">
-    <header className="admin-news-heading"><div><h2>Новости и обновления</h2><p>Пишите новости, сообщайте о новых функциях и анонсируйте будущие изменения.</p></div><a href="https://lektrus.ru/#news" target="_blank" rel="noopener noreferrer" className="boards-secondary">На сайт ↗</a></header>
+    <header className="admin-news-heading"><div><h2>Новости и обновления</h2><p>Пишите новости, сообщайте о новых функциях и анонсируйте будущие изменения.</p></div><a href={NATIVE_PUBLIC_ORIGIN+"/#news"} target="_blank" rel="noopener noreferrer" className="boards-secondary">На сайт ↗</a></header>
     <div className="telegram-tabs"><button type="button" className={mode==="site"?"students-primary":"boards-secondary"} onClick={()=>setMode("site")}>Новости сайта</button><button type="button" className={mode==="telegram"?"students-primary":"boards-secondary"} onClick={()=>setMode("telegram")}>Telegram · @lektrus</button></div>
     {mode==="telegram"?<AdminTelegramPanel/>:<div className="admin-news-layout"><div className="admin-news-list">
       <div className="admin-news-list-head"><strong>Публикации</strong><button type="button" className="students-primary" disabled={busy} onClick={fresh}>+ Новая запись</button></div>
