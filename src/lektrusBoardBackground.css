@@ -351,7 +351,10 @@ html body .topbar .topbar-more-popover .lektrus-controls-menu-entry:hover{backgr
   width:252px!important;
   min-width:252px!important;
   max-width:min(252px,calc(100vw - 20px))!important;
-  max-height:min(345px,calc(100dvh - 140px))!important;
+  /* The owner-only sharing switch makes the full panel about 394px tall.
+     Keep the reset button inside the flyout on normal desktops; short
+     viewports still scroll within the available space. */
+  max-height:min(435px,calc(100dvh - 140px))!important;
   margin:0!important;
   padding:12px!important;
   border:1px solid var(--lt-line,#d7e0ed)!important;
