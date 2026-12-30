@@ -618,7 +618,7 @@ assert.equal(parsedEditor.parseDiagnostics.length,0,
  "geometry editor JSX must parse successfully");
 assert.match(app,/onDoubleClick=\{e=>\{if\(purpose==="geometry"\)/,
  "double-clicking the graph surface cannot open settings or add stray geometry");
-assert.match(app,/onOpenEditor=\{item\.graphPurpose==="geometry"&&selectedIds\.has\(item\.id\)/,
+assert.match(app,/onOpenEditor=\{canOpenGraphContentEditor\(item\)&&item\.graphPurpose==="geometry"&&selectedIds\.has\(item\.id\)&&canEdit&&!item\.locked&&!selectionLocked&&!structurallyLockedForStudent\(item\)&&tool==="select"&&!presentation/,
  "the canvas editor button exists only for a selected editable geometry item");
 assert.match(app,/onClick=\{event=>\{event\.preventDefault\(\);event\.stopPropagation\(\);onOpenEditor\(\)\}\}/,
  "the in-graphic editor button opens in one click without selecting or dragging the board");
