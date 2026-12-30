@@ -395,3 +395,248 @@ def test_previous_verified_apk_survives_catalog_change(tmp_path, monkeypatch):
     assert client.get(prefix + "1.0.4849/Lektrus-Android.apk").content == raw
     assert client.get(prefix + "1.0.4849/Lektrus-Android.apk.sha256").text.startswith(checksum)
     assert client.get(prefix + "1.0.4848/Lektrus-Android.apk").status_code == 409
+
+
+def _mirrored_fixture(tmp_path, versions):
+    from io import BytesIO
+    import hashlib
+    payloads = {v: ("signed-placeholder-" + v).encode() for v in versions}
+    selected = {}
+    for version, data in payloads.items():
+        selected[version] = select_android_release([release(version)])
+        selected[version]["size_bytes"] = len(data)
+    def opener(url):
+        version = url.split("/android-v")[1].split("/")[0]
+        data = payloads[version]
+        return BytesIO((hashlib.sha256(data).hexdigest() + "  Lektrus-Android.apk\n").encode() if url.endswith(".sha256") else data)
+    return selected, payloads, opener
+
+
+def test_empty_beget_override_never_uses_code_or_private_asset_directory(monkeypatch, tmp_path):
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR", "/data/assets")
+    monkeypatch.setenv("LEKTRUS_ANDROID_RELEASE_DIR", "")
+    assert android_updates.release_directory() == android_updates.Path("/data/android-releases")
+    monkeypatch.setenv("LEKTRUS_ANDROID_RELEASE_DIR", "   ")
+    assert android_updates.release_directory() == android_updates.Path("/data/android-releases")
+    monkeypatch.setenv("LEKTRUS_ANDROID_RELEASE_DIR", str(tmp_path))
+    assert android_updates.release_directory() == tmp_path
+
+
+def test_cache_revalidates_same_size_corruption_and_rebuilds(tmp_path):
+    versions = ["1.0.5101", "1.0.5102"]
+    selected, data, opener = _mirrored_fixture(tmp_path, versions)
+    for v in versions:
+        android_updates.mirror_release(selected[v], root=tmp_path, opener=opener)
+    apk, checksum, _ = android_updates.cached_release(tmp_path, versions[-1])
+    assert apk.read_bytes() == data[versions[-1]]
+    apk.write_bytes(b"x" * len(data[versions[-1]]))
+    assert android_updates.cached_release(tmp_path, versions[-1]) is None
+    # Syntactically valid sidecar is insufficient; previous verified intact.
+    assert android_updates.cached_release(tmp_path, versions[0])
+    rebuilt = android_updates.mirror_release(selected[versions[-1]], root=tmp_path, opener=opener)
+    assert rebuilt[0].read_bytes() == data[versions[-1]]
+    assert sorted(p.parent.name for p in tmp_path.glob("*/Lektrus-Android.apk")) == versions
+
+
+def test_mirrored_version_cannot_be_replaced_by_same_tag_different_length(tmp_path):
+    selected, data, opener = _mirrored_fixture(tmp_path, ["1.0.5101"])
+    version = "1.0.5101"
+    android_updates.mirror_release(selected[version], root=tmp_path, opener=opener)
+    def forbidden(_):
+        pytest.fail("immutable cached release must not be fetched again")
+    with pytest.raises(ValueError, match="immutable"):
+        android_updates.mirror_release({**selected[version], "size_bytes": 1}, root=tmp_path, opener=forbidden)
+    assert android_updates.cached_release(tmp_path, version)[0].read_bytes() == data[version]
+
+
+def test_enabled_mirror_advertises_only_verified_local_current_and_keeps_previous(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    versions = ["1.0.5101", "1.0.5102", "1.0.5103"]
+    selected, data, opener = _mirrored_fixture(tmp_path, versions)
+    monkeypatch.setenv("LEKTRUS_ANDROID_RELEASE_DIR", str(tmp_path))
+    monkeypatch.setenv("LEKTRUS_ANDROID_MINIMUM_VERSION", versions[-1])
+    class Catalog:
+        async def get(self):
+            return apply_policy(selected[versions[-1]], versions[-1])
+    monkeypatch.setattr(android_updates, "catalog", Catalog())
+    app = FastAPI()
+    app.include_router(android_updates.router)
+    client = TestClient(app)
+    assert client.get("/api/v1/mobile/android-update").status_code == 503
+    for v in versions[:2]:
+        android_updates.mirror_release(selected[v], root=tmp_path, opener=opener)
+    policy = client.get("/api/v1/mobile/android-update")
+    assert policy.status_code == 200 and policy.json()["version"] == versions[1]
+    assert policy.json()["catalog_stale"] is True and policy.json()["minimum_version"] == "1.0.0"
+    prefix = "/api/v1/mobile/android-apk/"
+    # Latest bytes are the advertised verified version, not a redirect or
+    # a failed download of the unmirrored new release.
+    assert client.get(prefix + "latest/Lektrus-Android.apk").content == data[versions[1]]
+    assert client.get(prefix + versions[0] + "/Lektrus-Android.apk").content == data[versions[0]]
+    assert client.get(prefix + versions[-1] + "/Lektrus-Android.apk").status_code == 409
+    android_updates.mirror_release(selected[versions[-1]], root=tmp_path, opener=opener)
+    policy = client.get("/api/v1/mobile/android-update").json()
+    assert policy["version"] == policy["minimum_version"] == versions[-1] and "catalog_stale" not in policy
+    assert client.get(prefix + "latest/Lektrus-Android.apk").content == data[versions[-1]]
+    assert client.get(prefix + versions[1] + "/Lektrus-Android.apk").content == data[versions[1]]
+    assert client.get(prefix + versions[0] + "/Lektrus-Android.apk").status_code == 409
+
+
+def test_mirror_rejects_symlink_release_without_touching_target(tmp_path):
+    selected, data, opener = _mirrored_fixture(tmp_path, ["1.0.5101"])
+    version = "1.0.5101"
+    other = tmp_path / "outside"
+    other.mkdir()
+    (other / "sentinel").write_text("unchanged")
+    (tmp_path / version).symlink_to(other, target_is_directory=True)
+    with pytest.raises(ValueError, match="directory"):
+        android_updates.mirror_release(selected[version], root=tmp_path, opener=opener)
+    assert list(other.iterdir()) == [other / "sentinel"]
+    assert (other / "sentinel").read_text() == "unchanged"
+
+
+def test_mirror_poll_discovers_new_release_before_public_policy_is_ready(monkeypatch, tmp_path):
+    versions = ["1.0.5101", "1.0.5102"]
+    selected, data, opener = _mirrored_fixture(tmp_path, versions)
+    monkeypatch.setenv("LEKTRUS_ANDROID_RELEASE_DIR", str(tmp_path))
+    class Catalog:
+        async def get(self):
+            return apply_policy(selected[versions[-1]], "1.0.0")
+    monkeypatch.setattr(android_updates, "catalog", Catalog())
+    calls = []
+    real_sync = android_updates.synchronize_release_pair
+    def sync(latest):
+        calls.append(latest["version"])
+        return real_sync(
+            latest, root=tmp_path, opener=opener,
+            loader=lambda: [release(versions[0], assets=[
+                {**asset, "size": len(data[versions[0]])} if asset["name"] == "Lektrus-Android.apk" else asset
+                for asset in release(versions[0])["assets"]])])
+    monkeypatch.setattr(android_updates, "synchronize_release_pair", sync)
+    async def once(_):
+        raise asyncio.CancelledError
+    monkeypatch.setattr(android_updates.asyncio, "sleep", once)
+    async def scenario():
+        with pytest.raises(HTTPException) as unavailable:
+            await android_updates.site_release()
+        assert unavailable.value.status_code == 503
+        with pytest.raises(asyncio.CancelledError):
+            await android_updates.run_android_release_mirror()
+        assert calls == [versions[-1]]
+        assert (await android_updates.site_release())["version"] == versions[-1]
+        assert sorted(p.parent.name for p in tmp_path.glob("*/Lektrus-Android.apk")) == versions
+    asyncio.run(scenario())
+
+
+def _fixture_catalog_rows(versions, data):
+    return [release(v, assets=[
+        {**asset, "size": len(data[v])} if asset["name"] == "Lektrus-Android.apk" else asset
+        for asset in release(v)["assets"]]) for v in versions]
+
+
+def test_empty_mirror_fills_exact_previous_without_fetching_already_cached_pairs(tmp_path):
+    versions = ["1.0.5101", "1.0.5104", "1.0.5110"]
+    selected, data, opener = _mirrored_fixture(tmp_path, versions)
+    rows = _fixture_catalog_rows(versions, data)
+    rows.extend([release("1.0.5109", draft=True), release("1.0.5108", prerelease=True),
+                 release("1.0.5107", assets=[])])
+    calls = []
+    def tracked(url):
+        calls.append(url)
+        return opener(url)
+    assert android_updates.synchronize_release_pair(selected[versions[-1]], root=tmp_path,
+        opener=tracked, loader=lambda: rows) == versions[1]
+    assert len(calls) == 4 and all("5104" in url or "5110" in url for url in calls)
+    assert sorted(p.parent.name for p in tmp_path.glob("*/Lektrus-Android.apk")) == versions[1:]
+    calls.clear()
+    assert android_updates.synchronize_release_pair(selected[versions[-1]], root=tmp_path,
+        opener=tracked, loader=lambda: rows) == versions[1]
+    assert calls == []
+
+
+def test_corrupt_previous_download_cannot_evict_last_good_or_block_current(tmp_path, monkeypatch):
+    from io import BytesIO
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    versions = ["1.0.5101", "1.0.5104", "1.0.5110"]
+    selected, data, opener = _mirrored_fixture(tmp_path, versions)
+    rows = _fixture_catalog_rows(versions, data)
+    # A prior successful older release remains recoverable even if the exact
+    # official previous release is unavailable or corrupt on its first fetch.
+    android_updates.mirror_release(selected[versions[0]], root=tmp_path, opener=opener)
+    def corrupted(url):
+        if "5104" in url and not url.endswith(".sha256"):
+            return BytesIO(b"x" * len(data[versions[1]]))
+        return opener(url)
+    with pytest.raises(ValueError, match="checksum"):
+        android_updates.synchronize_release_pair(selected[versions[-1]], root=tmp_path,
+            opener=corrupted, loader=lambda: rows)
+    assert sorted(p.parent.name for p in tmp_path.glob("*/Lektrus-Android.apk")) == [versions[0], versions[-1]]
+    assert android_updates.cached_release(tmp_path, versions[-1])[0].read_bytes() == data[versions[-1]]
+    assert android_updates.cached_release(tmp_path, versions[0])[0].read_bytes() == data[versions[0]]
+    monkeypatch.setenv("LEKTRUS_ANDROID_RELEASE_DIR", str(tmp_path))
+    class Catalog:
+        async def get(self):
+            return apply_policy(selected[versions[-1]], "1.0.0")
+    monkeypatch.setattr(android_updates, "catalog", Catalog())
+    app = FastAPI()
+    app.include_router(android_updates.router)
+    client = TestClient(app)
+    prefix = "/api/v1/mobile/android-apk/"
+    assert client.get("/api/v1/mobile/android-update").json()["version"] == versions[-1]
+    assert client.get(prefix + "latest/Lektrus-Android.apk").content == data[versions[-1]]
+    assert client.get(prefix + versions[0] + "/Lektrus-Android.apk").content == data[versions[0]]
+    assert client.get(prefix + versions[1] + "/Lektrus-Android.apk").status_code == 409
+    # Next successful background attempt finally rotates the verified pair.
+    assert android_updates.synchronize_release_pair(selected[versions[-1]], root=tmp_path,
+        opener=opener, loader=lambda: rows) == versions[1]
+    assert sorted(p.parent.name for p in tmp_path.glob("*/Lektrus-Android.apk")) == versions[1:]
+
+
+def test_history_catalog_outage_preserves_verified_current_then_recovers(tmp_path):
+    versions = ["1.0.5101", "1.0.5104"]
+    selected, data, opener = _mirrored_fixture(tmp_path, versions)
+    def unavailable():
+        raise OSError("synthetic upstream unavailable")
+    with pytest.raises(OSError):
+        android_updates.synchronize_release_pair(selected[versions[-1]], root=tmp_path,
+            opener=opener, loader=unavailable)
+    assert android_updates.cached_release(tmp_path, versions[-1])[0].read_bytes() == data[versions[-1]]
+    assert not android_updates.cached_release(tmp_path, versions[0])
+    assert android_updates.synchronize_release_pair(selected[versions[-1]], root=tmp_path,
+        opener=opener, loader=lambda: _fixture_catalog_rows(versions, data)) == versions[0]
+    assert sorted(p.parent.name for p in tmp_path.glob("*/Lektrus-Android.apk")) == versions
+
+
+def test_two_cached_apks_and_sha_routes_available_during_catalog_outage(tmp_path, monkeypatch):
+    import hashlib
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    versions = ["1.0.5101", "1.0.5104"]
+    selected, data, opener = _mirrored_fixture(tmp_path, versions)
+    android_updates.synchronize_release_pair(selected[versions[-1]], root=tmp_path,
+        opener=opener, loader=lambda: _fixture_catalog_rows(versions, data))
+    monkeypatch.setenv("LEKTRUS_ANDROID_RELEASE_DIR", str(tmp_path))
+    calls = []
+    def unavailable():
+        calls.append("offline")
+        raise OSError("synthetic catalog unavailable")
+    # Actual catalog outage logic, cold in-memory state, old checked-in
+    # fallback. Both verified local files remain available without upstream.
+    monkeypatch.setattr(android_updates, "catalog", AndroidUpdateCatalog(loader=unavailable,
+        fallback=LAST_VERIFIED_RELEASE))
+    app = FastAPI()
+    app.include_router(android_updates.router)
+    client = TestClient(app)
+    update = client.get("/api/v1/mobile/android-update")
+    assert update.status_code == 200 and update.json()["version"] == versions[-1]
+    assert update.json()["catalog_stale"] is True and calls
+    prefix = "/api/v1/mobile/android-apk/"
+    for version, requested in [(versions[-1], "latest"), (versions[0], versions[0])]:
+        apk = client.get(prefix + requested + "/Lektrus-Android.apk", follow_redirects=False)
+        sha = client.get(prefix + requested + "/Lektrus-Android.apk.sha256", follow_redirects=False)
+        assert apk.status_code == sha.status_code == 200
+        assert apk.content == data[version]
+        assert sha.text.split()[0] == hashlib.sha256(data[version]).hexdigest()
+    assert client.get(prefix + "1.0.4000/Lektrus-Android.apk").status_code == 409

@@ -5,7 +5,7 @@ The regular Android application checks the public endpoint
 the workspace after a while, and on demand in Settings. Browser/PWA, iOS and
 isolated offline QA builds do not use this APK prompt.
 
-The server caches the official public GitHub releases for five minutes, ignores
+The server caches the official public GitHub releases for two minutes, ignores
 drafts/prereleases and incomplete/foreign assets, and returns the exact tagged
 APK URL, size, latest version and minimum supported version. Routine checks use
 the small latest-release API response; if it fails, the public GitHub latest
@@ -16,7 +16,7 @@ login-smoke publication job succeeds.
 
 Temporary GitHub fetch failures retain the last verified release and are
 retried after one minute. On a cold start during an outage, the catalog can
-offer the checked-in, previously verified signed release (1.0.4710) until the
+offer the checked-in, previously verified signed release (1.0.4852) until the
 live catalog recovers. Requests wait at most five seconds for the shared
 refresh, which continues in the background if necessary. A successful empty catalog invalidates that fallback;
 it does not advertise a release the live catalog no longer lists.
@@ -32,7 +32,7 @@ it does not advertise a release the live catalog no longer lists.
   again on resume or manually. A successful mandatory gate is not bypassed
   by a subsequent transient request failure. Foreground checks do not replace
   or reload an active lesson.
-- The official website serves APK and checksum bytes from `https://lektrus.ru/api/v1/mobile/android-apk/latest/Lektrus-Android.apk` (append `.sha256` for the checksum). The server mirrors only the current verified immutable release, verifies exact size and SHA-256, and stores only the newest and the previous verified versions in the persistent Amvera directory `/data/android-releases`. The Amvera process checks the catalog every five minutes and seeds the previous published stable APK even on a fresh disk. After a new APK passes size and SHA-256 verification, older version directories are removed; a failed new download leaves the existing pair untouched. Temporary staging bytes may coexist with the two verified versions. GitHub archives are not removed. GitHub remains the CI artifact origin, but users never follow a GitHub redirect. Older clients retain the legacy catalog URL for compatibility.
+- The official website serves APK and checksum bytes from `https://lektrus.ru/api/v1/mobile/android-apk/latest/Lektrus-Android.apk` (append `.sha256` for the checksum). The server mirrors only the current verified immutable release, verifies exact size and SHA-256, and stores only the newest and the previous verified versions in the persistent Amvera directory `/data/android-releases`. The Amvera process checks the catalog every minute (the upstream catalog itself is cached for two minutes) and seeds the previous published stable APK even on a fresh disk. After a new APK passes size and SHA-256 verification, older version directories are removed; a failed new download leaves the existing pair untouched. Temporary staging bytes may coexist with the two verified versions. GitHub archives are not removed. GitHub remains the CI artifact origin, but users never follow a GitHub redirect. Older clients retain the legacy catalog URL for compatibility.
 - New Android clients download the versioned first-party URL into private cache, verify checksum, package name, version and installed signer, and immediately open Android's package installer. If Android requires permission to install unknown apps, the app opens its own permission settings and offers an Install button on return. No silent install, temporary signing key or Play Protect bypass is used. A browser cannot force the system installer to open automatically; the browser's download notification may be tapped. Previously installed builds must update once before the new native installer is available.
 - A user who missed several releases receives the complete newest APK, not a
   sequence of intermediate updates. Install over the existing `ru.lektrus.board`
@@ -50,3 +50,43 @@ Versions shipped before this updater cannot display an update dialog. They
 must install the first updater-aware APK manually. This is a client UX gate,
 not a replacement for backward-compatible server protocols or server-side
 authorization.
+
+## Beget and isolated testing
+
+The Beget image has a persistent `data:/data` volume. Its rehearsal Compose
+intentionally disables proactive external release checks. For an explicit
+mobile-delivery test, enable only the application environment
+`LEKTRUS_ANDROID_RELEASE_DIR=/data/android-releases` in a separate trusted
+deployment override. The application entrypoint creates that dedicated
+directory with the runtime user's ownership. Do not write APKs into
+`/data/assets`, change the board database, or enable external requests on
+ordinary isolated rehearsal runs. A blank release directory never resolves
+to the application's code directory.
+
+With the mirror enabled, the public update policy advertises a fresh release
+only once its size and SHA-256 are verified on the VPS. During a temporary
+download failure it offers the newest retained verified version with
+`catalog_stale: true`, or returns a temporary 503 if no verified local bytes
+exist. A fresh empty upstream catalog still invalidates the historical
+fallback. The background mirror continues independently, with atomic
+publication of the APK and checksum together. Cached bytes are revalidated
+after process restart or file changes, and unchanged files use a bounded
+verification memo. Two verified versions are retained. The background task selects the exact
+previous complete stable Android release from the official catalog, even on
+an empty VPS disk, and skips its download if already verified. If metadata
+or the previous APK is temporarily unavailable, the current verified
+release remains available, the last good earlier APK is retained, and the
+next bounded poll retries. An unsuccessful download cannot replace either.
+
+This does not change the official origin (`https://lektrus.ru`), release
+signing identity or production publication workflow. A test branch build
+is not an official update. Never advertise an unsigned/debug APK or use a
+temporary key to update an installed package. The previous verified APK is
+available for recovery and integrity testing, but Android cannot downgrade
+an already installed newer versionCode without uninstalling; recovery for
+those users is a permanently signed corrective release with a greater
+versionCode, not a forced downgrade or loss of app data.
+
+The server-side fixture validates the release contract with synthetic bytes
+only; actual package signing, installer, upgrade and first-party public
+delivery remain the signed native CI/release gates.

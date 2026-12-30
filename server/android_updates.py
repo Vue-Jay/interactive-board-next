@@ -6,6 +6,7 @@ import hashlib
 import shutil
 import tempfile
 import threading
+from collections import OrderedDict
 from pathlib import Path
 import json
 import logging
@@ -30,6 +31,8 @@ ASSET_HOSTS = {"release-assets.githubusercontent.com", "objects.githubuserconten
 RESPONSE_DEADLINE = 5.0  # Older native clients time out at 6.5 seconds.
 CATALOG_TTL = 120  # Bound publication latency without exhausting the REST quota.
 MIRROR_POLL = 60
+# Capability marker for the Beget Publisher; not part of the public API.
+ANDROID_MIRROR_V2 = 2
 VERSION = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
 DEFAULT_MINIMUM = "1.0.0"
 logger = logging.getLogger(__name__)
@@ -278,11 +281,27 @@ async def android_update(response: Response):
 APK_LIMIT = 100 * 1024 * 1024
 CHECKSUM = re.compile(r"([a-fA-F0-9]{64})[ \t]+\*?Lektrus-Android\.apk\s*")
 mirror_lock = threading.RLock()
+# Disk checks are bounded to the tiny two-release cache and memoized against
+# the exact file identity. A restart, replacement or corruption re-verifies
+# bytes rather than trusting a syntactically valid checksum sidecar.
+_verified_files = OrderedDict()
+_verified_lock = threading.RLock()
+_VERIFIED_LIMIT = 8
+
+def _file_identity(path):
+    stat = path.stat()
+    return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
 
 
 def release_directory():
-    return Path(os.getenv("LEKTRUS_ANDROID_RELEASE_DIR",
-                          str(Path(os.getenv("LEKTRUS_ASSETS_DIR", "/srv/lektrus-assets")) / ".android-releases")))
+    configured = os.getenv("LEKTRUS_ANDROID_RELEASE_DIR", "").strip()
+    if configured:
+        return Path(configured)
+    assets = Path(os.getenv("LEKTRUS_ASSETS_DIR", "/srv/lektrus-assets"))
+    # Beget's explicit blank override must never resolve to the application's
+    # read-only working directory or mix public APKs into attachment backups.
+    return Path("/data/android-releases") if assets == Path("/data/assets") else assets / ".android-releases"
 
 
 def open_release_asset(url):
@@ -308,14 +327,38 @@ def open_release_asset(url):
 
 
 def cached_release(folder, version):
-    apk = folder / version / ASSET_NAMES[0]
-    checksum = folder / version / ASSET_NAMES[1]
+    if version_key(version) is None:
+        return None
+    directory = folder / version
+    apk = directory / ASSET_NAMES[0]
+    checksum = directory / ASSET_NAMES[1]
     try:
-        size = apk.stat().st_size
-        if not 0 < size <= APK_LIMIT or checksum.stat().st_size > 1024:
+        if directory.is_symlink() or apk.is_symlink() or checksum.is_symlink() or not apk.is_file() or not checksum.is_file():
             return None
-        if not CHECKSUM.fullmatch(checksum.read_text(encoding="ascii").strip()):
+        apk_id, checksum_id = _file_identity(apk), _file_identity(checksum)
+        size = apk_id[2]
+        if not 0 < size <= APK_LIMIT or not 0 < checksum_id[2] <= 1024:
             return None
+        match = CHECKSUM.fullmatch(checksum.read_text(encoding="ascii").strip())
+        if not match:
+            return None
+        expected = match[1].lower()
+        key = (str(apk), apk_id, checksum_id, expected)
+        with _verified_lock:
+            if key in _verified_files:
+                _verified_files.move_to_end(key)
+                return apk, checksum, size
+        digest = hashlib.sha256()
+        with apk.open("rb") as source:
+            while chunk := source.read(256 * 1024):
+                digest.update(chunk)
+        if digest.hexdigest() != expected or _file_identity(apk) != apk_id or _file_identity(checksum) != checksum_id:
+            return None
+        with _verified_lock:
+            _verified_files[key] = True
+            _verified_files.move_to_end(key)
+            while len(_verified_files) > _VERIFIED_LIMIT:
+                _verified_files.popitem(last=False)
         return apk, checksum, size
     except (OSError, UnicodeError):
         return None
@@ -354,12 +397,18 @@ def mirror_release(release, root=None, opener=open_release_asset):
     root = Path(root) if root is not None else release_directory()
     with mirror_lock:
         existing = cached_release(root, version)
-        if existing and existing[2] == size:
+        if existing:
+            # A published version is immutable; a changed catalog length must
+            # never replace already verified bytes for the same tag.
+            if existing[2] != size:
+                raise ValueError("APK immutable version size mismatch")
             if version not in prune_release_cache(root, version):
                 raise ValueError("Android APK superseded")
             return existing
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
         target = root / version
-        target.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if target.is_symlink() or (target.exists() and not target.is_dir()):
+            raise ValueError("Invalid Android release directory")
         # Read and verify the small checksum before transferring the APK.
         with opener(base + ASSET_NAMES[1]) as source:
             raw = source.read(1025)
@@ -371,8 +420,10 @@ def mirror_release(release, root=None, opener=open_release_asset):
         expected = match[1].lower()
         digest = hashlib.sha256()
         count = 0
-        with tempfile.TemporaryDirectory(prefix=".partial-", dir=target) as temp:
-            partial = Path(temp) / ASSET_NAMES[0]
+        with tempfile.TemporaryDirectory(prefix=".partial-", dir=root) as temp:
+            ready = Path(temp) / "ready"
+            ready.mkdir(mode=0o700)
+            partial = ready / ASSET_NAMES[0]
             with opener(base + ASSET_NAMES[0]) as source, partial.open("wb") as output:
                 while chunk := source.read(256 * 1024):
                     count += len(chunk)
@@ -382,18 +433,26 @@ def mirror_release(release, root=None, opener=open_release_asset):
                     output.write(chunk)
             if count != size or digest.hexdigest() != expected:
                 raise ValueError("APK checksum or size mismatch")
-            sidecar = Path(temp) / ASSET_NAMES[1]
+            sidecar = ready / ASSET_NAMES[1]
             sidecar.write_text(expected + "  " + ASSET_NAMES[0] + "\n", encoding="ascii")
-            # Publish only complete verified files; failed downloads never replace
-            # an existing good version. The current release is always retained.
-            os.replace(partial, target / ASSET_NAMES[0])
-            os.replace(sidecar, target / ASSET_NAMES[1])
+            # Publish APK and checksum together with an atomic directory rename.
+            # An invalid previous target may be quarantined only after the new
+            # bytes are verified. No complete GOOD version is removed here.
+            old = Path(temp) / "invalid"
+            if target.exists():
+                os.replace(target, old)
+            try:
+                os.replace(ready, target)
+            except OSError:
+                if old.exists():
+                    os.replace(old, target)
+                raise
         if version not in prune_release_cache(root, version):
             raise ValueError("Android APK superseded")
         return target / ASSET_NAMES[0], target / ASSET_NAMES[1], size
 
 
-def newest_mirrored_release():
+def newest_mirrored_release(maximum=None, exclude=None):
     root = release_directory()
     try:
         versions = sorted((p.name for p in root.iterdir() if p.is_dir() and version_key(p.name)),
@@ -401,6 +460,8 @@ def newest_mirrored_release():
     except OSError:
         return None
     for version in versions:
+        if version == exclude or maximum is not None and version_key(version) > version_key(maximum):
+            continue
         found = cached_release(root, version)
         if found:
             return {"version": version,
@@ -428,17 +489,26 @@ def synchronize_release_pair(release, root=None, opener=open_release_asset, load
     previous = previous_published_release(
         release["version"], loader() if loader is not None else fetch_api_json(RELEASES))
     if previous:
-        mirror_release(previous, root=root, opener=opener)
+        cached = cached_release(root, previous["version"])
+        if cached and cached[2] != previous["size_bytes"]:
+            raise ValueError("APK immutable previous version size mismatch")
+        if not cached:
+            mirror_release(previous, root=root, opener=opener)
     return previous["version"] if previous else None
 
 
 async def run_android_release_mirror():
-    """Warm the dedicated persistent Amvera cache without delaying app startup."""
+    """Warm the dedicated persistent cache without delaying app startup.
+
+    Current and exact previous stable metadata are loaded in the bounded
+    background poll. If the preceding release cannot be fetched, the current
+    remains available; retry on the next poll rather than guessing a tag.
+    """
     synced_version = None
     previous_version = None
     while True:
         try:
-            release = await site_release()
+            release = await catalog.get()
             root = release_directory()
             version = release["version"]
             if not release.get("catalog_stale"):
@@ -456,6 +526,21 @@ async def run_android_release_mirror():
 
 async def site_release():
     release = await catalog.get()
+    if os.getenv("LEKTRUS_ANDROID_RELEASE_DIR", "").strip():
+        # A GitHub release may be listed before the VPS successfully mirrors
+        # its bytes. Do not trap a mandatory updater with an unavailable APK.
+        root = release_directory()
+        exact = await asyncio.to_thread(cached_release, root, release["version"])
+        if exact and exact[2] == release["size_bytes"] and not release.get("catalog_stale"):
+            return release
+        limit = None if release.get("catalog_stale") else release["version"]
+        local = await asyncio.to_thread(newest_mirrored_release, limit)
+        if local and local["version"] == release["version"] and local["size_bytes"] != release["size_bytes"]:
+            local = await asyncio.to_thread(newest_mirrored_release, limit, release["version"])
+        if not local:
+            raise HTTPException(503, "APK ещё проверяется. Повторите проверку позже.")
+        return {**apply_policy(local, os.getenv("LEKTRUS_ANDROID_MINIMUM_VERSION", DEFAULT_MINIMUM).strip()),
+                "catalog_stale": True}
     if release.get("catalog_stale"):
         local = await asyncio.to_thread(newest_mirrored_release)
         if local and version_key(local["version"]) > version_key(release["version"]):
