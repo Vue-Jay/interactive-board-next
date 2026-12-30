@@ -32,6 +32,7 @@ from document_delta import (
     independent_ink_keys, rebase_disjoint_ink, MAX_CUT_BASE_BYTES, MAX_CUT_BASE_ITEMS, encode_cut_base, replay_cut_base,
 )
 from legacy_ink_rebase import rebase_overlapping_erase
+from sticky_disjoint_rebase import sticky_candidate_key, disjoint_sticky_candidate
 from schema import apply_schema
 from billing import MESSAGES, limit_detail, make_billing_router
 from finance import make_finance_router
@@ -1560,7 +1561,25 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                     diagnostics["conflict_reason"] = "strict_cas"
                 # Prove disjointness under the same board lock as persistence.
                 # Old clients, full saves and unknown history retain strict CAS.
-                if (allow_disjoint_rebase and version_only and delta is not None
+                sticky_key = sticky_candidate_key(delta,ink_gesture) if delta is not None else None
+                if (allow_disjoint_rebase and version_only and sticky_key is not None
+                        and previous and previous["normalized"] and previous["item_bytes"] is not None
+                        and not board["is_pilot"] and current_version > expected_version):
+                    sticky_chain = history.chain(board_id,expected_version,current_version,True,independent_draw=True)
+                    if sticky_chain is not None:
+                        prior = await conn.fetchrow(
+                            """SELECT NULL::jsonb AS document,document_metadata AS metadata,item_order,
+                                      version,item_bytes,TRUE AS normalized FROM board_documents WHERE board_id=$1""", board_id)
+                        raw = await conn.fetchval("SELECT item FROM board_document_items WHERE board_id=$1 AND item_id=$2",board_id,sticky_key)
+                        if raw is not None and prior["metadata"] is not None and sticky_key in prior["item_order"]:
+                            sticky_base = {**decode_document(prior["metadata"]),"items":[decode_document(raw)]}
+                            if sticky_base.get("ink",[]) == []:
+                                replacement = disjoint_sticky_candidate(delta,ink_gesture,sticky_chain,sticky_base)
+                                if replacement is not None:
+                                    previous=prior
+                                    if diagnostics is not None: diagnostics["rebase_kind"]="disjoint_sticky"
+                    if replacement is None and diagnostics is not None: diagnostics["conflict_reason"]="unsupported_ink_delta"
+                elif (allow_disjoint_rebase and version_only and delta is not None
                         and previous and previous["normalized"] and previous["item_bytes"] is not None
                         and not board["is_pilot"] and current_version > expected_version
                         and independent_ink_keys(delta, ink_gesture, ordered_erase=True)):
@@ -1657,13 +1676,16 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                 # Existing affected objects must really be top-level ink.
                 # A forged erase gesture must not opt ordinary shapes into
                 # this narrower concurrent-write protocol.
-                touched = independent_ink_keys(replacement, ink_gesture, ordered_erase=True)
+                sticky_touched = sticky_candidate_key(replacement,ink_gesture)
+                touched = {sticky_touched} if sticky_touched is not None else independent_ink_keys(replacement, ink_gesture, ordered_erase=True)
                 existing = touched.intersection(previous["item_order"])
+                if sticky_touched is not None and existing != touched:
+                    error(409, f"Версия доски изменилась: {current_version}.")
                 if existing:
                     rows = await conn.fetch(
                         "SELECT item_id,item->>'kind' AS kind FROM board_document_items WHERE board_id=$1 AND item_id=ANY($2::text[])",
                         board_id, list(existing))
-                    if {row["item_id"] for row in rows} != existing or any(row["kind"] not in ("pen","marker") for row in rows):
+                    if {row["item_id"] for row in rows} != existing or any(row["kind"] not in (("sticky",) if sticky_touched is not None else ("pen","marker")) for row in rows):
                         error(409, f"Версия доски изменилась: {current_version}.")
                 delta = replacement
                 # Geometric rebase may remove and generate different fragment

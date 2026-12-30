@@ -136,6 +136,9 @@ function loadSession():SelfhostSession|null{
     return v;
   }catch{return null}
 }
+// Read-only account namespace for optional local display derivatives. Never
+// refresh or expose credentials merely to look up a cache key.
+export function getCachedSelfhostAccountId():string|null{return loadSession()?.user.id??null;}
 function saveSession(session:SelfhostSession|null){
   if(!session||loadSession()?.user.id!==session.user.id){documentBase=null;clearBoardJournals();}
   if(!session)localStorage.removeItem(SESSION_KEY);
@@ -638,6 +641,41 @@ export function projectStudentDocument(raw:JsonObject,baseline:JsonObject,next:J
   if(next.preview!==undefined)output.preview=next.preview;
   return output;
 }
+// parseDocument supplies these exact sticky text defaults after receiving a
+// revision. Omitted and explicit default are visually/semantically identical;
+// preserve the ACKed wire representation during owner ink writes, so merely
+// reconciling a peer stroke cannot turn every historical sticky into an edit.
+// This is not a role projection: actual edits and document metadata stay
+// intact. Never coerce null, numbers, invalid styles or unrelated fields.
+const stickyTextDefaults:JsonObject={textAlign:"left",fontWeight:"normal",fontStyle:"normal",
+  textDecoration:"none",textList:"none",lineHeight:1.45};
+function preserveStickyWireDefaults(base:JsonObject,raw:JsonObject):JsonObject{
+  if(!Array.isArray(raw.items)||"toJSON" in raw||"toJSON" in raw.items||!plainWireObject(raw))return raw;
+  // Ordinary ink-heavy boards do not allocate another item map or array.
+  let stored:Map<string,JsonObject>|undefined,items:unknown[]|undefined;
+  for(let index=0;index<raw.items.length;index++){
+    const item=raw.items[index];
+    if(!jsonObject(item)||item.kind!=="sticky"||typeof item.id!=="string"||"toJSON" in item||!plainWireObject(item))continue;
+    if(!stored){
+      const indexed=itemMap(base.items);if(!indexed)return raw;
+      stored=indexed;
+    }
+    const old=stored.get(item.id);
+    if(!old||old.kind!=="sticky")continue;
+    let next=item;
+    for(const [key,value] of Object.entries(stickyTextDefaults)){
+      if(!Object.hasOwn(old,key)&&item[key]===value){
+        if(next===item)next={...item};
+        delete next[key];
+      }else if(old[key]===value&&item[key]===undefined){
+        if(next===item)next={...item};
+        next[key]=old[key];
+      }
+    }
+    if(next!==item){(items??=raw.items.slice())[index]=next;}
+  }
+  return items?{...raw,items}:raw;
+}
 // For small edits on large native boards, reuse detached ACKed objects and
 // serialize only changed values. The conservative lower bound on full JSON
 // size guarantees that the PATCH is smaller without building the full body.
@@ -976,7 +1014,7 @@ export function selfhostStartInkPipeline(boardId:string,expectedVersion:number,d
   };
   const offer:SelfhostInkPipeline["offer"]=(raw,position,ack)=>{
     if(closed||failed||canSend&&!canSend()||pending>=socket.inkPipelineLimit()||socket.latestForeignRevision()>committed)return false;
-    const wire=canonical?projectStudentDocument(planned,canonical,raw):raw;
+    const wire=canonical?projectStudentDocument(planned,canonical,raw):preserveStickyWireDefaults(planned,raw);
     if(!wire)return false;
     const prepared=prepareSmallDocumentDelta(planned,wire,version,inkGesture);
     if(!prepared)return false;
@@ -1034,6 +1072,8 @@ export async function selfhostSaveDocument(boardId:string,expectedVersion:number
     const projected=projectStudentDocument(base.document,studentBase,document);
     if(!projected)throw new SelfhostHttpError(409,"Сверяем исходные объекты доски.");
     document=projected;
+  }else if(inkGesture&&base){
+    document=preserveStickyWireDefaults(base.document,document);
   }
   const prepared=base&&deltaSupported&&expectedVersion>0?prepareSmallDocumentDelta(base.document,document,expectedVersion,pointDeltasSupported?inkGesture:undefined):null;
   const fullBody=prepared?null:JSON.stringify({expected_version:expectedVersion,document});

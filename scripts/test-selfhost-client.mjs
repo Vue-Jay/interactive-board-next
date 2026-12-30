@@ -2068,3 +2068,85 @@ console.log("Legacy ink and erase contention: visual relay immediate, self/hover
  assert.equal((await offlineApi.selfhostReadDocument(offlineId,undefined,false)).document.items[0].points.length,2);
  console.log("Membership late partial ACK and ordinary network recovery: accepted prefix ACK retained, denied suffix not resent, same-generation offline retry remains normal.");
 }
+
+// A real parser normalization can add six optional default fields to EVERY
+// untouched sticky after the first foreign revision. Owner ink checkpoints
+// must preserve the authoritative wire representation, without discarding real
+// style changes, geometry/ink, board metadata or malformed values.
+{
+ const env=await loadSelfhost(true),api=env.api;
+ await api.selfhostLogin("teacher@example.test","test-password");
+ const id=(await api.selfhostCreateBoard("Нативная доска")).id;
+ const source=readFileSync(new URL("../src/boardModel.ts",import.meta.url),"utf8");
+ const compiled=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+ const model={};new Function("exports",compiled)(model);
+ const mark=(id,n=1)=>({id,kind:"pen",color:"#002244",weight:.01,points:Array.from({length:n},(_,i)=>({x:.1+i*.01,y:.2}))});
+ const cards=Array.from({length:12},(_,i)=>({id:`c${i}`,kind:"sticky",text:"",color:"#fff3a6",x:i*250,y:0,width:220,height:170,
+  stickerInk:Array.from({length:8},(_,j)=>mark(`p${i}-${j}`,13))}));
+ // The first card has one already persisted explicit default; the other
+ // eleven old cards omit all six. This must not rewrite either representation.
+ cards[0].fontWeight="normal";
+ const initial={version:1,title:"Нативная доска",subject:"",view:{x:0,y:0,zoom:1},background:{mode:"dots",color:"#f7f7f8",opacity:100},backgroundShared:true,items:cards};
+ let version=(await api.selfhostSaveDocument(id,0,initial)).version;
+ env.enablePointCapability();await api.selfhostReadDocument(id,undefined,false);
+ const actualModel=model.parseDocument(JSON.stringify(initial));
+ const defaults={textAlign:"left",fontWeight:"normal",fontStyle:"normal",textDecoration:"none",textList:"none",lineHeight:1.45};
+ for(const c of actualModel.items)for(const [field,value] of Object.entries(defaults))assert.equal(c[field],value);
+ const parsed=model.parseDocument(JSON.stringify(initial));
+ // Exact production parser, not a manually constructed surrogate.
+ const growing={...parsed.items[7],stickerInk:[...parsed.items[7].stickerInk,mark("new-mark")]};
+ const first={...parsed,view:{x:3,y:9,zoom:1.2},preview:"fresh-preview",items:parsed.items.map(c=>c.id===growing.id?growing:c)};
+ delete first.items[0].fontWeight; // Explicit-default -> omitted also equivalent.
+ const frozen=JSON.stringify(first);
+ assert.equal(api.diffSelfhostDocument(initial,first).items.upsert.length,12,"Reproduced production false upserts before wire preservation");
+ version=(await api.selfhostSaveDocument(id,version,first,"new-mark")).version;
+ assert.equal(JSON.stringify(first),frozen,"Projection cannot mutate local snapshot");
+ const req=env.records.findLast(r=>r.path.endsWith("/document")&&r.method==="PATCH");
+ assert.deepEqual(req.body.delta.items.upsert.map(c=>c.id),[growing.id]);
+ assert.deepEqual(req.body.delta.set.view,first.view);assert.equal(req.body.delta.set.preview,"fresh-preview");
+ const expected={...cards[7],stickerInk:growing.stickerInk};assert.deepEqual(req.body.delta.items.upsert[0],expected);
+ const saved=(await api.selfhostReadDocument(id,undefined,false)).document;
+ assert.deepEqual([...saved.items].map(c=>JSON.parse(JSON.stringify(c))),cards.map((c,i)=>i===7?expected:c));
+ // Real styles, explicit null, arbitrary values and unrelated fields remain
+ // changes: only exact known defaults are projected away. A new sticky is
+ // never normalized against a different identity. HTTP 405 fallback must use
+ // the same wire-preserved document and keep legitimate metadata.
+ const changed={...model.parseDocument(JSON.stringify(saved)),title:"New title",subject:"Real subject",preview:"second-preview",view:{x:4,y:11,zoom:1.3}};
+ changed.items[0]={...changed.items[0],textAlign:"center"};
+ changed.items[1]={...changed.items[1],fontStyle:null};
+ changed.items[2]={...changed.items[2],lineHeight:1.75};
+ changed.items[3]={...changed.items[3],textList:"disc",x:112};
+ changed.items[4]={...changed.items[4],opacity:1,locked:true};
+ changed.items[5]={...changed.items[5],fontWeight:0};
+ changed.items.push({...changed.items[6],id:"new-card"});
+ env.rejectNextNativeWrite(405);
+ version=(await api.selfhostSaveDocument(id,version,changed,"new-mark")).version;
+ const full=env.records.findLast(r=>r.path.endsWith("/document")&&r.method==="PUT").body.document;
+ assert.equal(full.title,"New title");assert.equal(full.subject,"Real subject");assert.equal(full.preview,"second-preview");assert.deepEqual(full.view,changed.view);
+ assert.equal(full.items[0].textAlign,"center");assert.equal(full.items[1].fontStyle,null);assert.equal(full.items[2].lineHeight,1.75);
+ assert.equal(full.items[3].x,112);assert.equal(full.items[3].textList,"disc");assert.equal(full.items[4].opacity,1);assert.equal(full.items[4].locked,true);assert.equal(full.items[5].fontWeight,0);
+ assert.deepEqual(full.items[6],cards[6]);assert.deepEqual(full.items.at(-1),changed.items.at(-1));
+ // Independent socket pipeline: first and successor preserve wire defaults,
+ // use compact suffix, and ACK cache remains the preserved authoritative base.
+ const piped=await loadSelfhost(true),papi=piped.api;
+ await papi.selfhostLogin("teacher@example.test","test-password");
+ const pid=(await papi.selfhostCreateBoard("Нативная доска")).id;
+ const pv=(await papi.selfhostSaveDocument(pid,0,initial)).version;
+ piped.enablePointCapability();await papi.selfhostReadDocument(pid,undefined,false);
+ const channel=papi.selfhostSubscribeBoard(pid,()=>{},()=>{});await new Promise(r=>setTimeout(r,0));
+ const ws=piped.sockets.at(-1);ws.open();ws.emit({type:"ready",version:pv,durable_ink_commits:true,ink_commit_chain:true});
+ const doc=n=>({...model.parseDocument(JSON.stringify(initial)),items:actualModel.items.map((c,i)=>i===7?{...c,stickerInk:[...c.stickerInk,mark("ink",n)]}:c)});
+ const acks=[];const stream=papi.selfhostStartInkPipeline(pid,pv,doc(1),"ink",undefined,n=>acks.push(n));assert.ok(stream);
+ assert.ok(stream.offer(doc(2),undefined,n=>acks.push(n)));
+ const writes=ws.sent.filter(f=>f.type==="ink_commit");assert.equal(writes.length,2);
+ assert.deepEqual(writes[0].delta.items.upsert.map(c=>c.id),["c7"]);
+ assert.ok(writes[1].delta.items.point_edits?.length===1);
+ for(let i=0;i<2;i++)ws.emit({type:"ink_commit_ack",request_id:writes[i].request_id,version:pv+i+1});
+ assert.equal((await stream.done).version,pv+2);assert.deepEqual(acks,[pv+1,pv+2]);
+ const third=papi.selfhostStartInkPipeline(pid,pv+2,doc(3),"ink",undefined,n=>acks.push(n));assert.ok(third);
+ const thirdWrite=ws.sent.filter(f=>f.type==="ink_commit").at(-1);
+ assert.ok(thirdWrite.delta.items.point_edits?.length===1,"Remapped canonical defaults cannot poison ACK cache");
+ ws.emit({type:"ink_commit_ack",request_id:thirdWrite.request_id,version:pv+3});assert.equal((await third.done).version,pv+3);
+ channel();await Promise.resolve();
+ console.log("Owner sticky wire defaults: exact 12-card parser reproduction reduced to one actual upsert; HTTP/full fallback and chained socket ACK preserve all real edits and authoritative style presence.");
+}

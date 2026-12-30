@@ -1,6 +1,7 @@
 import { isRemoteBackendEnabled, remoteAssetExists, remoteAssetRequest } from "./backend";
-import { selfhostAssetExists, selfhostDownloadAsset, selfhostUploadAsset } from "./selfhostApi";
+import { selfhostAssetExists, selfhostDownloadAsset, selfhostUploadAsset, getCachedSelfhostAccountId } from "./selfhostApi";
 import type { DocumentData } from "./boardModel";
+import { makePreviewIdentity, persistentDisplayPreviewCache } from "./displayPreviewCache";
 
 const DB_NAME = "lesson-board.assets.v1";
 const STORE = "assets";
@@ -167,18 +168,19 @@ export async function putAsset(id: string, blob: Blob, boardId: string, localOnl
   }
   // A restored backup already contains stored bytes. Avoid another lossy encode.
   if (!preserveBytes) blob = await optimizeImage(blob);
-  if (localOnly) { await putLocalAsset(assetPath(boardId, id), blob); return blob.type; }
+  if (localOnly) { await putLocalAsset(assetPath(boardId, id), blob); invalidateDisplayAsset(boardId,id);return blob.type; }
   if (blob.size > 50 * 1024 * 1024 || !(blob.type.startsWith("image/") || blob.type === "application/pdf")) {
     throw new Error("Нужно изображение или PDF размером до 50 МБ");
   }
   const path = assetPath(boardId, id);
   if (selfhost) await selfhostUploadAsset(boardId,id,blob);
   else if (isRemoteBackendEnabled()) await remoteAssetRequest(path, blob);
-  else { await putLocalAsset(id, blob); return blob.type; }
+  else { await putLocalAsset(id, blob); invalidateDisplayAsset(boardId,id);return blob.type; }
   synchronized.add(assetSyncKey(boardId,id,selfhost));
   rememberAsset(path, blob);
   // A full browser cache must not turn a successful upload into an error.
   await putLocalAsset(path, blob).catch(() => {});
+  invalidateDisplayAsset(boardId,id);
   return blob.type;
 }
 
@@ -329,6 +331,33 @@ function rememberDisplayPreview(key:string,pending:Promise<Blob|null>,blob:Blob)
   }
 }
 
+// Selfhost preview RAM and persistent keys are account-scoped. The original
+// getAsset path remains the authority boundary and is always consulted before
+// reading a persistent derivative. Account change cancels in-flight preview
+// jobs and optional writes, instead of reusing another account's RAM entry.
+let lastDisplayAccount:string|null|undefined;
+const persistentWriteCancellations=new Map<string,Set<DisplayCancellation>>();
+function removeDisplayRam(key:string){const old=displayPreviews.get(key);if(old){displayPreviews.delete(key);displayPreviewBytes-=old.bytes;}}
+function clearSelfhostDisplayRam(){
+  for(const key of displayPreviews.keys())if(key.startsWith("@selfhost/"))removeDisplayRam(key);
+  for(const [key,job] of pendingDisplayPreviews)if(key.startsWith("@selfhost/")){pendingDisplayPreviews.delete(key);cancelDisplayWork(job.cancellation);}
+  for(const cs of persistentWriteCancellations.values())for(const c of cs)cancelDisplayWork(c);
+}
+function displayAccount():string|null{
+  const value=getCachedSelfhostAccountId();const account=value&&/^[A-Za-z0-9_-]{1,160}$/.test(value)?value:null;
+  if(lastDisplayAccount!==account){lastDisplayAccount=account;clearSelfhostDisplayRam();}
+  return account;
+}
+function invalidateDisplayAsset(boardId:string,id:string){
+  const path=assetPath(boardId,id);const matching=(key:string)=>key===path||key.startsWith("@selfhost/")&&key.endsWith("/"+path);
+  for(const key of displayPreviews.keys())if(matching(key))removeDisplayRam(key);
+  for(const [key,job] of pendingDisplayPreviews)if(matching(key)){pendingDisplayPreviews.delete(key);cancelDisplayWork(job.cancellation);}
+  for(const c of persistentWriteCancellations.get(path)??[])cancelDisplayWork(c);
+}
+function trackPersistentWrite(path:string,cancellation:DisplayCancellation,pending:Promise<void>|null){
+  if(!pending)return;let cs=persistentWriteCancellations.get(path);if(!cs){cs=new Set();persistentWriteCancellations.set(path,cs);}cs.add(cancellation);
+  const held=cs;void pending.finally(()=>{held.delete(cancellation);if(held.size===0&&persistentWriteCancellations.get(path)===held)persistentWriteCancellations.delete(path);});
+}
 function subscribeDisplayPreview(key:string,job:DisplayPreviewJob,signal?:AbortSignal):Promise<Blob|null>{
   // Existing no-signal callers rely on exact pending Promise identity.
   if(!signal){job.keepAlive=true;return job.pending;}
@@ -448,7 +477,11 @@ async function decodeDisplayPreview(blob:Blob,cancellation:DisplayCancellation):
 export function getDisplayAsset(id:string,boardId:string,signal?:AbortSignal):Promise<Blob|null>{
   if(signal?.aborted)return Promise.resolve(null);
   if(isDemoBoard(boardId))return getAsset(id,boardId);
-  const key=boardId+"/"+id;
+  let path:string;try{path=assetPath(boardId,id);}catch(error){return Promise.reject(error);}
+  const selfhost=usesSelfhostAssets(boardId),account=selfhost?displayAccount():null;
+  // Without a current account namespace, do not consult any derivative cache.
+  if(selfhost&&!account)return getAsset(id,boardId);
+  const key=selfhost?"@selfhost/"+account+"/"+path:path;
   const existing=displayPreviews.get(key);
   if(existing){displayPreviews.delete(key);displayPreviews.set(key,existing);return existing.pending;}
   const inFlight=pendingDisplayPreviews.get(key);
@@ -457,13 +490,22 @@ export function getDisplayAsset(id:string,boardId:string,signal?:AbortSignal):Pr
   const pending=displayWorkSlots.run(cancellation,async()=>{
     // The original load is shared with getAsset consumers. Never abort that
     // shared fetch, delete cached bytes or modify the original attachment.
+    const current=()=>!cancellation.cancelled&&(!selfhost||usesSelfhostAssets(boardId)&&getCachedSelfhostAccountId()===account);
     const blob=await getAsset(id,boardId);
-    if(cancellation.cancelled)return null;
+    if(!current())return null;
     if(!blob||!["image/jpeg","image/png","image/webp"].includes(blob.type)||typeof createImageBitmap!=="function")return blob;
     const small=await isSmallDisplayRaster(blob);
-    if(cancellation.cancelled)return null;
+    if(!current())return null;
     if(small)return blob;
-    return displayDecodeSlots.run(cancellation,()=>decodeDisplayPreview(blob,cancellation));
+    // Hash only large display candidates, never small originals or PDFs. The
+    // exact original Blob was already returned by getAsset above.
+    const identity=account?await makePreviewIdentity(account,boardId,id,blob,current):null;
+    if(!current())return null;
+    if(identity){const cached=await persistentDisplayPreviewCache.load(identity,current);if(!current())return null;if(cached)return cached;}
+    const preview=await displayDecodeSlots.run(cancellation,()=>decodeDisplayPreview(blob,cancellation));
+    if(!current())return null;
+    if(identity&&preview&&preview!==blob)trackPersistentWrite(path,cancellation,persistentDisplayPreviewCache.schedule(identity,preview,current));
+    return preview;
   });
   const job:DisplayPreviewJob={pending,cancellation,consumers:0,keepAlive:false};
   pendingDisplayPreviews.set(key,job);
