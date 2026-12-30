@@ -76,7 +76,9 @@ export function previewPruneKeys(entries:{key:string;value:unknown}[],incoming:P
 
 export class PersistentDisplayPreviewCache{
   private writes=new Set<string>();
-  constructor(private readonly storage:PreviewStorage,private readonly now:()=>number=()=>Date.now()){}
+  private readonly storage:PreviewStorage;
+  private readonly now:()=>number;
+  constructor(storage:PreviewStorage,now:()=>number=()=>Date.now()){this.storage=storage;this.now=now;}
   async load(identity:PreviewIdentity,isCurrent:()=>boolean):Promise<Blob|null>{
     try{if(!isCurrent())return null;const value=await this.storage.get(identity.key);if(!isCurrent())return null;if(value==null)return null;
       if(!structurallyValid(value)||value.key!==identity.key||value.account!==identity.account||value.board!==identity.board||value.asset!==identity.asset||value.originalSha256!==identity.originalSha256||value.originalBytes!==identity.originalBytes||value.originalMime!==identity.originalMime||!await validWebpPreview(value.preview)){
