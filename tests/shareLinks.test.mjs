@@ -14,6 +14,7 @@ function load(name, globals) {
     exports, URL, URLSearchParams, ...globals,
     require: path => path === './selfhostApi'
       ? { isSelfhostBackendEnabled: () => false, ...globals.selfhost }
+      : path === './nativeChannel' ? load('nativeChannel', globals)
       : requireModule?.(path),
   });
   return exports;
@@ -129,7 +130,7 @@ test('invitation URL grants an entry route; direct board URL requires membership
 
 test('production aliases always generate canonical HTTPS board and invitation URLs', () => {
   for (const origin of ['https://lektrus.ru', 'http://lektrus.ru', 'https://www.lektrus.ru',
-    'https://lectrus.ru', 'https://www.lectrus.ru', 'https://lektrus-vuejay.msk1.amvera.tech']) {
+    'https://lektrus-vuejay.msk1.amvera.tech']) {
     const { window } = browser(origin + '/app');
     const api = load('shareLinks', { window, require: () => ({}) });
     assert.equal(api.boardShareUrl(token), 'https://lektrus.ru/join/' + token);
@@ -140,14 +141,37 @@ test('production aliases always generate canonical HTTPS board and invitation UR
   assert.equal(api.boardShareUrl(token), 'http://localhost:5173/join/' + token);
 });
 
-test('only the trial build on lectrus.ru keeps its own domain in board links', () => {
-  for (const [origin, expected] of [['https://lectrus.ru', 'https://lectrus.ru'],
-    ['https://www.lektrus.ru', 'https://lektrus.ru'], ['https://www.lectrus.ru', 'https://lektrus.ru']]) {
-    const { window } = browser(origin + '/app');
-    const api = load('shareLinks', { window, require: () => ({}), __LEKTRUS_KEEP_TRIAL_ORIGIN__: true });
-    assert.equal(api.boardShareUrl(token), expected + '/join/' + token);
-    assert.equal(api.boardDirectUrl(boardId), expected + '/board/' + boardId);
+test('exact test hosts stay isolated independently of the web build flag', () => {
+  for (const trialFlag of [false, true]) {
+    for (const [origin, expected] of [['https://lectrus.ru', 'https://lectrus.ru'],
+      ['https://www.lektrus.ru', 'https://lektrus.ru'], ['https://www.lectrus.ru', 'https://lectrus.ru']]) {
+      const { window } = browser(origin + '/app');
+      const api = load('shareLinks', { window, require: () => ({}), __LEKTRUS_KEEP_TRIAL_ORIGIN__: trialFlag });
+      assert.equal(api.boardShareUrl(token), expected + '/join/' + token);
+      assert.equal(api.boardDirectUrl(boardId), expected + '/board/' + boardId);
+    }
   }
+});
+
+test('isolated Beget APK and web routes never accept stable deep links', () => {
+  for (const [origin, begetApk] of [['https://localhost', true], ['https://lectrus.ru', false], ['https://www.lectrus.ru', false]]) {
+    const {window}=browser(origin+'/app');
+    const globals={window,__LEKTRUS_BEGET_APK__:begetApk,require:()=>({})};
+    const api=load('shareLinks',globals);
+    const routes=load('routes',globals);
+    assert.equal(api.boardShareUrl(token),`https://lectrus.ru/join/${token}`);
+    assert.equal(api.boardDirectUrl(boardId),`https://lectrus.ru/board/${boardId}`);
+    for(const path of [`/join/${token}`,`/board/${boardId}`]) {
+      assert.equal(routes.nativeBoardUrl(path),`ru.lektrus.board.beget://${path.slice(1)}`);
+      assert.equal(routes.nativeBoardPath(routes.nativeBoardUrl(path)),path);
+      assert.equal(routes.nativeBoardPath('https://lectrus.ru'+path),path);
+      assert.equal(routes.nativeBoardPath('https://lektrus.ru'+path),null);
+      assert.equal(routes.nativeBoardPath('ru.lektrus.board://'+path.slice(1)),null);
+    }
+  }
+  const routes=load('routes',{});
+  assert.equal(routes.nativeBoardPath(`https://lectrus.ru/board/${boardId}`),null);
+  assert.equal(routes.nativeBoardPath(`ru.lektrus.board.beget://board/${boardId}`),null);
 });
 
 test('invitation copying works on HTTP LAN even without navigator.clipboard', async () => {
