@@ -129,7 +129,11 @@ def disjoint_sticky_candidate(delta,gesture,history,current,diagnostics=None):
         # since expected version. Reject missing or locked existing card.
         old=item_map(current['items']).get(key)
         if old is None or old.get('kind')!='sticky' or old.get('locked',False) is not False:return reject("missing_locked_or_wrong_card")
-        old_ink=item_map(old.get('stickerInk'))
+        # An untouched sticky is canonically stored without stickerInk.
+        # Only absence is the empty list; explicit null or malformed data
+        # still fail closed through item_map.
+        before=old.get('stickerInk',[])
+        old_ink=item_map(before)
         replacement={'items':changes} # stale preview/view never overwrites current metadata
         if edit is not None:
             # Exact expansion validates stroke identity, count, finite points,
@@ -142,7 +146,7 @@ def disjoint_sticky_candidate(delta,gesture,history,current,diagnostics=None):
             # Single append only: new gesture not previously in card, no other
             # old mark changes/removals/metadata. Full erase remains strict CAS.
             if not _same_card_fields(old,new):return reject("card_fields_differ")
-            before,after=old['stickerInk'],new.get('stickerInk')
+            after=new.get('stickerInk')
             if not isinstance(after,list) or len(after)!=len(before)+1:return reject("append_count")
             if not _json_equal(after[:-1],before):return reject("append_prefix_changed")
             mark=after[-1]

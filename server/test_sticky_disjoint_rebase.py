@@ -34,6 +34,39 @@ class DisjointStickyTests(unittest.TestCase):
             self.assertEqual(nested(result,'L'),nested(before,'L'))
             self.assertEqual(nested(result,'B'),nested(before,'B'))
         self.assertEqual(self.current,before)
+    def test_first_mark_on_absent_sticker_ink_is_disjoint_only(self):
+        # The normal board parser omits stickerInk on an untouched card.
+        old=nested(self.current,'A')
+        old.pop('stickerInk')
+        mark=stroke('first')
+        patch=upsert({**old,'stickerInk':[mark]})
+        before=deepcopy(self.current)
+        detail={}
+        accepted=disjoint_sticky_candidate(patch,'first',self.chain,self.current,detail)
+        self.assertEqual(accepted,patch)
+        self.assertEqual(detail,{})
+        result=apply_delta(self.current,accepted)
+        self.assertEqual(nested(result,'A'),{**old,'stickerInk':[mark]})
+        self.assertEqual(nested(result,'B'),nested(before,'B'))
+        self.assertEqual(self.current,before)
+        self.assertNotIn('stickerInk',old)
+        self.assertIsNone(self.decide(suffix('A','first'),'first'))
+        # No widening for explicit null, malformed, duplicate or wrong target,
+        # forged fields, locked card or same-card committed edits.
+        for invalid in (None,False,{},'bad',[{}],[stroke('x'),stroke('x')]):
+            old['stickerInk']=invalid
+            self.assertIsNone(self.decide(patch,'first'),invalid)
+        old.pop('stickerInk')
+        for bad,gesture in ((upsert({**old,'id':'missing','stickerInk':[mark]}),'first'),
+                            (upsert({**old,'stickerInk':[mark,mark]}),'first'),
+                            (upsert({**old,'text':'forged','stickerInk':[mark]}),'first'),
+                            (patch,'wrong')):
+            self.assertIsNone(self.decide(bad,gesture))
+        old['locked']=True
+        self.assertIsNone(self.decide(upsert({**old,'stickerInk':[mark]}),'first'))
+        old['locked']=False
+        self.assertIsNone(disjoint_sticky_candidate(patch,'first',[patch],self.current))
+
     def test_target_changed_and_incomplete_history_fail_closed(self):
         for peer in (suffix('A','a'),suffix('A','historicA'),upsert({**nested(self.base,'A'),'x':25}),
                      {'items':{'remove':['A']}},upsert({**nested(self.base,'A'),'locked':True}),
