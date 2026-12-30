@@ -1474,17 +1474,27 @@ try{
  await key("KeyA",true);
  await wait('document.querySelectorAll(".board-object.selected").length>0',"Select all for notice regression");
  await key("KeyC",true);
- const noticeSelector=".board-system-notice";
+ const noticeSelector=".board-system-notice[role=status]";
  await wait(`document.querySelector('${noticeSelector}')?.textContent.includes('Скопировано объектов')`,"Copy notice did not appear");
  const compactNotice=await evaluate(`(() => {const el=document.querySelector('${noticeSelector}');const r=el.getBoundingClientRect();return {height:r.height,width:r.width,top:getComputedStyle(el).top,bottom:getComputedStyle(el).bottom}})()`);
  assert.ok(compactNotice.height<100&&compactNotice.width<=380,JSON.stringify(compactNotice));
  await evaluate(`(() => {window.firstNotice=document.querySelector('${noticeSelector}');return true})()`);
+ // The visible fade lasts 240ms. Polling over CDP can miss that entire
+ // interval while the renderer is busy; retain the actual rendered
+ // intermediate opacity in this browser (not a simulated CSS state).
+ await evaluate(`(()=>{window.noticeFadeSample=null;let replacement=null;
+  const sample=()=>{const el=document.querySelector('${noticeSelector}');
+   if(el&&el!==window.firstNotice){replacement=el;const opacity=Number(getComputedStyle(el).opacity);
+    if(opacity>0&&opacity<1){window.noticeFadeSample={opacity,at:performance.now()};return;}
+   }else if(!el&&replacement)return;
+   requestAnimationFrame(sample);
+  };requestAnimationFrame(sample);return true})()`);
  await delay(1700);
  await key("KeyC",true);
  await wait(`document.querySelector('${noticeSelector}')!==window.firstNotice&&!!document.querySelector('${noticeSelector}')`,"Identical new notice did not restart its lifetime");
  await delay(1500);
  assert.ok(await evaluate(`!!document.querySelector('${noticeSelector}')`),"Previous timer removed the replacement notice");
- await wait(`(() => {const e=document.querySelector('${noticeSelector}');return e&&Number(getComputedStyle(e).opacity)<1&&Number(getComputedStyle(e).opacity)>0})()`,"Notice did not fade",2000);
+ await wait("!!window.noticeFadeSample", "Notice did not fade",2000);
  await wait(`!document.querySelector('${noticeSelector}')`,"Notice did not auto-dismiss",1000);
  await key("KeyC",true);
  await wait(`!!document.querySelector('${noticeSelector}')`,"Notice did not reappear");
