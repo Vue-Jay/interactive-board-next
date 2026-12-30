@@ -1,3 +1,4 @@
+import {captureTouchTapClock,touchTapWithin,type TouchTapClock} from "./touchTapTiming";
 import {useBoardMotion} from "./useBoardMotion";
 import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector} from "./boardConnectorProjection";
 import LektrusChemistryCollectionAction from "./LektrusChemistryCollectionAction";
@@ -1103,7 +1104,7 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
   const selectionTap=useRef<{id:number;x:number;y:number;index:number|null;cancelled:boolean}|null>(null);
   const editBlankTap=useRef<{id:number;x:number;y:number;cancelled:boolean}|null>(null);
   const selectionContacts=useRef(new Set<number>());
-  const pointDoubleTap=useRef<{index:number;at:number;x:number;y:number}|null>(null);
+  const pointDoubleTap=useRef<{index:number;clock:TouchTapClock;x:number;y:number}|null>(null);
   const ignoreNativeDoubleClickUntil=useRef(0);
   if(item.scienceMechanics||item.scienceOptics||item.scienceCircuit)
     return <LektrusPhysicalBoardView item={item} physicalPreviews={physicalPreviews} editable={!!onPhysicalPartMove}
@@ -1403,15 +1404,15 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
           if(stayed&&!tap.cancelled&&selectionContacts.current.size<=1){
             event.preventDefault();event.stopPropagation();
             if(tap.index!==null){
-              const previous=pointDoubleTap.current,now=Date.now();
+              const previous=pointDoubleTap.current,clock=captureTouchTapClock(event);
               if(event.pointerType==="touch"&&onRemovePoint&&purpose==="geometry"&&
-                  previous?.index===tap.index&&now-previous.at<420&&
+                  previous?.index===tap.index&&touchTapWithin(previous.clock,clock,420)&&
                   Math.hypot(previous.x-event.clientX,previous.y-event.clientY)<26){
                 pointDoubleTap.current=null;
-                ignoreNativeDoubleClickUntil.current=now+650;
+                ignoreNativeDoubleClickUntil.current=Date.now()+650;
                 onRemovePoint(tap.index);
               }else{
-                pointDoubleTap.current=event.pointerType==="touch"?{index:tap.index,at:now,x:event.clientX,y:event.clientY}:null;
+                pointDoubleTap.current=event.pointerType==="touch"?{index:tap.index,clock,x:event.clientX,y:event.clientY}:null;
                 onPickPoint(tap.index);
               }
             }else if(onCreateAndPickPoint){
@@ -1819,9 +1820,9 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
             cleanup();
             if(onPointMoveEnd){setLiveVertex(null);if(!cancelled&&didMove&&lastPosition)onPointMoveEnd(i,lastPosition.x,lastPosition.y);}
             if(!cancelled&&!didMove&&ev.pointerType==="touch"&&onRemovePoint&&(purpose==="geometry"||isCoordinatePointGraph(item))){
-              const previous=pointDoubleTap.current,now=Date.now();
-              pointDoubleTap.current={index:i,at:now,x:ev.clientX,y:ev.clientY};
-              if(previous?.index===i&&now-previous.at<420&&Math.hypot(previous.x-ev.clientX,previous.y-ev.clientY)<26){
+              const previous=pointDoubleTap.current,clock=captureTouchTapClock(ev);
+              pointDoubleTap.current={index:i,clock,x:ev.clientX,y:ev.clientY};
+              if(previous?.index===i&&touchTapWithin(previous.clock,clock,420)&&Math.hypot(previous.x-ev.clientX,previous.y-ev.clientY)<26){
                 pointDoubleTap.current=null;
                 ignoreNativeDoubleClickUntil.current=Date.now()+650;
                 ev.preventDefault();ev.stopPropagation();onRemovePoint(i);return;
@@ -2598,7 +2599,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [boardGeometryMode,setBoardGeometryMode]=useState<{id:string;mode:BoardGeometryMode;selected:number[];source:readonly BoardGeometryPoint[]}|null>(null);
   const [boardGeometryError,setBoardGeometryError]=useState("");
   const geometryCanvasTouch=useRef<{pointer:number;id:string;x:number;y:number}|null>(null);
-  const lastGeometryCanvasTap=useRef<{id:string;x:number;y:number;time:number}|null>(null);
+  const lastGeometryCanvasTap=useRef<{id:string;x:number;y:number;clock:TouchTapClock}|null>(null);
   const coordinateDoubleTapUntil=useRef(0);
   const [scienceEditorItem,setScienceEditorItem]=useState<Item|null>(null);
   const provisionalChemistryBoards=useRef(new Set<string>());
@@ -12147,9 +12148,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               geometryCanvasTouch.current=null;
               if(e.pointerType==="touch"&&!pinchState.current&&touchPoints.current.size<=1&&
                   Math.hypot(e.clientX-canvasTap.x,e.clientY-canvasTap.y)<15){
-                const previous=lastGeometryCanvasTap.current,now=Date.now();
-                lastGeometryCanvasTap.current={id:canvasTap.id,x:e.clientX,y:e.clientY,time:now};
-                if(previous?.id===canvasTap.id&&now-previous.time<420&&
+                const previous=lastGeometryCanvasTap.current,clock=captureTouchTapClock(e);
+                lastGeometryCanvasTap.current={id:canvasTap.id,x:e.clientX,y:e.clientY,clock};
+                if(previous?.id===canvasTap.id&&touchTapWithin(previous.clock,clock,420)&&
                   Math.hypot(previous.x-e.clientX,previous.y-e.clientY)<27){
                   lastGeometryCanvasTap.current=null;
                   const target=itemsRef.current.find(it=>it.id===canvasTap.id);

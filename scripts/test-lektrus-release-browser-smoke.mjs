@@ -1252,11 +1252,27 @@ try{
  await doubleClick(await svgPoint("qa-line",lineVertex.x,lineVertex.y));
  await wait('document.querySelectorAll(\'[data-object="qa-line"] .graph-point\').length===2',"Number line point was not deleted");
  await call("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:5});
- const doubleTap=async p=>{for(let i=0;i<2;i++){
-  await call("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:p.x,y:p.y,id:1}]});
-  await call("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
-  if(i===0)await delay(90);
- }};
+ // The CDP touch ACK can wait for a busy renderer. Schedule the real
+ // input pairs, rather than awaiting each ACK and making a one-second
+ // gesture that was intended to be a double tap.
+ await evaluate(`(()=>{window.__qaCoordinateTapUps=[];window.addEventListener("pointerup",e=>{if(e.pointerType==="touch")window.__qaCoordinateTapUps.push(e.timeStamp)},true);return true})()`);
+ const doubleTap=async p=>{
+  await evaluate("window.__qaCoordinateTapUps=[]");
+  const replies=[];
+  for(let i=0;i<2;i++){
+   replies.push(call("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:p.x,y:p.y,id:1}]}));
+   // A fingertip press has nonzero duration. Space physical events while
+   // ACKs are outstanding; never turn a quick tap into a serialized wait.
+   await delay(40);
+   replies.push(call("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]}));
+   if(i===0)await delay(90);
+  }
+  await Promise.all(replies);
+  const times=await evaluate("window.__qaCoordinateTapUps");
+  assert.equal(times.length,2,"Both real touch releases must reach the board");
+  assert.ok(times[1]>times[0]&&times[1]-times[0]<420,
+    "CDP did not deliver a real double tap: "+JSON.stringify(times));
+ };
  await doubleTap(await svgPoint("qa-plane",planeCenter-2.3*planeStep,planeHeight/2-1.23*planeStep));
  await wait('document.querySelectorAll(\'[data-object="qa-plane"] .graph-point\').length===1',"Double tap did not add a coordinate point");
  await delay(700); // separate gestures, including the browser's native double-click suppression
