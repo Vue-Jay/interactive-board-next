@@ -24,7 +24,7 @@ for (const name of ["@capacitor/core","@capacitor/android","@capacitor/ios"]) {
   assert.ok(pkg.dependencies[name], "Missing mobile runtime: " + name);
 }
 assert.ok(pkg.devDependencies["@capacitor/cli"]);
-assert.match(config, /appId:\s*"ru\.lektrus\.board"/);
+assert.match(config, /appId:\s*begetAndroid \? "ru\.lektrus\.board\.beget" : "ru\.lektrus\.board"/);
 assert.match(config, /webDir:\s*"dist"/);
 assert.match(config, /SystemBars:\s*\{\s*insetsHandling:\s*"disable"/);
 assert.doesNotMatch(config, /server:\s*\{\s*url:/);

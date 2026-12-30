@@ -1,3 +1,4 @@
+import {NATIVE_PUBLIC_ORIGIN} from "./nativeChannel";
 import { isRemoteBackendEnabled, remoteRequest } from "./backend";
 import { isSelfhostBackendEnabled, selfhostRequest } from "./selfhostApi";
 import type { BoardSummary } from "./boardStore";
@@ -190,7 +191,7 @@ function boardLinkOrigin() {
   const origin = window.location.origin;
   if (typeof __LEKTRUS_KEEP_TRIAL_ORIGIN__ !== "undefined" && __LEKTRUS_KEEP_TRIAL_ORIGIN__ && origin === "https://lectrus.ru") return origin;
   if (origin === "https://localhost" || origin === "capacitor://localhost" ||
-      (window.location.protocol === "capacitor:" && window.location.hostname === "localhost")) return "https://lektrus.ru";
+      (window.location.protocol === "capacitor:" && window.location.hostname === "localhost")) return NATIVE_PUBLIC_ORIGIN;
   return /^https?:\/\/(?:lektrus\.ru|www\.lektrus\.ru|lectrus\.ru|www\.lectrus\.ru|lektrus-vuejay\.msk1\.amvera\.tech)$/i.test(origin)
     ? "https://lektrus.ru" : origin;
 }

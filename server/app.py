@@ -45,7 +45,7 @@ import attachment_approvals as approvals
 from board_visits import make_visit_router
 from feedback_mail import run_feedback_mail
 from telegram_editor import telegram_enabled, run_telegram_editor, make_telegram_router
-from android_updates import router as android_updates_router, run_android_release_mirror
+from android_updates import router as android_updates_router, run_android_release_mirror, android_release_mirror_enabled
 
 ISSUER = "lektrus-selfhost"
 AUDIENCE = "lektrus"
@@ -213,7 +213,7 @@ async def lifespan(app: FastAPI):
             telegram_task = asyncio.create_task(run_telegram_editor(app.state.pool))
         # Only the dedicated persistent release cache is proactively populated.
         # Ordinary local/test API instances do not poll the public release host.
-        if os.getenv("LEKTRUS_ANDROID_RELEASE_DIR", "").strip():
+        if android_release_mirror_enabled():
             android_mirror_task = asyncio.create_task(run_android_release_mirror())
         from share_links import run_guest_cleanup
         guest_cleanup_task = asyncio.create_task(run_guest_cleanup(app.state.pool))

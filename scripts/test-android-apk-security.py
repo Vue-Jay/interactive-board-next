@@ -5,12 +5,14 @@ import subprocess
 import sys
 import zipfile
 
-apk, aapt = sys.argv[1:]
+apk, aapt = sys.argv[1:3]
+package = sys.argv[3] if len(sys.argv)>3 else "ru.lektrus.board"
+assert package in ("ru.lektrus.board","ru.lektrus.board.beget")
 def dump(*args):
     return subprocess.check_output([aapt, "dump", *args], text=True)
 permissions = set(re.findall(r"^uses-permission(?:-sdk-23)?: name='([^']+)'", dump("permissions", apk), re.M))
 required = {"android.permission.INTERNET", "android.permission.REQUEST_INSTALL_PACKAGES"}
-allowed = required | {"ru.lektrus.board.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
+allowed = required | {package + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
 assert required <= permissions <= allowed, f"Unexpected signed APK permissions: {permissions}"
 def manifest_elements(tree):
     """Read direct attributes of each aapt element, never a descendant's."""
@@ -49,7 +51,7 @@ def string_value(attrs, name, expected):
     assert re.match(r'^"' + re.escape(expected) + r'"(?:\s|$)', value), (name, value)
 
 
-def verify_manifest(tree):
+def verify_manifest(tree, expected_package="ru.lektrus.board"):
     elements = manifest_elements(tree)
     apps = [attrs for _, tag, attrs in elements if tag == "application"]
     assert len(apps) == 1, "Expected exactly one application"
@@ -61,7 +63,7 @@ def verify_manifest(tree):
     providers = [attrs for _, tag, attrs in elements if tag == "provider"]
     updater = [p for p in providers if p.get("android:name", "").startswith('"androidx.core.content.FileProvider"')]
     assert len(updater) == 1, "Expected exactly one updater FileProvider"
-    string_value(updater[0], "authorities", "ru.lektrus.board.fileprovider")
+    string_value(updater[0], "authorities", expected_package + ".fileprovider")
     boolean(updater[0], "exported", False)
     boolean(updater[0], "grantUriPermissions", True)
 
@@ -100,11 +102,19 @@ def manifest_self_test():
 
 manifest_self_test()
 manifest = dump("xmltree", apk, "AndroidManifest.xml")
-verify_manifest(manifest)
+verify_manifest(manifest, package)
+assert re.search(r'\bA: package="'+re.escape(package)+r'"', manifest), "Wrong package"
+for _,tag,attrs in manifest_elements(manifest):
+    if tag=="data" and "android:scheme" in attrs:
+        string_value(attrs,"scheme",package)
+security=dump("xmltree", apk, "res/xml/network_security_config.xml")
+assert ("lectrus.ru" if package.endswith(".beget") else "lektrus.ru") in security
+assert ("lektrus.ru" if package.endswith(".beget") else "lectrus.ru") not in security
+assert not re.search(r'cleartextTrafficPermitted[^\n]*0xffffffff',security)
 with zipfile.ZipFile(apk) as z:
     assert z.testzip() is None, "Damaged APK ZIP entry"
     config = json.loads(z.read("assets/capacitor.config.json"))
-    assert config["appId"] == "ru.lektrus.board"
+    assert config["appId"] == package
     server = config.get("server", {})
     assert server.get("androidScheme") == "https"
     assert not server.get("url") and not server.get("allowNavigation") and not server.get("cleartext")

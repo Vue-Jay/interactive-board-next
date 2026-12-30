@@ -2,15 +2,17 @@
 // Keep autonomous QA separate from the real, self-hosted Lektrus service.
 import { spawnSync } from 'node:child_process';
 
+const beget = process.env.LEKTRUS_ANDROID_BEGET === 'true';
 const offline = process.env.VITE_LEKTRUS_LOCAL_TEST === 'true';
 const env = {
   ...process.env,
   LEKTRUS_NATIVE_BUILD: 'true',
   VITE_LEKTRUS_BACKEND: offline ? '' : 'selfhost',
-  VITE_LEKTRUS_API_ORIGIN: offline ? '' : (process.env.VITE_LEKTRUS_API_ORIGIN || 'https://lektrus.ru'),
+  VITE_LEKTRUS_API_ORIGIN: offline ? '' : (process.env.VITE_LEKTRUS_API_ORIGIN || (beget ? 'https://lectrus.ru' : 'https://lektrus.ru')),
   VITE_SUPABASE_URL: '',
   VITE_SUPABASE_ANON_KEY: '',
 };
+if (beget && (offline || env.VITE_LEKTRUS_API_ORIGIN !== "https://lectrus.ru")) throw new Error("Beget APK requires exact test origin.");
 if (!offline) {
   const origin = new URL(env.VITE_LEKTRUS_API_ORIGIN);
   if (origin.origin !== env.VITE_LEKTRUS_API_ORIGIN || origin.protocol !== 'https:' ||

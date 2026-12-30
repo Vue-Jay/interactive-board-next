@@ -1,3 +1,4 @@
+import { NATIVE_LINK_SCHEME } from "./nativeChannel";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState } from "react";
 import {PwaInstallOffer} from "./PwaInstallOffer";
 import {useAdminInvisiblePreference} from "./adminInvisiblePreference";
@@ -424,7 +425,7 @@ export default function App() {
         const processNativeUrl=async(url:string)=>{
           if(acceptBoardUrl(url))return false;
           // A board invitation is not an authentication callback.
-          try {const parsed=new URL(url);if(parsed.protocol!=="ru.lektrus.board:"||parsed.hostname!=="auth"||parsed.pathname!=="/confirmed")return false;}
+          try {const parsed=new URL(url);if(parsed.protocol!==NATIVE_LINK_SCHEME+":"||parsed.hostname!=="auth"||parsed.pathname!=="/confirmed")return false;}
           catch{return false;}
           return processConfirmation(url);
         };

@@ -23,6 +23,13 @@ install -d -m 0700 -o lektrus -g lektrus /data/assets
 if ! install -d -m 0700 -o lektrus -g lektrus /data/android-releases; then
   echo "Android APK cache unavailable" >&2
 fi
+# The exact Beget migration/trial origin uses a separate APK channel. Never
+# expose the production mirror from this test deployment or mix its files.
+if [[ "${LEKTRUS_PUBLIC_ORIGIN:-}" == "https://lectrus.ru" ]]; then
+  if ! install -d -m 0700 -o lektrus -g lektrus /data/android-beget-releases; then
+    echo "Beget Android APK cache unavailable" >&2
+  fi
+fi
 # Only generated public build files are copied here, never user assets. An
 # unavailable/full cache must not prevent the new application from starting.
 if install -d -m 0700 -o lektrus -g lektrus /data/web-releases; then

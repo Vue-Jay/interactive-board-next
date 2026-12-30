@@ -17,8 +17,10 @@ from urllib.request import Request, urlopen
 
 OUT = Path('artifacts/android-login')
 OUT.mkdir(parents=True, exist_ok=True)
-PACKAGE = 'ru.lektrus.board'
+PACKAGE = os.environ.get('LEKTRUS_ANDROID_PACKAGE','ru.lektrus.board')
+assert PACKAGE in ('ru.lektrus.board','ru.lektrus.board.beget')
 MODE = os.environ.get('LEKTRUS_ANDROID_LOGIN_MODE', 'production')
+assert PACKAGE != 'ru.lektrus.board.beget' or MODE == 'ui'
 assert MODE in ('production', 'ui'), 'Unknown Android login test mode'
 # The workflow serializes all production runs and their emulator matrix.
 # Keep consecutive submissions at least 80 seconds apart (8 attempts/600s).
@@ -172,9 +174,9 @@ def collect_diagnostics():
         print(f'Diagnostic capture unavailable: {exc}',flush=True)
 
 
-def package_identity():
+def package_identity(package=PACKAGE):
     """System package identity and original install date survive install-over."""
-    raw = adb('shell', 'dumpsys', 'package', PACKAGE).decode(errors='replace')
+    raw = adb('shell', 'dumpsys', 'package', package).decode(errors='replace')
     fields = {}
     for key, pattern in {'versionCode': r'\bversionCode=(\d+)', 'versionName': r'\bversionName=(\S+)',
                          'uid': r'\b(?:userId|appId)=(\d+)', 'firstInstallTime': r'\bfirstInstallTime=([^\r\n]+)',
@@ -186,6 +188,33 @@ def package_identity():
 
 
 def install_after_skipped_releases():
+    if PACKAGE == 'ru.lektrus.board.beget':
+        # The first test release has no earlier test artifact. On API30
+        # prove coexistence with a SHA-pinned, already published stable APK,
+        # without launching it or submitting any production credentials.
+        if adb('shell', 'getprop', 'ro.build.version.sdk').strip() == b'30':
+            old_url = 'https://github.com/Vue-Jay/interactive-board-next/releases/download/android-v1.0.4691/Lektrus-Android.apk'
+            old_digest = 'b80911d1c9acee15c0ae3c8eec4e22bbf119d20deb3cac66b20d0aeecab4f5b1'
+            with tempfile.TemporaryDirectory() as directory:
+                existing = Path(directory) / 'stable.apk'
+                with urlopen(Request(old_url, headers={'User-Agent':'Lektrus-Android-SideBySide-QA'}), timeout=30) as response:
+                    raw = response.read(20_000_001)
+                assert len(raw) == 14_730_031 and hashlib.sha256(raw).hexdigest() == old_digest
+                existing.write_bytes(raw)
+                adb('install', '-r', str(existing), timeout=120)
+                stable_before = package_identity('ru.lektrus.board')
+                assert stable_before['versionName'] == '1.0.4691'
+                adb('install', '-r', 'Lektrus-Android-Beget.apk', timeout=120)
+                stable_after = package_identity('ru.lektrus.board')
+                beget = package_identity()
+                assert stable_after == stable_before, (stable_before, stable_after)
+                assert beget['uid'] != stable_after['uid'] and beget['dataDir'] != stable_after['dataDir'], (beget, stable_after)
+                (OUT / 'side-by-side-evidence.txt').write_text(f'Stable before: {stable_before}\nStable after: {stable_after}\nSeparate Beget: {beget}\n')
+                print('Signed Beget APK installed side-by-side; stable package identity and data directory preserved. No stable app launch.', flush=True)
+        else:
+            adb('install', '-r', 'Lektrus-Android-Beget.apk', timeout=120)
+            assert package_identity()['versionName']
+        return
     # One emulator (Android 11/API 30) additionally proves a real install-over
     # from a published older signed APK. No extra production login is made.
     if adb('shell', 'getprop', 'ro.build.version.sdk').strip() != b'30':

@@ -1,8 +1,10 @@
 import type { CapacitorConfig } from "@capacitor/cli";
 
+const begetAndroid = process.env.LEKTRUS_ANDROID_BEGET === "true";
+
 const config: CapacitorConfig = {
-  appId: "ru.lektrus.board",
-  appName: "Lektrus",
+  appId: begetAndroid ? "ru.lektrus.board.beget" : "ru.lektrus.board",
+  appName: begetAndroid ? "Lektrus TEST" : "Lektrus",
   webDir: "dist",
   bundledWebRuntime: false,
   server: {

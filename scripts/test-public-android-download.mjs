@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import vm from "node:vm";
+import ts from "typescript";
+const site=readFileSync(new URL("../src/LektrusPublicSite.tsx",import.meta.url),"utf8");
+const source=site.slice(site.indexOf("const STABLE_ANDROID_DOWNLOAD="),site.indexOf("\ntype Page=string;"));
+assert.ok(source.includes("export function publicAndroidDownload"));
+const text=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
+const context=vm.createContext({exports:{}});vm.runInContext(text,context);
+const links=context.exports.publicAndroidDownload;
+const stable=links("https://lektrus.ru"),beget=links("https://lectrus.ru");
+assert.equal(stable.apk,"https://lektrus.ru/api/v1/mobile/android-apk/latest/Lektrus-Android.apk");
+assert.equal(stable.sha256,stable.apk+".sha256");assert.equal(stable.beget,false);
+assert.equal(beget.apk,"https://lectrus.ru/api/v1/mobile/android-apk/latest/Lektrus-Android-Beget.apk");
+assert.equal(beget.sha256,beget.apk+".sha256");assert.equal(beget.beget,true);
+for(const origin of ["https://www.lectrus.ru","https://lectrus.ru.evil.invalid","http://lectrus.ru","https://lectrus.ru/","https://localhost"])assert.equal(links(origin).apk,stable.apk);
+assert.ok(site.includes("const androidDownload=publicAndroidDownload(window.location.origin)")&&site.includes("href={androidDownload.apk}")&&site.includes("href={androidDownload.sha256}")&&site.includes("Скачать тестовый APK")&&site.includes("Обычное приложение не заменяется."));
+console.log("Public download route: exact Beget origin and side-by-side instructions, stable link unchanged.");

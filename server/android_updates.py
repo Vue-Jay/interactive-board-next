@@ -27,6 +27,54 @@ RELEASES = f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=20"
 LATEST_RELEASE = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 PUBLIC_RELEASES = f"https://github.com/{REPOSITORY}/releases/"
 ASSET_NAMES = ("Lektrus-Android.apk", "Lektrus-Android.apk.sha256")
+BEGET_ASSET_NAMES = ("Lektrus-Android-Beget.apk", "Lektrus-Android-Beget.apk.sha256")
+BEGET_ORIGIN = "https://lectrus.ru"
+BEGET_RELEASE_DIR = "/data/android-beget-releases"
+STABLE_RELEASE_DIR = "/data/android-releases"
+ANDROID_BEGET_CHANNEL_V1 = 1
+
+def configured_channel():
+    """Only the exact deployment origin can activate the test channel.
+
+    This is trusted server configuration, never the incoming Host header or
+    caller-selected query parameter. Explicit conflicting channel fails closed.
+    """
+    raw = os.getenv("LEKTRUS_ANDROID_RELEASE_CHANNEL", "").strip()
+    beget = os.getenv("LEKTRUS_PUBLIC_ORIGIN", "").strip() == BEGET_ORIGIN
+    if raw not in ("", "stable", "beget") or raw and (raw == "beget") != beget:
+        raise ValueError("Android release channel/origin mismatch")
+    return "beget" if beget else "stable"
+
+def channel_assets(channel):
+    if channel == "stable":
+        return ASSET_NAMES
+    if channel == "beget":
+        return BEGET_ASSET_NAMES
+    raise ValueError("Unknown Android release channel")
+
+def channel_tag(channel):
+    if channel == "stable":
+        return "android-v"
+    if channel == "beget":
+        return "android-beget-v"
+    raise ValueError("Unknown Android release channel")
+
+def channel_url(channel, version):
+    return PUBLIC_RELEASES + "download/" + channel_tag(channel) + version + "/"
+
+def channel_minimum(channel):
+    key = "LEKTRUS_ANDROID_BEGET_MINIMUM_VERSION" if channel == "beget" else "LEKTRUS_ANDROID_MINIMUM_VERSION"
+    return os.getenv(key, DEFAULT_MINIMUM).strip()
+
+def android_release_mirror_enabled():
+    try:
+        channel = configured_channel()
+        release_directory()
+        return channel == "beget" or bool(os.getenv("LEKTRUS_ANDROID_RELEASE_DIR", "").strip())
+    except ValueError:
+        logger.error("Android release channel configuration is invalid")
+        return False
+
 ASSET_HOSTS = {"release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 RESPONSE_DEADLINE = 5.0  # Older native clients time out at 6.5 seconds.
 CATALOG_TTL = 120  # Bound publication latency without exhausting the REST quota.
@@ -52,20 +100,23 @@ def version_key(value):
     return tuple(map(int, value.split(".")))
 
 
-def select_android_release(releases):
-    """Only stable releases with the exact two official release assets qualify."""
+def select_android_release(releases, channel="stable"):
+    """Match only the selected channel's literal tag and exact asset pair."""
+    names = channel_assets(channel)
+    prefix = channel_tag(channel)
+    prerelease = channel == "beget"
     candidates = []
     if not isinstance(releases, list):
         return None
     for release in releases:
-        if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not False:
+        if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not prerelease:
             continue
         tag = release.get("tag_name")
-        if not isinstance(tag, str) or not tag.startswith("android-v"):
+        if not isinstance(tag, str) or not tag.startswith(prefix):
             continue
-        version = tag[9:]
+        version = tag[len(prefix):]
         key = version_key(version)
-        if key is None:
+        if key is None or channel == "beget" and key[:2] != (1, 0):
             continue
         base = f"https://github.com/{REPOSITORY}/releases/download/{tag}/"
         assets = release.get("assets")
@@ -78,11 +129,11 @@ def select_android_release(releases):
             and asset.get("browser_download_url") == base + asset["name"]
             and type(asset.get("size")) is int and asset["size"] > 0
         }
-        apk = official.get("Lektrus-Android.apk")
-        if not apk or "Lektrus-Android.apk.sha256" not in official:
+        apk = official.get(names[0])
+        if not apk or names[1] not in official:
             continue
         candidates.append((key, {
-            "version": version, "download_url": base + "Lektrus-Android.apk",
+            "version": version, "download_url": base + names[0],
             "size_bytes": apk["size"],
         }))
     return max(candidates, key=lambda candidate: candidate[0])[1] if candidates else None
@@ -208,12 +259,37 @@ def fetch_releases(known_version=None):
         return fetch_public_release()
 
 
+def fetch_channel_history(channel, require_previous=False):
+    """Bound REST work when releases of the other channel occupy the list.
+
+    Never use GitHub latest/download for Beget, which intentionally publishes
+    prereleases without changing the stable latest release.
+    """
+    rows = []
+    for page in range(1, 6):
+        result = fetch_api_json(RELEASES if page == 1 else RELEASES + f"&page={page}")
+        if not isinstance(result, list):
+            raise ValueError("Invalid Android release history")
+        rows.extend(result)
+        matching = {r["version"] for row in rows
+                    if (r := select_android_release([row], channel)) is not None}
+        if len(result) < 20 or len(matching) >= 2:
+            return rows
+    # A full bounded scan cannot prove there are no older matching releases.
+    # Treat it as temporary uncertainty, not an authoritative empty catalog.
+    if not matching or require_previous and len(matching) < 2:
+        raise ValueError("Android release channel history incomplete")
+    return rows
+
+
 class AndroidUpdateCatalog:
-    def __init__(self, loader=None, clock=time.monotonic, fallback=None):
+    def __init__(self, loader=None, clock=time.monotonic, fallback=None, channel="stable"):
+        channel_assets(channel)
+        self.channel = channel
         self.loader = loader
         self.clock = clock
         self.cached = None
-        self.fallback = fallback
+        self.fallback = fallback if channel == "stable" else None
         self.known_empty = False
         self.stale = False
         self.refresh_after = 0
@@ -224,12 +300,15 @@ class AndroidUpdateCatalog:
         try:
             known = self.cached or self.fallback
             if self.loader is None:
-                releases = await asyncio.to_thread(fetch_releases, known["version"] if known else None)
+                if self.channel == "beget":
+                    releases = await asyncio.to_thread(fetch_channel_history, self.channel)
+                else:
+                    releases = await asyncio.to_thread(fetch_releases, known["version"] if known else None)
             else:
                 releases = await asyncio.to_thread(self.loader)
             if not isinstance(releases, list):
                 raise ValueError("Invalid release catalog")
-            self.cached = select_android_release(releases)
+            self.cached = select_android_release(releases, self.channel)
             self.known_empty = self.cached is None
             self.stale = False
             self.refresh_after = self.clock() + (CATALOG_TTL if self.cached else 60)
@@ -257,7 +336,7 @@ class AndroidUpdateCatalog:
         release = self.cached or (None if self.known_empty else self.fallback)
         if release is None:
             raise HTTPException(503, "Каталог обновлений временно недоступен")
-        minimum = os.getenv("LEKTRUS_ANDROID_MINIMUM_VERSION", DEFAULT_MINIMUM).strip()
+        minimum = channel_minimum(self.channel)
         result = apply_policy(release, minimum)
         if self.stale or timed_out:
             result["catalog_stale"] = True
@@ -266,6 +345,18 @@ class AndroidUpdateCatalog:
 
 router = APIRouter()
 catalog = AndroidUpdateCatalog(fallback=LAST_VERIFIED_RELEASE)
+beget_catalog = AndroidUpdateCatalog(channel="beget")
+
+def request_channel():
+    try:
+        channel = configured_channel()
+        release_directory()
+        return channel
+    except ValueError:
+        raise HTTPException(503, "Каталог обновлений временно недоступен") from None
+
+def catalog_for(channel):
+    return beget_catalog if channel == "beget" else catalog
 
 
 @router.get("/api/v1/mobile/android-update")
@@ -280,6 +371,10 @@ async def android_update(response: Response):
 # the source of truth; legacy updater clients keep their original JSON contract.
 APK_LIMIT = 100 * 1024 * 1024
 CHECKSUM = re.compile(r"([a-fA-F0-9]{64})[ \t]+\*?Lektrus-Android\.apk\s*")
+BEGET_CHECKSUM = re.compile(r"([a-fA-F0-9]{64})[ \t]+\*?Lektrus-Android-Beget\.apk\s*")
+
+def channel_checksum(channel):
+    return BEGET_CHECKSUM if channel == "beget" else CHECKSUM
 mirror_lock = threading.RLock()
 # Disk checks are bounded to the tiny two-release cache and memoized against
 # the exact file identity. A restart, replacement or corruption re-verifies
@@ -294,14 +389,23 @@ def _file_identity(path):
 
 
 
-def release_directory():
+def release_directory(channel=None):
+    channel = configured_channel() if channel is None else channel
     configured = os.getenv("LEKTRUS_ANDROID_RELEASE_DIR", "").strip()
+    if channel == "beget":
+        # Old Manager already supplies /data/android-releases; map that exact
+        # known override to a separate sibling, never adopt its stable bytes.
+        if configured not in ("", STABLE_RELEASE_DIR, BEGET_RELEASE_DIR):
+            raise ValueError("Invalid Beget Android release directory")
+        return Path(BEGET_RELEASE_DIR)
+    if channel != "stable" or configured == BEGET_RELEASE_DIR:
+        raise ValueError("Invalid stable Android release directory")
     if configured:
         return Path(configured)
     assets = Path(os.getenv("LEKTRUS_ASSETS_DIR", "/srv/lektrus-assets"))
     # Beget's explicit blank override must never resolve to the application's
     # read-only working directory or mix public APKs into attachment backups.
-    return Path("/data/android-releases") if assets == Path("/data/assets") else assets / ".android-releases"
+    return Path(STABLE_RELEASE_DIR) if assets == Path("/data/assets") else assets / ".android-releases"
 
 
 def open_release_asset(url):
@@ -326,12 +430,15 @@ def open_release_asset(url):
     raise ValueError("Too many release redirects")
 
 
-def cached_release(folder, version):
-    if version_key(version) is None:
+def cached_release(folder, version, channel=None):
+    channel = configured_channel() if channel is None else channel
+    names = channel_assets(channel)
+    key = version_key(version)
+    if key is None or channel == "beget" and key[:2] != (1, 0):
         return None
     directory = folder / version
-    apk = directory / ASSET_NAMES[0]
-    checksum = directory / ASSET_NAMES[1]
+    apk = directory / names[0]
+    checksum = directory / names[1]
     try:
         if directory.is_symlink() or apk.is_symlink() or checksum.is_symlink() or not apk.is_file() or not checksum.is_file():
             return None
@@ -339,7 +446,7 @@ def cached_release(folder, version):
         size = apk_id[2]
         if not 0 < size <= APK_LIMIT or not 0 < checksum_id[2] <= 1024:
             return None
-        match = CHECKSUM.fullmatch(checksum.read_text(encoding="ascii").strip())
+        match = channel_checksum(channel).fullmatch(checksum.read_text(encoding="ascii").strip())
         if not match:
             return None
         expected = match[1].lower()
@@ -364,12 +471,14 @@ def cached_release(folder, version):
         return None
 
 
-def prune_release_cache(root, current_version):
+def prune_release_cache(root, current_version, channel=None):
     """Retain the current complete APK and at most one earlier complete APK."""
+    channel = configured_channel() if channel is None else channel
+    names = channel_assets(channel)
     complete = sorted(
         (entry.name for entry in root.iterdir()
          if not entry.is_symlink() and entry.is_dir() and version_key(entry.name)
-         and cached_release(root, entry.name)),
+         and cached_release(root, entry.name, channel)),
         key=version_key, reverse=True,
     )
     # A request racing a new catalog refresh cannot evict a newer mirror.
@@ -379,6 +488,9 @@ def prune_release_cache(root, current_version):
     for entry in root.iterdir():
         if entry.name in keep or not version_key(entry.name) or entry.is_symlink() or not entry.is_dir():
             continue
+        other = channel_assets("stable" if channel == "beget" else "beget")
+        if any((entry / filename).exists() for filename in other):
+            continue
         try:
             shutil.rmtree(entry)
         except OSError as error:
@@ -386,35 +498,43 @@ def prune_release_cache(root, current_version):
     return keep
 
 
-def mirror_release(release, root=None, opener=open_release_asset):
+def mirror_release(release, root=None, opener=open_release_asset, channel=None):
+    channel = configured_channel() if channel is None else channel
+    names = channel_assets(channel)
     version = release["version"]
     size = release["size_bytes"]
-    if version_key(version) is None or type(size) is not int or not 0 < size <= APK_LIMIT:
+    key = version_key(version)
+    if key is None or channel == "beget" and key[:2] != (1, 0) or type(size) is not int or not 0 < size <= APK_LIMIT:
         raise ValueError("Invalid Android release")
-    base = PUBLIC_RELEASES + "download/android-v" + version + "/"
-    if release["download_url"] != base + ASSET_NAMES[0]:
+    base = channel_url(channel, version)
+    if release["download_url"] != base + names[0]:
         raise ValueError("Invalid Android release source")
+    if root is None and channel != configured_channel():
+        raise ValueError("Android release channel is not active")
     root = Path(root) if root is not None else release_directory()
     with mirror_lock:
-        existing = cached_release(root, version)
+        existing = cached_release(root, version, channel)
         if existing:
             # A published version is immutable; a changed catalog length must
             # never replace already verified bytes for the same tag.
             if existing[2] != size:
                 raise ValueError("APK immutable version size mismatch")
-            if version not in prune_release_cache(root, version):
+            if version not in prune_release_cache(root, version, channel):
                 raise ValueError("Android APK superseded")
             return existing
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
         target = root / version
         if target.is_symlink() or (target.exists() and not target.is_dir()):
             raise ValueError("Invalid Android release directory")
+        other = channel_assets("stable" if channel == "beget" else "beget")
+        if any((target / filename).exists() for filename in other):
+            raise ValueError("Android release cache channel collision")
         # Read and verify the small checksum before transferring the APK.
-        with opener(base + ASSET_NAMES[1]) as source:
+        with opener(base + names[1]) as source:
             raw = source.read(1025)
         if len(raw) > 1024:
             raise ValueError("Oversized APK checksum")
-        match = CHECKSUM.fullmatch(raw.decode("ascii").strip())
+        match = channel_checksum(channel).fullmatch(raw.decode("ascii").strip())
         if not match:
             raise ValueError("Malformed APK checksum")
         expected = match[1].lower()
@@ -423,8 +543,8 @@ def mirror_release(release, root=None, opener=open_release_asset):
         with tempfile.TemporaryDirectory(prefix=".partial-", dir=root) as temp:
             ready = Path(temp) / "ready"
             ready.mkdir(mode=0o700)
-            partial = ready / ASSET_NAMES[0]
-            with opener(base + ASSET_NAMES[0]) as source, partial.open("wb") as output:
+            partial = ready / names[0]
+            with opener(base + names[0]) as source, partial.open("wb") as output:
                 while chunk := source.read(256 * 1024):
                     count += len(chunk)
                     if count > size or count > APK_LIMIT:
@@ -433,8 +553,8 @@ def mirror_release(release, root=None, opener=open_release_asset):
                     output.write(chunk)
             if count != size or digest.hexdigest() != expected:
                 raise ValueError("APK checksum or size mismatch")
-            sidecar = ready / ASSET_NAMES[1]
-            sidecar.write_text(expected + "  " + ASSET_NAMES[0] + "\n", encoding="ascii")
+            sidecar = ready / names[1]
+            sidecar.write_text(expected + "  " + names[0] + "\n", encoding="ascii")
             # Publish APK and checksum together with an atomic directory rename.
             # An invalid previous target may be quarantined only after the new
             # bytes are verified. No complete GOOD version is removed here.
@@ -447,12 +567,14 @@ def mirror_release(release, root=None, opener=open_release_asset):
                 if old.exists():
                     os.replace(old, target)
                 raise
-        if version not in prune_release_cache(root, version):
+        if version not in prune_release_cache(root, version, channel):
             raise ValueError("Android APK superseded")
-        return target / ASSET_NAMES[0], target / ASSET_NAMES[1], size
+        return target / names[0], target / names[1], size
 
 
 def newest_mirrored_release(maximum=None, exclude=None):
+    channel = configured_channel()
+    names = channel_assets(channel)
     root = release_directory()
     try:
         versions = sorted((p.name for p in root.iterdir() if p.is_dir() and version_key(p.name)),
@@ -462,45 +584,48 @@ def newest_mirrored_release(maximum=None, exclude=None):
     for version in versions:
         if version == exclude or maximum is not None and version_key(version) > version_key(maximum):
             continue
-        found = cached_release(root, version)
+        found = cached_release(root, version, channel)
         if found:
             return {"version": version,
-                    "download_url": PUBLIC_RELEASES + "download/android-v" + version + "/" + ASSET_NAMES[0],
+                    "download_url": channel_url(channel, version) + names[0],
                     "size_bytes": found[2]}
     return None
 
 
-def previous_published_release(current_version, releases):
+def previous_published_release(current_version, releases, channel="stable"):
     """Find the preceding complete stable release, even if versions were skipped."""
     current = version_key(current_version)
     if current is None or not isinstance(releases, list):
         raise ValueError("Invalid Android release history")
-    candidates = [select_android_release([entry]) for entry in releases]
+    candidates = [select_android_release([entry], channel) for entry in releases]
     earlier = [entry for entry in candidates
                if entry and version_key(entry["version"]) < current]
     return max(earlier, key=lambda entry: version_key(entry["version"]), default=None)
 
 
-def synchronize_release_pair(release, root=None, opener=open_release_asset, loader=None):
+def synchronize_release_pair(release, root=None, opener=open_release_asset, loader=None, channel=None):
     """Populate both current and previous published versions, including on a cold disk."""
+    channel = configured_channel() if channel is None else channel
+    if root is None and channel != configured_channel():
+        raise ValueError("Android release channel is not active")
     root = Path(root) if root is not None else release_directory()
     # Never delete the old pair until the new current APK is fully verified.
-    mirror_release(release, root=root, opener=opener)
+    mirror_release(release, root=root, opener=opener, channel=channel)
     previous = previous_published_release(
-        release["version"], loader() if loader is not None else fetch_api_json(RELEASES))
+        release["version"], loader() if loader is not None else fetch_channel_history(channel, require_previous=True), channel)
     if previous:
-        cached = cached_release(root, previous["version"])
+        cached = cached_release(root, previous["version"], channel)
         if cached and cached[2] != previous["size_bytes"]:
             raise ValueError("APK immutable previous version size mismatch")
         if not cached:
-            mirror_release(previous, root=root, opener=opener)
+            mirror_release(previous, root=root, opener=opener, channel=channel)
     return previous["version"] if previous else None
 
 
 async def run_android_release_mirror():
     """Warm the dedicated persistent cache without delaying app startup.
 
-    Current and exact previous stable metadata are loaded in the bounded
+    Current and exact previous metadata of the active channel are loaded in the bounded
     background poll. If the preceding release cannot be fetched, the current
     remains available; retry on the next poll rather than guessing a tag.
     """
@@ -508,7 +633,7 @@ async def run_android_release_mirror():
     previous_version = None
     while True:
         try:
-            release = await catalog.get()
+            release = await catalog_for(configured_channel()).get()
             root = release_directory()
             version = release["version"]
             if not release.get("catalog_stale"):
@@ -525,8 +650,22 @@ async def run_android_release_mirror():
 
 
 async def site_release():
-    release = await catalog.get()
-    if os.getenv("LEKTRUS_ANDROID_RELEASE_DIR", "").strip():
+    channel = request_channel()
+    active = catalog_for(channel)
+    try:
+        release = await active.get()
+    except HTTPException as error:
+        # The Beget channel has no checked-in or stable fallback. Only a
+        # verified *local Beget* mirror survives a temporary catalog failure.
+        # A fresh authoritative empty catalog never advertises withdrawn APKs.
+        inflight = getattr(active, "refresh_task", None)
+        if (channel == "beget" and error.status_code == 503 and not active.known_empty
+                and (active.stale or inflight is not None and not inflight.done())):
+            local = await asyncio.to_thread(newest_mirrored_release)
+            if local:
+                return {**apply_policy(local, channel_minimum(channel)), "catalog_stale": True}
+        raise
+    if android_release_mirror_enabled():
         # A GitHub release may be listed before the VPS successfully mirrors
         # its bytes. Do not trap a mandatory updater with an unavailable APK.
         root = release_directory()
@@ -539,19 +678,21 @@ async def site_release():
             local = await asyncio.to_thread(newest_mirrored_release, limit, release["version"])
         if not local:
             raise HTTPException(503, "APK ещё проверяется. Повторите проверку позже.")
-        return {**apply_policy(local, os.getenv("LEKTRUS_ANDROID_MINIMUM_VERSION", DEFAULT_MINIMUM).strip()),
+        return {**apply_policy(local, channel_minimum(channel)),
                 "catalog_stale": True}
     if release.get("catalog_stale"):
         local = await asyncio.to_thread(newest_mirrored_release)
         if local and version_key(local["version"]) > version_key(release["version"]):
-            release = {**apply_policy(local, os.getenv("LEKTRUS_ANDROID_MINIMUM_VERSION", DEFAULT_MINIMUM).strip()),
+            release = {**apply_policy(local, channel_minimum(channel)),
                        "catalog_stale": True}
     return release
 
 
 @router.api_route("/api/v1/mobile/android-apk/{version}/{filename}", methods=["GET", "HEAD"])
 async def android_apk(version: str, filename: str):
-    if filename not in ASSET_NAMES or (version != "latest" and version_key(version) is None):
+    channel = request_channel()
+    names = channel_assets(channel)
+    if filename not in names or (version != "latest" and version_key(version) is None):
         raise HTTPException(404, "Файл не найден")
     release = await site_release()
     try:
@@ -568,7 +709,7 @@ async def android_apk(version: str, filename: str):
     except (OSError, ValueError, UnicodeError, HTTPProtocolError) as error:
         logger.warning("Android APK mirror unavailable: %s", type(error).__name__)
         raise HTTPException(503, "APK временно недоступен. Повторите попытку.") from None
-    return FileResponse(apk if filename == ASSET_NAMES[0] else checksum,
-                        media_type="application/vnd.android.package-archive" if filename == ASSET_NAMES[0] else "text/plain",
+    return FileResponse(apk if filename == names[0] else checksum,
+                        media_type="application/vnd.android.package-archive" if filename == names[0] else "text/plain",
                         filename=filename, headers={"Cache-Control": "no-cache" if version == "latest" else "public, max-age=86400, immutable",
                                                     "X-Content-Type-Options": "nosniff"})

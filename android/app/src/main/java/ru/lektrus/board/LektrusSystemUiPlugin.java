@@ -28,15 +28,16 @@ import javax.net.ssl.HttpsURLConnection;
 
 @CapacitorPlugin(name = "LektrusSystemUi")
 public class LektrusSystemUiPlugin extends Plugin {
-    private static final String BASE = "https://lektrus.ru/api/v1/mobile/android-apk/";
-    private static final String APK = "Lektrus-Android.apk";
+    private boolean begetChannel() { return "ru.lektrus.board.beget".equals(getContext().getPackageName()); }
+    private String origin() { return begetChannel() ? "https://lectrus.ru" : "https://lektrus.ru"; }
+    private String apkName() { return begetChannel() ? "Lektrus-Android-Beget.apk" : "Lektrus-Android.apk"; }
     private static final long MAX_APK = 100L * 1024 * 1024;
     private static final Pattern VERSION = Pattern.compile("(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})");
-    private static final Pattern CHECKSUM = Pattern.compile("([a-fA-F0-9]{64})[ \\t]+\\*?Lektrus-Android\\.apk\\s*");
+    private static final Pattern PRODUCTION_CHECKSUM = Pattern.compile("([a-fA-F0-9]{64})[ \\t]+\\*?Lektrus-Android\\.apk\\s*");
     private final AtomicBoolean downloading = new AtomicBoolean(false);
 
     private HttpsURLConnection connect(String version, String name) throws Exception {
-        HttpsURLConnection conn = (HttpsURLConnection) new URL(BASE + version + "/" + name).openConnection();
+        HttpsURLConnection conn = (HttpsURLConnection) new URL((begetChannel() ? "https://lectrus.ru/api/v1/mobile/android-apk/" : "https://lektrus.ru/api/v1/mobile/android-apk/") + version + "/" + name).openConnection();
         conn.setInstanceFollowRedirects(false);
         conn.setConnectTimeout(20000);
         conn.setReadTimeout(60000);
@@ -51,7 +52,7 @@ public class LektrusSystemUiPlugin extends Plugin {
     }
 
     private String expectedHash(String version) throws Exception {
-        HttpsURLConnection conn = connect(version, APK + ".sha256");
+        HttpsURLConnection conn = connect(version, apkName() + ".sha256");
         try (InputStream input = conn.getInputStream()) {
             byte[] bytes = new byte[1025];
             int count = 0;
@@ -61,7 +62,8 @@ public class LektrusSystemUiPlugin extends Plugin {
                 count += n;
             }
             if (count > 1024) throw new IllegalStateException("Invalid checksum");
-            Matcher matcher = CHECKSUM.matcher(new String(bytes, 0, count, StandardCharsets.US_ASCII).trim());
+            Pattern checksum = begetChannel() ? Pattern.compile("([a-fA-F0-9]{64})[ \\t]+\\*?Lektrus-Android-Beget\\.apk\\s*") : PRODUCTION_CHECKSUM;
+            Matcher matcher = checksum.matcher(new String(bytes, 0, count, StandardCharsets.US_ASCII).trim());
             if (!matcher.matches()) throw new IllegalStateException("Invalid checksum");
             return matcher.group(1).toLowerCase(Locale.ROOT);
         } finally { conn.disconnect(); }
@@ -119,7 +121,7 @@ public class LektrusSystemUiPlugin extends Plugin {
             return apk;
         }
         File part = new File(dir, version + ".part");
-        HttpsURLConnection conn = connect(version, APK);
+        HttpsURLConnection conn = connect(version, apkName());
         try {
             long length = conn.getContentLengthLong();
             if (length > 0 && length != size) throw new IllegalStateException("Unexpected APK length");
@@ -200,7 +202,7 @@ public class LektrusSystemUiPlugin extends Plugin {
     public void openAndroidReleasePage(PluginCall call) {
         getBridge().executeOnMainThread(() -> {
             try {
-                getActivity().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://lektrus.ru/#download")).addCategory(Intent.CATEGORY_BROWSABLE));
+                getActivity().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(origin() + "/#download")).addCategory(Intent.CATEGORY_BROWSABLE));
                 call.resolve();
             } catch (Exception error) {
                 call.reject("Не удалось открыть страницу загрузки", error);

@@ -1,3 +1,4 @@
+import {BEGET_NATIVE_APK} from "./nativeChannel";
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent } from "react";
 import { nativeBoardUrl, pendingSharePath } from "./routes";
 import { Capacitor } from "@capacitor/core";
@@ -184,7 +185,7 @@ export default function AuthScreen({ onAuthenticated,previewMode=false,onPreview
   const changeMode = (next: Mode) => { setMode(next);setError("");setNotice("");setPassword("");setPasswordConfirmation("");setPasswordResetRequest(false);setPasswordResetToken("");setAwaitingConfirmation(false);setPreviewComplete(false); };
 
   return <main ref={authShell} className={`auth-shell${previewMode?" lektrus-registration-preview":" auth-shell-interactive"}${mode==="register"&&!recovering&&!awaitingConfirmation?" auth-shell-register":""}`}><div className="auth-stage"><section className="auth-card" aria-labelledby="auth-title">
-    <div className="auth-brand-row"><div className="auth-logo" aria-label="Lektrus"><img src="/lektrus-icon-192.png" width="52" height="52" alt="" /></div><div><div className="auth-brand">Lektrus</div><div className="auth-subtitle">Пространство для обучения</div></div>{previewMode&&<button type="button" className="boards-secondary auth-preview-close" onClick={onPreviewClose}>Вернуться к приложению</button>}</div>
+    <div className="auth-brand-row"><div className="auth-logo" aria-label="Lektrus"><img src="/lektrus-icon-192.png" width="52" height="52" alt="" /></div><div><div className="auth-brand">Lektrus</div><div className="auth-subtitle">{BEGET_NATIVE_APK?"Тестовая версия · lectrus.ru":"Пространство для обучения"}</div></div>{previewMode&&<button type="button" className="boards-secondary auth-preview-close" onClick={onPreviewClose}>Вернуться к приложению</button>}</div>
     {!previewMode&&!isRemoteBackendEnabled()&&!isSelfhostBackendEnabled() && <div className="access-notice" role="alert">Сервер Lektrus не подключён. Сейчас доступен только локальный вход с аккаунтами, созданными в этом браузере.</div>}
     {joining && !recovering && <div className="access-notice">Откройте доску по приглашению: войдите в аккаунт или продолжите без регистрации.{!Capacitor.isNativePlatform()&&/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)&&nativeBoardUrl(pendingSharePath()??window.location.pathname)&&<div><a href={nativeBoardUrl(pendingSharePath()??window.location.pathname)!}>Открыть в приложении Lektrus</a></div>}</div>}
     {!previewMode&&!recovering&&mode==="login"&&remembered&&<>

@@ -43,6 +43,7 @@ if(!pdfFontFiles.has('LiberationSans-Regular.ttf')||!pdfFontFiles.has('FoxitFixe
   throw new Error('Missing PDF.js standard fonts');
 export default defineConfig({
   define: {'import.meta.env.VITE_LEKTRUS_JOURNAL_BUILD':JSON.stringify(journalBuild),'import.meta.env.VITE_LEKTRUS_WEB_BUILD':JSON.stringify(webBuild),
+    __LEKTRUS_BEGET_APK__:JSON.stringify(process.env.LEKTRUS_ANDROID_BEGET==='true'&&process.env.LEKTRUS_NATIVE_BUILD==='true'),
     __LEKTRUS_KEEP_TRIAL_ORIGIN__:JSON.stringify(process.env.VITE_LEKTRUS_KEEP_TRIAL_ORIGIN==='true')},
   plugins: [react(), {
     name: 'lektrus-pdf-standard-fonts',

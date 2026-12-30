@@ -225,7 +225,7 @@ public class MainActivity extends BridgeActivity {
         // plugin's listener was registered after a lifecycle transition.
         Uri url = intent.getData();
         if (boardWebView == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || url == null ||
-                !"ru.lektrus.board".equals(url.getScheme()) ||
+                !(getPackageName().equals("ru.lektrus.board.beget") ? "ru.lektrus.board.beget" : "ru.lektrus.board").equals(url.getScheme()) ||
                 !("board".equals(url.getEncodedAuthority()) || "join".equals(url.getEncodedAuthority()))) return;
         String path = "/" + url.getHost() + url.getEncodedPath();
         if (url.getEncodedQuery() != null || url.getEncodedFragment() != null ||

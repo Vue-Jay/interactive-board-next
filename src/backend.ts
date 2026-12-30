@@ -1,3 +1,4 @@
+import {NATIVE_LINK_SCHEME} from "./nativeChannel";
 import { Capacitor } from "@capacitor/core";
 import { LEKTRUS_LOCAL_TEST_MODE } from "./lektrusLocalTestMode";
 import { SELFHOST_BACKEND_ENABLED } from "./selfhostApi";
@@ -173,9 +174,9 @@ const getEmailConfirmationRedirect = (): string | null => {
   if (Capacitor.isNativePlatform()) {
     const configured=(import.meta.env.VITE_AUTH_REDIRECT_URL as string|undefined)?.trim();
     if(configured){
-      try{const parsed=new URL(configured);if(parsed.protocol==="ru.lektrus.board:"&&parsed.hostname==="auth"&&parsed.pathname==="/confirmed")return parsed.href}catch{/* Use the app's registered default link. */}
+      try{const parsed=new URL(configured);if(parsed.protocol===NATIVE_LINK_SCHEME+":"&&parsed.hostname==="auth"&&parsed.pathname==="/confirmed")return parsed.href}catch{/* Use the app's registered default link. */}
     }
-    return "ru.lektrus.board://auth/confirmed";
+    return NATIVE_LINK_SCHEME+"://auth/confirmed";
   }
   return `${window.location.origin}/app?email_confirmation=1`;
 };

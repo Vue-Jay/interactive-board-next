@@ -1,3 +1,4 @@
+import {BEGET_NATIVE_APK,NATIVE_LINK_SCHEME} from "./nativeChannel";
 export type AppRoute = { kind: "site" } | { kind: "tool"; tool: "atlas" | "laboratory" } | { kind: "demo" } | { kind: "home" } | { kind: "board"; boardId: string } | { kind: "join"; token: string } | { kind: "invalid" };
 const PENDING_KEY = "lesson-board.pending-share.v1";
 const PENDING_CROSS_TAB_KEY = "lesson-board.pending-share.v2";
@@ -11,21 +12,22 @@ export function nativeBoardPath(value:string):string|null {
   try {
     // Older embedded URL implementations differ in how they expose custom
     // scheme authorities. Match our two strictly validated routes directly.
-    const custom=value.match(/^ru\.lektrus\.board:\/\/(join|board)(\/[^?#]+)$/);
+    const prefix=NATIVE_LINK_SCHEME+"://";
+    const custom=value.startsWith(prefix)?value.slice(prefix.length).match(/^(join|board)(\/[^?#]+)$/):null;
     if(custom){
       const route=parseRoute(`/${custom[1]}${custom[2]}`);
       return route.kind==="join"?`/join/${route.token}`:route.kind==="board"?`/board/${route.boardId}`:null;
     }
     const url=new URL(value);
     if(url.username||url.password||url.port||url.search||url.hash)return null;
-    const path=url.protocol==="https:"&&PUBLIC_HOSTS.has(url.hostname)?url.pathname:"";
+    const path=url.protocol==="https:"&&(BEGET_NATIVE_APK?url.hostname==="lectrus.ru":PUBLIC_HOSTS.has(url.hostname))?url.pathname:"";
     const route=parseRoute(path);
     return route.kind==="join"?`/join/${route.token}`:route.kind==="board"?`/board/${route.boardId}`:null;
   } catch { return null; }
 }
 export function nativeBoardUrl(path:string):string|null {
   const route=parseRoute(path);
-  return route.kind==="join"?`ru.lektrus.board://join/${route.token}`:route.kind==="board"?`ru.lektrus.board://board/${route.boardId}`:null;
+  return route.kind==="join"?`${NATIVE_LINK_SCHEME}://join/${route.token}`:route.kind==="board"?`${NATIVE_LINK_SCHEME}://board/${route.boardId}`:null;
 }
 /** Internal workspace navigation must never land on the public marketing root. */
 export function navigateWorkspaceSection(section = "") {

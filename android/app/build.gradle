@@ -10,13 +10,17 @@ if (!hasReleaseSigning && gradle.startParameter.taskNames.any { it.toLowerCase()
     throw new GradleException("A stable keystore is required for APK updates. Configure LEKTRUS_SIGNING_* secrets.")
 }
 
+def begetAndroid = System.getenv("LEKTRUS_ANDROID_BEGET") == "true"
+
 apply plugin: 'com.android.application'
 
 android {
     namespace = "ru.lektrus.board"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "ru.lektrus.board"
+        applicationId (begetAndroid ? "ru.lektrus.board.beget" : "ru.lektrus.board")
+        manifestPlaceholders = [lektrusDeepLinkScheme: begetAndroid ? "ru.lektrus.board.beget" : "ru.lektrus.board"]
+        resValue "string", "lektrus_app_label", (begetAndroid ? "Lektrus TEST" : "Lektrus")
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // Increase for every GitHub Actions run. App updates require a greater
@@ -40,6 +44,11 @@ android {
                 keyPassword signingKeyPassword
             }
         }
+    }
+    // Test channel trust is selected as an Android resource overlay, not
+    // extra trust on the production APK.
+    if (begetAndroid) {
+        sourceSets.release.res.srcDirs += "src/beget/res"
     }
     buildTypes {
         debug {

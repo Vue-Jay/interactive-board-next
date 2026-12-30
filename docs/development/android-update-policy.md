@@ -90,3 +90,45 @@ versionCode, not a forced downgrade or loss of app data.
 The server-side fixture validates the release contract with synthetic bytes
 only; actual package signing, installer, upgrade and first-party public
 delivery remain the signed native CI/release gates.
+
+
+## Separate Beget Android test channel
+
+The migration/rehearsal domain `https://lectrus.ru` has its own **test**
+application and release catalog. Only that exact trusted deployment value in
+`LEKTRUS_PUBLIC_ORIGIN` activates the Beget channel; the browser request Host
+or query parameters cannot select it. An explicit
+`LEKTRUS_ANDROID_RELEASE_CHANNEL=beget` is accepted only with that origin.
+Conflicting configuration makes the APK routes unavailable without changing
+the rest of the site. Other origins retain the stable catalog by default.
+
+- Stable production stays `ru.lektrus.board`, `android-v1.0.*`,
+  `Lektrus-Android.apk`, and the existing GitHub latest release contract.
+- Beget uses side-by-side package `ru.lektrus.board.beget`, test origin
+  `https://lectrus.ru`, and published **prerelease** tags
+  `android-beget-v1.0.*`. Its exact pair is
+  `Lektrus-Android-Beget.apk` and `Lektrus-Android-Beget.apk.sha256`.
+  Release creation must not change GitHub's stable latest pointer.
+- Beget uses separate persistent `/data/android-beget-releases` storage.
+  The existing Manager's `/data/android-releases` override on the exact
+  test origin maps to this sibling automatically, not to production APKs.
+  An empty override also maps to the sibling. An unrelated cache path is
+  rejected. The image entrypoint creates it for UID 10001.
+- The API paths stay `/api/v1/mobile/android-update` and
+  `/api/v1/mobile/android-apk/{version}/{filename}`. The server validates
+  exact channel-specific filenames, tag, publication state and URLs.
+  The test catalog never falls back to the stable latest redirect or the
+  checked-in production release. The mirror retains the newest and exact
+  previous verified test APK independently. During catalog outage only
+  locally verified test bytes can be offered; an authoritative empty test
+  catalog advertises no release.
+- The test download page is marked Beget, and its APK and checksum links
+  use only `https://lectrus.ru`. The user installs the first Beget build
+  manually next to the regular app. Future test updates must preserve this
+  package, permanent signing identity and increasing versionCode.
+  The stable app and its data are not replaced.
+- Local tests cover channel selection, first-party route bytes, checksum,
+  retention and outages with synthetic fixtures. An additional signed
+  Android release/install acceptance is needed before publishing any real
+  test APK. Do not remove the Beget access restrictions or publish a
+  debug/unsigned package to compensate for an unavailable signing gate.

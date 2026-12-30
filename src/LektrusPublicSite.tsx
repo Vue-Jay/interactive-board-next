@@ -11,6 +11,14 @@ import {plans,limitLabel} from "./billingStore";
 import "./lektrusMarketing.css";
 import "./lektrusMarketingTypography.css";
 
+const STABLE_ANDROID_DOWNLOAD="https://lektrus.ru/api/v1/mobile/android-apk/latest/Lektrus-Android.apk";
+const BEGET_ANDROID_DOWNLOAD="https://lectrus.ru/api/v1/mobile/android-apk/latest/Lektrus-Android-Beget.apk";
+const STABLE_ANDROID_CHECKSUM="https://lektrus.ru/api/v1/mobile/android-apk/latest/Lektrus-Android.apk.sha256";
+export function publicAndroidDownload(origin:string){
+ const beget=origin==="https://lectrus.ru";
+ return {beget,apk:beget?BEGET_ANDROID_DOWNLOAD:STABLE_ANDROID_DOWNLOAD,sha256:beget?BEGET_ANDROID_DOWNLOAD+".sha256":STABLE_ANDROID_CHECKSUM};
+}
+
 type Page=string;
 const navigation:{id:Page;title:string}[]=[
  {id:"home",title:"Главная"},
@@ -106,6 +114,7 @@ function MarketingFeatureIcon({name}:{name:string}){
 }
 
 export default function LektrusPublicSite(){
+ const androidDownload=publicAndroidDownload(window.location.origin);
  const isPreview=new URLSearchParams(window.location.search).has("site-preview");
  const [config,setConfig]=useState<SiteDocument>(defaultSiteDocument);
  const [previewSelection,setPreviewSelection]=useState<string|null>(null);
@@ -371,13 +380,13 @@ export default function LektrusPublicSite(){
     {placed("before-1")}
     <section data-site-section-id="native-1" className="marketing-container marketing-download-layout" aria-label="Скачать и установить Lektrus">
      <article className="marketing-download-card">
-      <div className="marketing-download-card-top"><img src="/lektrus-icon-192.png" alt="" width="72" height="72"/><div><span className="marketing-download-platform">Приложение для Android</span><h2>Lektrus</h2><p>Android 7.0 и новее</p></div></div>
-      <p>Полноценное мобильное приложение с синхронизацией досок и адаптивным интерфейсом. Войдите в свой аккаунт и продолжайте работу.</p>
+      <div className="marketing-download-card-top"><img src="/lektrus-icon-192.png" alt="" width="72" height="72"/><div><span className="marketing-download-platform">Приложение для Android</span><h2>{androidDownload.beget?"Lektrus · Beget (тест)":"Lektrus"}</h2><p>Android 7.0 и новее</p></div></div>
+      <p>{androidDownload.beget?"Отдельная тестовая сборка для lectrus.ru. Устанавливается рядом с обычным Lektrus и работает только на тестовом сервере.":"Полноценное мобильное приложение с синхронизацией досок и адаптивным интерфейсом. Войдите в свой аккаунт и продолжайте работу."}</p>
       <div className="marketing-download-device"><span><SiteMenuIcon name="phone"/> Телефон и планшет</span><span><SiteMenuIcon name="shield"/> Подписано Lektrus</span></div>
-      <a className="marketing-primary marketing-download-button" href="https://lektrus.ru/api/v1/mobile/android-apk/latest/Lektrus-Android.apk"><SiteMenuIcon name="download"/><span>Скачать APK</span><span className="marketing-download-format" aria-hidden="true">.apk</span></a>
-      <div className="marketing-download-meta"><span>Официальная сборка · бесплатно</span><a href="https://lektrus.ru/api/v1/mobile/android-apk/latest/Lektrus-Android.apk.sha256">SHA-256</a></div>
+      <a className="marketing-primary marketing-download-button" href={androidDownload.apk}><SiteMenuIcon name="download"/><span>{androidDownload.beget?"Скачать тестовый APK":"Скачать APK"}</span><span className="marketing-download-format" aria-hidden="true">.apk</span></a>
+      <div className="marketing-download-meta"><span>{androidDownload.beget?"Тестовый канал Beget · бесплатно":"Официальная сборка · бесплатно"}</span><a href={androidDownload.sha256}>SHA-256</a></div>
      </article>
-     <article className="marketing-download-guide"><span className="marketing-download-kicker">Три простых шага</span><h2>Как установить</h2><ol><li><span>01</span><div><strong>Скачайте файл</strong><p>Нажмите уведомление о завершении загрузки, чтобы открыть установщик Android. В установленном Lektrus обновление запускает установщик автоматически.</p></div></li><li><span>02</span><div><strong>Разрешите установку</strong><p>Если Android запросит разрешение для браузера, подтвердите установку из этого источника. Не отключайте Play Защиту.</p></div></li><li><span>03</span><div><strong>Войдите в Lektrus</strong><p>Обновления устанавливаются поверх предыдущей версии с той же подписью.</p></div></li></ol></article>
+     <article className="marketing-download-guide"><span className="marketing-download-kicker">Три простых шага</span><h2>Как установить</h2><ol><li><span>01</span><div><strong>Скачайте файл</strong><p>Нажмите уведомление о завершении загрузки, чтобы открыть установщик Android. В установленном Lektrus обновление запускает установщик автоматически.</p></div></li><li><span>02</span><div><strong>Разрешите установку</strong><p>Если Android запросит разрешение для браузера, подтвердите установку из этого источника. Не отключайте Play Защиту.</p></div></li><li><span>03</span><div><strong>Войдите в Lektrus</strong><p>{androidDownload.beget?"Следующие тестовые обновления устанавливаются поверх Lektrus Beget с той же подписью. Обычное приложение не заменяется.":"Обновления устанавливаются поверх предыдущей версии с той же подписью."}</p></div></li></ol></article>
      <article className="marketing-download-other"><span className="marketing-download-other-icon"><SiteMenuIcon name="monitor"/></span><div><h3>На другом устройстве?</h3><p>Установите веб-приложение на телефон, планшет или компьютер без APK.</p></div><a href="/app" className="marketing-secondary marketing-download-web">Открыть веб-версию <span aria-hidden="true">↗</span></a><PwaInstallButton className="marketing-primary" label="Установить веб-приложение"/></article>
     </section>
     {placed("before-2")}
