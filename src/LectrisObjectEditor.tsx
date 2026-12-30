@@ -328,7 +328,7 @@ export function LectrisObjectInspector({item,pdfPageCount,canModify,canEditConte
         {editable && <button type="button" className="lectris-inspector-primary" disabled={!canModify} onClick={onEdit}>Редактировать содержимое</button>}
         <div className="lectris-inspector-actions">
           <button type="button" disabled={!canModify} onClick={onDuplicate}>Создать копию</button>
-          <button type="button" disabled={!canToggleLock} onClick={()=>onPatch({locked:!item.locked})}>{item.locked?"Разблокировать":"Заблокировать"}</button>
+          {canToggleLock&&<button type="button" onClick={()=>onPatch({locked:!item.locked})}>{item.locked?"Разблокировать":"Заблокировать"}</button>}
         </div>
         <button type="button" onClick={()=>setAdvancedOpen(true)}>Дополнительные параметры…</button>
       </section>
@@ -341,7 +341,7 @@ export function LectrisObjectInspector({item,pdfPageCount,canModify,canEditConte
         <div className="lectris-advanced-body">
           <p>Дополнительные операции с выбранным объектом.</p>
           <button type="button" disabled={!canModify} onClick={()=>{onDuplicate();setAdvancedOpen(false)}}>Создать копию</button>
-          <button type="button" disabled={!canToggleLock} onClick={()=>{onPatch({locked:!item.locked});setAdvancedOpen(false)}}>{item.locked?"Разблокировать":"Заблокировать"}</button>
+          {canToggleLock&&<button type="button" onClick={()=>{onPatch({locked:!item.locked});setAdvancedOpen(false)}}>{item.locked?"Разблокировать":"Заблокировать"}</button>}
           <button type="button" disabled={!canModify||!item.rotation} onClick={()=>{onPatch({rotation:0});setAdvancedOpen(false)}}>Сбросить поворот</button>
           <button className="lectris-danger" type="button" disabled={!canModify} onClick={()=>{onDelete();setAdvancedOpen(false)}}>Удалить объект</button>
         </div>

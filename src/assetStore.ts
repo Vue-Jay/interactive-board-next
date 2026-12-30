@@ -265,86 +265,149 @@ export async function ensureBoardAssets(boardId: string, document: DocumentData)
   }));
 }
 
-// Pending jobs must not be evicted by the completed thumbnail LRU. A
-// second viewport entry should join the original load/decode, not duplicate it.
-const pendingDisplayPreviews = new Map<string, Promise<Blob | null>>();
-const displayPreviews = new Map<string, Promise<Blob | null>>();
-const DISPLAY_PREVIEW_LIMIT = 12;
-const DISPLAY_DECODE_LIMIT=2;
-let activeDisplayDecodes=0;
-const displayDecodeWaiters:(()=>void)[]=[];
-async function withDisplayDecodeSlot<T>(run:()=>Promise<T>):Promise<T>{
-  if(activeDisplayDecodes<DISPLAY_DECODE_LIMIT)activeDisplayDecodes++;
-  else await new Promise<void>(resolve=>displayDecodeWaiters.push(resolve));
-  try{return await run();}
-  finally{
-    const next=displayDecodeWaiters.shift();
-    if(next)next();else activeDisplayDecodes--;
+// Pending jobs are separate from completed previews. Each key gets a single
+// shared job, and viewport consumers may leave without cancelling peers.
+const pendingDisplayPreviews = new Map<string, DisplayPreviewJob>();
+type DisplayPreviewJob={pending:Promise<Blob|null>; cancellation:DisplayCancellation; consumers:number; keepAlive:boolean};
+type DisplayCancellation={cancelled:boolean; callbacks:Set<()=>void>};
+function cancelDisplayWork(cancellation:DisplayCancellation){
+  if(cancellation.cancelled)return;
+  cancellation.cancelled=true;
+  for(const callback of [...cancellation.callbacks])callback();
+  cancellation.callbacks.clear();
+}
+
+// A work slot bounds concurrently loaded originals (including waiting for
+// decode). The separate decode slot never includes IndexedDB/network I/O.
+class DisplaySlots {
+  private active=0;
+  private waiters:(()=>void)[]=[];
+  private readonly limit:number;
+  constructor(limit:number){this.limit=limit;}
+  private acquire(cancellation:DisplayCancellation):Promise<boolean>{
+    if(cancellation.cancelled)return Promise.resolve(false);
+    if(this.active<this.limit){this.active++;return Promise.resolve(true);}
+    return new Promise(resolve=>{
+      const next=()=>{cancellation.callbacks.delete(onCancel);resolve(true);};
+      const onCancel=()=>{
+        const index=this.waiters.indexOf(next);
+        if(index>=0)this.waiters.splice(index,1);
+        cancellation.callbacks.delete(onCancel);resolve(false);
+      };
+      cancellation.callbacks.add(onCancel);this.waiters.push(next);
+    });
+  }
+  async run<T>(cancellation:DisplayCancellation,work:()=>Promise<T>):Promise<T|null>{
+    if(!await this.acquire(cancellation))return null;
+    try{return cancellation.cancelled?null:await work();}
+    finally{
+      const next=this.waiters.shift();
+      if(next)next();else this.active--;
+    }
   }
 }
-const DISPLAY_PREVIEW_ITEM_BYTES = 2 * 1024 * 1024;
-export function getDisplayAsset(id: string, boardId: string): Promise<Blob | null> {
-  if(isDemoBoard(boardId))return getAsset(id,boardId);
-  const key = boardId + "/" + id;
-  const existing = displayPreviews.get(key);
-  if (existing) {
-    displayPreviews.delete(key);displayPreviews.set(key,existing);
-    return existing;
+const displayWorkSlots=new DisplaySlots(4);
+const displayDecodeSlots=new DisplaySlots(2);
+
+// Keep the previous maximum theoretical byte budget (12 * 2 MiB), without
+// evicting tiny previews just because a board has more than twelve assets.
+const displayPreviews=new Map<string,{pending:Promise<Blob|null>;bytes:number}>();
+const DISPLAY_PREVIEW_LIMIT=64;
+const DISPLAY_PREVIEW_BYTES=24*1024*1024;
+const DISPLAY_PREVIEW_ITEM_BYTES=2*1024*1024;
+let displayPreviewBytes=0;
+function rememberDisplayPreview(key:string,pending:Promise<Blob|null>,blob:Blob){
+  if(blob.size>DISPLAY_PREVIEW_ITEM_BYTES)return;
+  const previous=displayPreviews.get(key);
+  if(previous){displayPreviewBytes-=previous.bytes;displayPreviews.delete(key);}
+  displayPreviews.set(key,{pending,bytes:blob.size});displayPreviewBytes+=blob.size;
+  while(displayPreviews.size>DISPLAY_PREVIEW_LIMIT||displayPreviewBytes>DISPLAY_PREVIEW_BYTES){
+    const oldest=displayPreviews.keys().next().value as string|undefined;
+    if(oldest===undefined)break;
+    const entry=displayPreviews.get(oldest)!;
+    displayPreviews.delete(oldest);displayPreviewBytes-=entry.bytes;
   }
-  const inFlight=pendingDisplayPreviews.get(key);
-  if(inFlight)return inFlight;
-  const pending = withDisplayDecodeSlot(async () => {
-    const blob = await getAsset(id, boardId);
-    if (!blob || !["image/jpeg", "image/png", "image/webp"].includes(blob.type) ||
-        typeof createImageBitmap !== "function") return blob;
-    let bitmap: ImageBitmap | undefined;
-    try {
-      // Existing high-resolution attachments get a smaller display-only copy.
-      bitmap = await createImageBitmap(blob);
-      const longest = Math.max(bitmap.width, bitmap.height);
-      if (longest <= 1400) return blob;
-      const scale = 1400 / longest;
-      const width = Math.max(1, Math.round(bitmap.width * scale));
-      const height = Math.max(1, Math.round(bitmap.height * scale));
-      let preview: Blob | null = null;
-      if (typeof OffscreenCanvas !== "undefined") {
-        const canvas = new OffscreenCanvas(width, height);
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return blob;
-        ctx.drawImage(bitmap, 0, 0, width, height);
-        preview = await canvas.convertToBlob({ type: "image/webp", quality: 0.78 });
-      } else if (typeof document !== "undefined") {
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return blob;
-        ctx.drawImage(bitmap, 0, 0, width, height);
-        preview = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/webp", 0.78));
-        canvas.width = 0;
-        canvas.height = 0;
+}
+
+function subscribeDisplayPreview(key:string,job:DisplayPreviewJob,signal?:AbortSignal):Promise<Blob|null>{
+  // Existing no-signal callers rely on exact pending Promise identity.
+  if(!signal){job.keepAlive=true;return job.pending;}
+  if(signal.aborted)return Promise.resolve(null);
+  job.consumers++;
+  return new Promise((resolve,reject)=>{
+    let finished=false;
+    const finish=()=>{
+      if(finished)return false;
+      finished=true;signal.removeEventListener("abort",onAbort);job.consumers--;return true;
+    };
+    const onAbort=()=>{
+      if(!finish())return;
+      if(!job.keepAlive&&job.consumers===0){
+        if(pendingDisplayPreviews.get(key)===job)pendingDisplayPreviews.delete(key);
+        cancelDisplayWork(job.cancellation);
       }
-      return preview || blob;
-    } catch {
-      return blob;
-    } finally {
-      bitmap?.close();
-    }
+      resolve(null);
+    };
+    signal.addEventListener("abort",onAbort,{once:true});
+    job.pending.then(blob=>{if(finish())resolve(blob);},error=>{if(finish())reject(error);});
   });
-  pendingDisplayPreviews.set(key,pending);
-  void pending.then(blob => {
-    if(pendingDisplayPreviews.get(key)!==pending)return;
+}
+
+async function decodeDisplayPreview(blob:Blob,cancellation:DisplayCancellation):Promise<Blob|null>{
+  let bitmap:ImageBitmap|undefined;
+  try{
+    // Existing high-resolution attachments get a smaller display-only copy.
+    bitmap=await createImageBitmap(blob);
+    if(cancellation.cancelled)return null;
+    const longest=Math.max(bitmap.width,bitmap.height);
+    if(longest<=1400)return blob;
+    const scale=1400/longest;
+    const width=Math.max(1,Math.round(bitmap.width*scale));
+    const height=Math.max(1,Math.round(bitmap.height*scale));
+    let preview:Blob|null=null;
+    if(typeof OffscreenCanvas!=="undefined"){
+      const canvas=new OffscreenCanvas(width,height);
+      const ctx=canvas.getContext("2d");
+      if(!ctx)return blob;
+      ctx.drawImage(bitmap,0,0,width,height);
+      preview=await canvas.convertToBlob({type:"image/webp",quality:0.78});
+    }else if(typeof document!=="undefined"){
+      const canvas=document.createElement("canvas");
+      canvas.width=width;canvas.height=height;
+      const ctx=canvas.getContext("2d");
+      if(!ctx)return blob;
+      ctx.drawImage(bitmap,0,0,width,height);
+      preview=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/webp",0.78));
+      canvas.width=0;canvas.height=0;
+    }
+    return cancellation.cancelled?null:preview||blob;
+  }catch{return cancellation.cancelled?null:blob;}
+  finally{bitmap?.close();}
+}
+
+export function getDisplayAsset(id:string,boardId:string,signal?:AbortSignal):Promise<Blob|null>{
+  if(signal?.aborted)return Promise.resolve(null);
+  if(isDemoBoard(boardId))return getAsset(id,boardId);
+  const key=boardId+"/"+id;
+  const existing=displayPreviews.get(key);
+  if(existing){displayPreviews.delete(key);displayPreviews.set(key,existing);return existing.pending;}
+  const inFlight=pendingDisplayPreviews.get(key);
+  if(inFlight)return subscribeDisplayPreview(key,inFlight,signal);
+  const cancellation:DisplayCancellation={cancelled:false,callbacks:new Set()};
+  const pending=displayWorkSlots.run(cancellation,async()=>{
+    // The original load is shared with getAsset consumers. Never abort that
+    // shared fetch, delete cached bytes or modify the original attachment.
+    const blob=await getAsset(id,boardId);
+    if(cancellation.cancelled)return null;
+    if(!blob||!["image/jpeg","image/png","image/webp"].includes(blob.type)||typeof createImageBitmap!=="function")return blob;
+    return displayDecodeSlots.run(cancellation,()=>decodeDisplayPreview(blob,cancellation));
+  });
+  const job:DisplayPreviewJob={pending,cancellation,consumers:0,keepAlive:false};
+  pendingDisplayPreviews.set(key,job);
+  void pending.then(blob=>{
+    if(pendingDisplayPreviews.get(key)!==job)return;
     pendingDisplayPreviews.delete(key);
-    // Keep only small, successful thumbnails in the completed LRU.
-    if(!blob||blob.size>DISPLAY_PREVIEW_ITEM_BYTES)return;
-    displayPreviews.set(key,pending);
-    while(displayPreviews.size>DISPLAY_PREVIEW_LIMIT){
-      const oldest=displayPreviews.keys().next().value;
-      if(oldest===undefined)break;
-      displayPreviews.delete(oldest);
-    }
-  }, () => {
-    if(pendingDisplayPreviews.get(key)===pending)pendingDisplayPreviews.delete(key);
-  });
-  return pending;
+    if(blob&&!cancellation.cancelled)rememberDisplayPreview(key,pending,blob);
+  },()=>{if(pendingDisplayPreviews.get(key)===job)pendingDisplayPreviews.delete(key);});
+  return subscribeDisplayPreview(key,job,signal);
 }

@@ -109,11 +109,16 @@ export function isStudentProtectedBoardObject(
  * This also covers edits initiated directly on the board, not just the editor.
  */
 export function restrictStudentDiagramChange(
- current:SchoolDiagram|undefined,next:SchoolDiagram
+ current:SchoolDiagram|undefined,next:SchoolDiagram,graphFigureId?:string
 ):SchoolDiagram|null{
  if(!current||current.kind!==next.kind)return null;
  if(current.kind==="atlas"&&next.kind==="atlas"){
-  if(current.title!=="Контурная карта")return null;
+  // The trusted board item identifies the editor. Its title is arbitrary
+  // teacher-authored text, never an authorization discriminator. Keep the
+  // original unscoped, correctly typed legacy contour documents readable.
+  const contour=graphFigureId==="contour-atlas"&&current.mode==="contour"&&
+   (current.scope==="geography"||(current.scope===undefined&&current.title==="Контурная карта"));
+  if(!contour)return null;
   return {...current,
    contourMarks:next.contourMarks,
    contourStrokes:next.contourStrokes,

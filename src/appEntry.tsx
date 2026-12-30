@@ -82,6 +82,7 @@ import "./lektrusAuthLayout.css";
 import "./lektrusMobileWorkspacePolish.css";
 import "./lektrusLearningPages.css";
 import "./lektrusSelectionLayout.css";
+import "./lektrusTableEditor.css";
 import "./lektrusTabletWorkspace.css";
 import "./lektrusTabletBoardTools.css";
 import {installInterfaceLayout} from "./lektrusInterfaceLayout";

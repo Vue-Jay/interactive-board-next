@@ -1,5 +1,6 @@
-import type {Item,ShapeType} from "./boardModel";
-import {stickerInkPixels} from "./stickerInk";
+import { memo } from "react";
+import type {Item,ShapeType,StickerInk} from "./boardModel";
+import {stickerInkSvgGeometry} from "./stickerInk";
 
 export function Shape({ type = "rectangle", color = "#6064d4" }: { type?: ShapeType; color?: string }) {
   const paths: Partial<Record<ShapeType,string>> = {
@@ -33,17 +34,22 @@ export function BoardFrameTitle({item}:{item:Item}){
 }
 
 
-/** Sticker paths remain in local normalized geometry and share the legacy
- * visual component; they are not editable standalone pilot ink. */
-export function BoardStickerInk({item}:{item:Item}){
+/** Each immutable attached line only updates when its own ink or card
+ * dimensions change, not whenever unrelated board ink or the live tail moves. */
+const StickerInkLine=memo(function StickerInkLine({ink,width,height}:{ink:StickerInk;width:number;height:number}){
+  const geometry=stickerInkSvgGeometry(width,height,ink);
+  return <g data-sticker-ink={ink.id} opacity={ink.kind==="marker"?.32:1}>
+    {geometry.kind==="dot"?<circle cx={geometry.cx} cy={geometry.cy} r={geometry.weight/2} fill={ink.color}/>:
+      <polyline points={geometry.points} fill="none" stroke={ink.color} strokeWidth={geometry.weight} strokeLinecap="round" strokeLinejoin="round"/>}
+  </g>;
+});
+
+/** Sticker paths stay in local normalized geometry; movement, rotation and
+ * camera zoom are owned by the enclosing board object, never this SVG. */
+export const BoardStickerInk=memo(function BoardStickerInk({item}:{item:Item}){
   return <svg className="sticker-ink-layer" viewBox={`0 0 ${item.width} ${item.height}`} aria-hidden="true"
     style={{position:"absolute",inset:0,width:"100%",height:"100%",overflow:"visible",pointerEvents:"none"}}>
-    {(item.stickerInk??[]).map(ink=>{
-      const {points,weight}=stickerInkPixels(item,ink);
-      return <g key={ink.id} data-sticker-ink={ink.id} opacity={ink.kind==="marker"?.32:1}>
-        {points.length===1?<circle cx={points[0].x} cy={points[0].y} r={weight/2} fill={ink.color}/>:
-          <polyline points={points.map(p=>`${p.x},${p.y}`).join(" ")} fill="none" stroke={ink.color} strokeWidth={weight} strokeLinecap="round" strokeLinejoin="round"/>}
-      </g>;
-    })}
+    {(item.stickerInk??[]).map(ink=><StickerInkLine key={ink.id} ink={ink} width={item.width} height={item.height}/>)}
   </svg>;
-}
+},(previous,next)=>previous.item.width===next.item.width&&previous.item.height===next.item.height&&
+  previous.item.stickerInk===next.item.stickerInk);

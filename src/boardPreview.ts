@@ -198,11 +198,11 @@ export async function renderBoardPreview(data:DocumentData,boardId:string):Promi
   const images=all.filter(item=>item.kind==="image"&&item.assetId).slice(0,3);
   for(const item of images){
     let bitmap:ImageBitmap|undefined;
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),450);
     try{
-      const blob=await Promise.race<Blob|null>([
-        getDisplayAsset(item.assetId!,boardId),
-        new Promise(resolve=>setTimeout(()=>resolve(null),450))
-      ]);
+      const blob=await getDisplayAsset(item.assetId!,boardId,controller.signal);
+      clearTimeout(timeout);
       if(blob&&blob.type.startsWith("image/")&&typeof createImageBitmap==="function"){
         bitmap=await createImageBitmap(blob,{resizeWidth:Math.min(480,Math.max(2,Math.round(item.width*scale)))});
         ctx.save();ctx.translate(item.x,item.y);
@@ -215,7 +215,7 @@ export async function renderBoardPreview(data:DocumentData,boardId:string):Promi
         ctx.restore();
       }
     }catch{/* Asset isn't cached or is offline. */}
-    finally{bitmap?.close()}
+    finally{clearTimeout(timeout);controller.abort();bitmap?.close()}
   }
   ctx.restore();
   const preview=canvas.toDataURL("image/webp",.64);

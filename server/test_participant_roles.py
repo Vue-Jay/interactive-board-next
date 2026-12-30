@@ -469,3 +469,75 @@ async def test_object_motion_contract_matches_canonical_student_geometry_policy(
                             prepare_object_translations({"motion":pose},[{**frames[0],**extra}],
                                                         role="editor",participant="student")
                     assert before["items"][0]==item and item["x"]==10
+
+
+@pytest.mark.asyncio
+async def test_named_modern_contour_student_response_and_teacher_fields(client):
+    """The teacher's arbitrary worksheet title must not be a role gate."""
+    _, owner = await sign_in(client, "teacher@example.test")
+    _, pupil = await sign_in(client, "student@example.test")
+    _, observer = await sign_in(client, "outsider@example.test")
+    board_id = (await client.post("/api/v1/boards",headers=owner,json={"title":"Contour classroom fixture"})).json()["id"]
+    root = "/api/v1/boards/" + board_id
+    for email,role,participant in [("student@example.test","editor","student"),("outsider@example.test","viewer","observer")]:
+        invited=await client.post(root+"/invitations",headers=owner,json={"email":email,"role":role,"participant_role":participant})
+        assert invited.status_code==200,invited.text
+    link=(await client.post(root+"/share-links",headers=owner,json={"role":"editor","participant_role":"student"})).json()
+    guest=await client.post("/api/v1/auth/guest",json={"token":link["token"],"name":"Guest Contour"})
+    assert guest.status_code==200,guest.text
+    guest_headers={"Authorization":"Bearer "+guest.json()["access_token"]}
+    diagram={"kind":"atlas","scope":"geography","mode":"contour","title":"Контурная карта","year":1914,
+             "showLabels":False,"showGrid":False,"showEvents":False,"markers":[],"regionId":"world",
+             "contourTask":"Раскрасьте страны","contourAssignment":{"allowFill":True,"showBorders":True},
+             "contourMarks":[],"contourStrokes":[],"paintedCountries":{}}
+    base={"id":"worksheet","kind":"graph","graphFigureId":"contour-atlas","graphPurpose":"geometry","createdBy":str(TEACHER),
+          "locked":True,"x":10,"y":20,"width":800,"height":450,"text":diagram["title"],"schoolDiagram":diagram}
+    doc={"version":1,"title":"Contour classroom fixture","items":[base]}
+    saved=await client.put(root+"/document",headers=owner,json={"expected_version":0,"document":doc})
+    assert saved.status_code==200,saved.text
+    async def patch(headers,version,item):
+        return await client.patch(root+"/document?version_only=true",headers=headers,json={"expected_version":version,"delta":{"items":{"upsert":[item]}}})
+    renamed={**base,"text":"География: назови столицы","schoolDiagram":{**diagram,"title":"География: назови столицы"}}
+    changed=await patch(owner,1,renamed)
+    assert changed.status_code==200,changed.text
+    colored={**renamed,"schoolDiagram":{**renamed["schoolDiagram"],"paintedCountries":{"FRA":"#112233"}}}
+    assert (await patch(observer,2,colored)).status_code==403
+    result=await patch(guest_headers,2,colored)
+    assert result.status_code==200,result.text
+    colored={**colored,"schoolDiagram":{**colored["schoolDiagram"],"paintedCountries":{"FRA":"#112233","DEU":"#445566"}}}
+    result=await patch(pupil,3,colored)
+    assert result.status_code==200,result.text
+    # A legitimate response combined with forbidden teacher-field changes is
+    # rejected, not a bypass. This includes role, figure and type spoofing.
+    extra={**colored["schoolDiagram"],"paintedCountries":{**colored["schoolDiagram"]["paintedCountries"],"ESP":"#123456"}}
+    attacks=[{**colored,"schoolDiagram":{**extra,key:value}} for key,value in (
+        ("title","forged"),("contourTask","forged"),("regionId","asia"),("mode","political"),("scope","history"),
+        ("contourAssignment",{"allowFill":False,"showBorders":False}),("showGrid",True),("kind","geo-training"))]
+    attacks.extend([{**colored,"schoolDiagram":extra,"graphFigureId":"maps-atlas"},{**colored,"schoolDiagram":extra,"kind":"shape"},
+                    {**colored,"schoolDiagram":extra,"createdBy":str(STUDENT)},{**colored,"schoolDiagram":extra,"locked":False}])
+    for headers in (pupil,guest_headers):
+        for bad in attacks:
+            denied=await patch(headers,4,bad)
+            assert denied.status_code==403,(denied.status_code,denied.text)
+    actual=(await client.get(root+"/document",headers=owner)).json()
+    assert actual["version"]==4 and actual["document"]["items"]==[colored]
+    for headers in (pupil,guest_headers):
+        actual_peer=(await client.get(root+"/document",headers=headers)).json()
+        assert actual_peer["version"]==4 and actual_peer["document"]["items"]==[colored]
+    # Strictly distinguish trusted existing canonical classroom items from
+    # proposed response metadata or a coincidentally named ordinary map.
+    import json
+    async with app.state.pool.acquire() as conn:
+        async def allowed(item):
+            previous={**doc,"items":[item]};new={**item,"schoolDiagram":{**item["schoolDiagram"],"paintedCountries":{"FRA":"#112233"}}}
+            after={**previous,"items":[new]}
+            return await conn.fetchval("SELECT lektrus_private.student_document_delta_allowed($1::jsonb,$2::jsonb,$3)",json.dumps(previous),json.dumps(after),STUDENT)
+        assert await allowed(base)
+        legacy=deepcopy(base);legacy["schoolDiagram"].pop("scope")
+        assert await allowed(legacy)
+        for fig,mode,scope in [("maps-atlas","contour","geography"),("history-atlas","contour","geography"),
+                               ("contour-atlas","political","geography"),("contour-atlas","contour","history")]:
+            wrong={**base,"graphFigureId":fig,"schoolDiagram":{**diagram,"mode":mode,"scope":scope}}
+            assert not await allowed(wrong)
+        legacy["schoolDiagram"]["title"]="unscoped arbitrary title"
+        assert not await allowed(legacy)

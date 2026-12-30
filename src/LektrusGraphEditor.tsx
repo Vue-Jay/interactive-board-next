@@ -209,7 +209,7 @@ export function removeGraphBoardPoint(item:Item,index:number):Item {
 
 type Props = {
   draft:GraphDraft; userId:string; preview:ReactNode; mode:"coordinates"|"geometry";
-  collaborative?:boolean;
+  collaborative?:boolean; definitionLocked?:boolean;
   onChange:(value:GraphDraft)=>void;
   onSave:()=>void; onCancel:()=>void; onClose:()=>void;
 };
@@ -274,7 +274,7 @@ function CoordinateRangePanel({range,labelStep,onApply}:{range:PlaneRange;labelS
   </form>;
 }
 
-export default function LektrusGraphEditor({draft,userId,preview,mode,collaborative=false,onChange:emitChange,onSave,onCancel,onClose}:Props) {
+export default function LektrusGraphEditor({draft,userId,preview,mode,collaborative=false,definitionLocked=false,onChange:emitChange,onSave,onCancel,onClose}:Props) {
   // Keep unfinished expressions local; collaborators must not receive half-typed syntax.
   const [expressionInput,setExpressionInput]=useState(draft.expression);
   useEffect(()=>setExpressionInput(draft.expression),[draft.expression,draft.purpose]);
@@ -800,22 +800,22 @@ export default function LektrusGraphEditor({draft,userId,preview,mode,collaborat
                 <h4>{section.name}</h4>
                 <div className="lektrus-math-preset-grid">{section.presets.map(p=>
                   <button type="button" key={p.id} className={draft.figureId===p.id||!draft.figureId&&draft.title===p.title?"active":""}
-                    title={p.subtitle} onClick={()=>loadPreset(p.id)}>{mode==="geometry"&&<LektrusGeometryPresetGlyph id={p.id}/>}<strong>{p.title}</strong><small>{p.subtitle}</small></button>
+                    disabled={definitionLocked} title={p.subtitle} onClick={()=>loadPreset(p.id)}>{mode==="geometry"&&<LektrusGeometryPresetGlyph id={p.id}/>}<strong>{p.title}</strong><small>{p.subtitle}</small></button>
                 )}</div>
               </div>)}
 
-            <label className="lektrus-graph-field"><span>Название построения</span><input value={draft.title} maxLength={100} onChange={e=>patch({title:e.target.value})}/></label>
+            <label className="lektrus-graph-field"><span>Название построения</span><input readOnly={definitionLocked} value={draft.title} maxLength={100} onChange={e=>patch({title:e.target.value})}/></label>
             {draft.purpose==="coordinates"&&<label className="lektrus-graph-check"><input type="checkbox" checked={draft.snap} onChange={e=>patch({snap:e.target.checked})}/> Привязывать точки к сетке</label>}
             {draft.purpose==="function"&&<div className="lektrus-graph-section"><strong>Функция</strong>
               <label className="lektrus-graph-field"><span>Шаблон построения</span>
-                <select value={draft.type} onChange={e=>{const type=e.target.value as GraphDraft["type"];setExpressionInput(formulas[type]);patch({type,expression:formulas[type],showCurve:true})}}>
+                <select disabled={definitionLocked} value={draft.type} onChange={e=>{const type=e.target.value as GraphDraft["type"];setExpressionInput(formulas[type]);patch({type,expression:formulas[type],showCurve:true})}}>
                   <option value="linear">Линейная</option><option value="quadratic">Квадратичная</option>
                   <option value="hyperbola">Гипербола</option><option value="sin">Синус</option><option value="cos">Косинус</option>
                 </select>
               </label>
-              <label className="lektrus-graph-field"><span>Формула y =</span><input value={expressionInput} maxLength={500} aria-invalid={expressionInvalid} onChange={e=>{const expression=e.target.value;setExpressionInput(expression);if(compileGraphExpression(expression))patch({expression})}} placeholder="Например: x^2 - 4*x + 3"/></label>
+              <label className="lektrus-graph-field"><span>Формула y =</span><input readOnly={definitionLocked} value={expressionInput} maxLength={500} aria-invalid={expressionInvalid} onChange={e=>{const expression=e.target.value;setExpressionInput(expression);if(compileGraphExpression(expression))patch({expression})}} placeholder="Например: x^2 - 4*x + 3"/></label>
               {expressionInvalid&&<small role="alert">Проверьте запись функции. Показан последний корректный график.</small>}
-              <small>Можно менять формулу вручную. Доступны +, −, *, /, ^, sin, cos, sqrt, abs, exp, ln.</small>
+              <small>{definitionLocked?"Формулу и тип построения задаёт преподаватель.":"Можно менять формулу вручную. Доступны +, −, *, /, ^, sin, cos, sqrt, abs, exp, ln."}</small>
               <div className="lektrus-graph-formula-typeset" aria-label="Математическая запись формулы">{displayGraphFormula(expressionInput)}</div>
               <div className="lektrus-graph-axis-ranges">
                 <strong>Длина координатных осей</strong>
@@ -829,7 +829,7 @@ export default function LektrusGraphEditor({draft,userId,preview,mode,collaborat
                 </div>
                 {(draft.xMin>=draft.xMax||draft.yMin>=draft.yMax)&&<small role="alert">Конец оси должен быть больше её начала.</small>}
               </div>
-              <label className="lektrus-graph-check"><input type="checkbox" checked={draft.showCurve} onChange={e=>patch({showCurve:e.target.checked})}/> Показывать график функции</label>
+              <label className="lektrus-graph-check"><input type="checkbox" disabled={definitionLocked} checked={draft.showCurve} onChange={e=>patch({showCurve:e.target.checked})}/> Показывать график функции</label>
             </div>}
             {draft.purpose==="number-line"&&<div className="lektrus-graph-section">
               <strong>Промежуток на числовой прямой</strong>
@@ -1318,8 +1318,8 @@ export default function LektrusGraphEditor({draft,userId,preview,mode,collaborat
               <button type="button" disabled={draft.figureId==="ray"||isSolid||draft.purpose==="unit-circle"} aria-label={"Удалить точку "+(i+1)} title="Удалить точку и связанные с ней построения" onClick={()=>onChange(removeGraphPoint(draft,i))}><LektrusGeometryToolIcon name="trash" size={17}/></button>
             </div>)}
             {draft.purpose==="number-line"&&<p className="lektrus-graph-note">Точки на числовой прямой обозначают числа. Соедините две точки, чтобы показать промежуток. Положение точек можно менять в предпросмотре.</p>}
-            {draft.figureId!=="free"&&<label className="lektrus-graph-check"><input type="checkbox" checked={draft.connectPoints} onChange={e=>patch({connectPoints:e.target.checked})}/> Соединять все точки по порядку</label>}
-            <label className="lektrus-graph-check"><input type="checkbox" checked={draft.projections} onChange={e=>patch({projections:e.target.checked})}/> Строить проекции точек на оси</label>
+            {draft.figureId!=="free"&&<label className="lektrus-graph-check"><input type="checkbox" disabled={definitionLocked} checked={draft.connectPoints} onChange={e=>patch({connectPoints:e.target.checked})}/> Соединять все точки по порядку</label>}
+            <label className="lektrus-graph-check"><input type="checkbox" disabled={definitionLocked} checked={draft.projections} onChange={e=>patch({projections:e.target.checked})}/> Строить проекции точек на оси</label>
           </div>}
           {mode==="geometry"&&tab==="geometry"&&<div className="lektrus-graph-section">
             <strong>Дополнительные элементы</strong><small>Добавьте вспомогательные фигуры и линии. Длины рёбер и углы задаются во вкладке «Размеры».</small>

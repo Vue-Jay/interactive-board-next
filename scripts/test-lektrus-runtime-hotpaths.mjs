@@ -713,13 +713,13 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  assert.ok([...calls.values()].every(n=>n===1));
  assert.equal((await exports.getDisplayAsset("image-19","board")).size,123);
  assert.equal(calls.get("image-19"),1);
- const evicted=exports.getDisplayAsset("image-0","board");
- await tick();gates.splice(0).forEach(release=>release());await evicted;
- assert.equal(calls.get("image-0"),2,"Completed LRU remains bounded");
+ assert.equal(exports.getDisplayAsset("image-0","board"),jobs[0],"Tiny completed previews fit into the retained byte budget");
+ assert.equal(calls.get("image-0"),1);
+ // The separate queue regression checks exact count and byte eviction bounds.
  assert.match(source,/const existing=downloads\.get\(key\);\s*if\(existing\)return existing;[\s\S]*?const cached = await getLocalAsset\(path\)/);
  console.log("Attachment preview: 20 simultaneous assets, one job per key, maximum two decodes, bounded completed cache.");
 }
-
+await import("./test-lektrus-asset-preview-queue.mjs");
 
 // A multi-page PDF shares its Blob URL and parser while pages are mounted.
 {

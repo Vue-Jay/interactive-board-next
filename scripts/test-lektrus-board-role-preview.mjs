@@ -149,21 +149,31 @@ const noGuestPromotion=boardRoleCapabilities({
 assert.equal(noGuestPromotion.isStudent,true,"real guest is always a student");
 assert.equal(noGuestPromotion.canEdit,false,"viewer remains read-only");
 
-const contour={kind:"atlas",title:"Контурная карта",regionId:"world",
+const contour={kind:"atlas",mode:"contour",scope:"geography",title:"QA teacher-renamed worksheet",regionId:"world",
  contourTask:"Задание преподавателя",
  contourAssignment:{allowDrawing:true,showGrid:false},
  contourMarks:[],contourStrokes:[],contourLegend:[],paintedCountries:{}};
 const changed={...contour,title:"Чужая запись",regionId:"nowhere",
  contourTask:"Заменено",contourAssignment:{allowDrawing:false,showGrid:true},
  contourMarks:[{id:"m",lon:2,lat:4}],paintedCountries:{FR:"#ffeebb"}};
-const guarded=restrictStudentDiagramChange(contour,changed);
+const guarded=restrictStudentDiagramChange(contour,changed,"contour-atlas");
 assert.equal(guarded.title,contour.title);
 assert.equal(guarded.contourTask,contour.contourTask);
 assert.equal(guarded.regionId,contour.regionId);
 assert.deepEqual(guarded.contourAssignment,contour.contourAssignment);
 assert.deepEqual(guarded.contourMarks,changed.contourMarks);
 assert.deepEqual(guarded.paintedCountries,changed.paintedCountries);
-assert.equal(restrictStudentDiagramChange({...contour,title:"Географические карты"},changed),null);
+assert.equal(restrictStudentDiagramChange(contour,changed),null,"missing trusted figure must fail");
+assert.equal(restrictStudentDiagramChange(contour,changed,"maps-atlas"),null,"ordinary map cannot acquire pupil response privileges by title/mode");
+assert.equal(restrictStudentDiagramChange({...contour,mode:"political",title:"Контурная карта"},changed,"contour-atlas"),null);
+assert.equal(restrictStudentDiagramChange({...contour,scope:"history",title:"Контурная карта"},changed,"contour-atlas"),null);
+const unscoped={...contour,title:"Контурная карта"};delete unscoped.scope;
+assert.equal(restrictStudentDiagramChange(unscoped,changed,"contour-atlas").title,"Контурная карта","legitimate old contour remains editable");
+assert.equal(restrictStudentDiagramChange({...unscoped,title:"arbitrary unscoped"},changed,"contour-atlas"),null);
+const forged={...changed,mode:"political",scope:"history",title:"forged"};
+const scoped=restrictStudentDiagramChange(contour,forged,"contour-atlas");
+assert.equal(scoped.mode,"contour");assert.equal(scoped.scope,"geography");assert.equal(scoped.title,contour.title);
+assert.deepEqual(scoped.paintedCountries,forged.paintedCountries);
 assert.equal(restrictStudentDiagramChange({kind:"flowchart"},{kind:"flowchart"}),null);
 const syntax={kind:"syntax",title:"Найдите подлежащее",showMarks:true,words:[
  {id:"w1",text:"Мама",role:"none"},{id:"w2",text:"читает",role:"none"}]};
@@ -262,7 +272,7 @@ const spelling={kind:"orthography",title:"Spell",questions:[{id:"a",prompt:"л�
 assert.deepEqual(restrictStudentDiagramChange(spelling,{...spelling,title:"forged",response:{index:0,picked:0,checked:true}}),{...spelling,response:{index:0,picked:0,checked:true}});
 assert.equal(restrictStudentDiagramChange(spelling,{...spelling,response:{index:0,picked:null,checked:true}}),null);
 assert.equal(restrictStudentDiagramChange(spelling,{...spelling,response:{index:0,picked:2,checked:false}}),null);
-assert.match(app,/const merged=mergeEditedValue\(base,diagram,before.schoolDiagram\);\s*const allowed=isStudent\?restrictStudentDiagramChange\(before.schoolDiagram,merged\):merged;\s*if\(!allowed\|\|!isSchoolDiagram\(allowed\)\)return;/,
+assert.match(app,/const merged=mergeEditedValue\(base,diagram,before.schoolDiagram\);\s*const allowed=isStudent\?restrictStudentDiagramChange\(before.schoolDiagram,merged,before.graphFigureId\):merged;\s*if\(!allowed\|\|!isSchoolDiagram\(allowed\)\)return;/,
  "student edits are merged against the current assignment, restricted and validated before commit");
 assert.match(app,/const canChangeBoardMetadata=canChangeSharedBoardMetadata\(/,
  "shared metadata permission must be independent of assignment authoring and ownership-only membership management");
@@ -372,7 +382,7 @@ console.log("Board-local participant roles: explicit role matrix passed");
 
 // Open contour editors must recheck current permission and validate the merged map.
 assert.match(app,/if\(!canEdit\|\|!latest\|\|latest.graphFigureId!=="contour-atlas"\|\|/);
-assert.match(app,/const allowed=isStudent\?restrictStudentDiagramChange\(latest.schoolDiagram,merged\):merged;\s*if\(!allowed\|\|allowed.kind!=="atlas"\|\|!isSchoolDiagram\(allowed\)\)return;/);
+assert.match(app,/const allowed=isStudent\?restrictStudentDiagramChange\(latest.schoolDiagram,merged,latest.graphFigureId\):merged;\s*if\(!allowed\|\|allowed.kind!=="atlas"\|\|!isSchoolDiagram\(allowed\)\)return;/);
 assert.match(app,/if\(!canEdit\|\|!current\|\|current.locked\|\|current.graphFigureId!=="geo-matching"/);
 
 // Administration navigation is internal-only; return context is separate from rights.

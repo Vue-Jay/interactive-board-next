@@ -158,7 +158,7 @@ import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
 import { labSimulationCheckpointDelayMs } from "./lektrusLabPersistence";
 import { mergeBoardDocumentEdits, mergeBoardItems, mergeDetachedBoardItem, prepareCommittedBoardProjection, projectCommittedBoardItems, type CommittedBoardProjection, type CommittedProjectionEqualityCache } from "./lektrusBoardThreeWayMerge";
 import {personalBoardEdit,applyPersonalBoardEdit, reattributeRestoredSharedInk,beginTextEdit,updateTextEdit,rebaseTextEdit,type TextEditSession,type PersonalBoardEdit,appendBoardSnapshotHistory} from "./lektrusPersonalBoardHistory";
-import { stampNewBoardItemAuthors, canRemoveBoardItem, blockedBoardItemRemovals, isLockableBoardItem, canCropBoardImage, blockedBoardImageCrops, blockedStudentObjectEdits, partitionStudentDraftInserts, preserveRejectedStudentInserts } from "./lektrusBoardObjectAuth";
+import { stampNewBoardItemAuthors, canRemoveBoardItem, blockedBoardItemRemovals, isLockableBoardItem, canCropBoardImage, blockedBoardImageCrops, blockedStudentObjectEdits, canEditMathDefinition, partitionStudentDraftInserts, preserveRejectedStudentInserts } from "./lektrusBoardObjectAuth";
 import { parseDocument, parseRealtimeDocument, type RealtimeItemCache, packDocumentInk, expandDocumentInk, isInkItem, graphPointLimit, type ShapeType, type ConnectorStyle, type ArrowHeadStyle, type ConnectorRouting, type ConnectorBinding, type Point, type View, type Item, type DocumentData, type BoardBackground, normalizeBoardBackground } from "./boardModel";
 import { boardBackgroundAppearance } from "./boardBackground";
 import { eraseInkAlongPath, type EraserMode } from "./inkEraser";
@@ -746,7 +746,7 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
     let alive = true;
     setLoadedSource(null);
     if (!nearViewport || !item.assetId) return;
-    void (rollbackAsset?rollbackAsset(item.assetId,controller.signal):item.kind === "image" ? getDisplayAsset(item.assetId, boardId) : getAsset(item.assetId, boardId)).then((blob) => {
+    void (rollbackAsset?rollbackAsset(item.assetId,controller.signal):item.kind === "image" ? getDisplayAsset(item.assetId, boardId, controller.signal) : getAsset(item.assetId, boardId)).then((blob) => {
       if (!blob || !alive) return;
       lease=retainAssetObjectUrl(blob);
       setLoadedSource({key:sourceKey,url:lease.url});
@@ -2203,6 +2203,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const membershipRenderEpoch=membershipWrite.current.epoch;
   const membershipCanSend=()=>!membershipWrite.current.blocked&&membershipWrite.current.epoch===membershipRenderEpoch;
   const canEdit=roleCapabilities.canEdit&&!rollbackDenied&&!membershipRecovering&&!membershipWrite.current.blocked&&(!authorityEditor||authorityEditor.canWrite);
+  // Legacy and native editors expose locks only to writable teaching roles.
+  const canChangeObjectLocks=canEdit&&!isStudent&&(!authorityEditor||!!authorityEditor.nativeObjects);
   const canEditTable=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
   const canEditChecklist=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
   // Assistant mutations use the same permission and receipt gates as toolbar actions.
@@ -2674,6 +2676,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [presentationBlackout, setPresentationBlackout] = useState(false);
   const [boardBackground,setBoardBackground]=useState<BoardBackground>(()=>normalizeBoardBackground(initial.data.background));
   const [backgroundMenuOpen,setBackgroundMenuOpen]=useState(false);
+  const [backgroundMenuDetached,setBackgroundMenuDetached]=useState(false);
   // A personal background is viewport preference, never part of the shared board document.
   const personalBackgroundKey="lektrus.personal-background.v1."+authUser.id+"."+boardSummary.id;
   const [personalBackground,setPersonalBackground]=useState<BoardBackground|null>(()=>{
@@ -3156,7 +3159,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     detachedEditorOrigin.current={base,existing:!!stored};
     return base;
   };
-  const openFractionEditor=(item:Item)=>{if(authorityEditor&&!canUseMathSubjects)return;markDetachedEditor(item);setFractionEditorId(item.id);};
+  const canEditFractionDefinition=(item:Item|null|undefined)=>canEdit&&
+    canEditMathDefinition(item,authUser.id,isStudent,isBoardOwner);
+  const openFractionEditor=(item:Item)=>{
+    if(authorityEditor&&!canUseMathSubjects)return;
+    if(!canEditFractionDefinition(item)){setNotice("Редактирование дроби доступно преподавателю или её автору");return;}
+    markDetachedEditor(item);setFractionEditorId(item.id);
+  };
   const detachedEditorResult=(base:Item,next:Item,create:boolean,fields:readonly (keyof Item)[])=>{
     const origin=detachedEditorOrigin.current;
     const latest=itemsRef.current.find(candidate=>candidate.id===base.id);
@@ -3249,7 +3258,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [desktopToolSection,setDesktopToolSection]=useState("create");
   useTransientMenuDismissal(()=>[
     ...(mobileToolsOpen?[{roots:menuRoots(".mobile-tools-more",".mobile-tools-sheet"),close:()=>setMobileToolsOpen(false)}]:[]),
-    ...(backgroundMenuOpen?[{roots:menuRoots(".lektrus-background-anchor"),close:()=>setBackgroundMenuOpen(false)}]:[]),
+    ...(backgroundMenuOpen?[{roots:menuRoots(".lektrus-background-anchor","#lektrus-background-settings",".lektrus-background-menu-entry"),close:()=>setBackgroundMenuOpen(false)}]:[]),
     ...(colorMenuOpen?[{roots:menuRoots(".object-color-menu"),close:()=>setColorMenuOpen(false)}]:[]),
     ...(contextMenu?[{roots:menuRoots("[data-context-menu]"),close:()=>setContextMenu(null)}]:[]),
   ],true);
@@ -5374,6 +5383,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         else if(mutation.status==="needs-more")respond(command.kind==="distribute"?"Для равномерного распределения нужно найти не менее трёх элементов.":"Для этой операции нужно найти не менее двух элементов.");
         else if(mutation.status==="unsupported")respond(mutation.matches.length?"Эти объекты нельзя изменить: они заблокированы или для них это действие недоступно.":"Для этих элементов действие недоступно.");
         else if(!canEdit)respond("У вас доступ только для просмотра.");
+        else if((command.kind==="lock"||command.kind==="unlock")&&!canChangeObjectLocks)respond("Блокировка объектов доступна преподавателю.");
         else if(isStudent&&mutation.matches.some(item=>structurallyLockedForStudent(item)))respond("Ученик может выполнять задание, но не изменять его конструкцию.");
         else{
           await applyItems(mutation.items);
@@ -7691,6 +7701,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   const lectrisPatchSelected = (patch: Partial<Item>) => {
     if (!canEdit || !singleSelected) return;
+    if (patch.locked!==undefined&&!canChangeObjectLocks) return;
     if (isStudent && structurallyLockedForStudent(singleSelected)) return;
     if (singleSelected.locked && patch.locked !== false) return;
     if(singleSelected.kind==="pdf"&&patch.pdfPage!==undefined){setPdfPage(singleSelected,patch.pdfPage);return;}
@@ -7704,6 +7715,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const contourWorksheet=singleSelected?.graphFigureId==="contour-atlas";
     setLectrisInspectorOpen(false);
     if (!singleSelected || !canEdit || (singleSelected.locked&&!contourWorksheet) || (isStudent && structurallyLockedForStudent(singleSelected)&&!contourWorksheet)) return;
+    if(singleSelected.kind==="fraction"&&!canEditFractionDefinition(singleSelected)){setNotice("Редактирование дроби доступно преподавателю или её автору");return;}
     if(isStudent&&!isBoardOwner&&["table","formula"].includes(singleSelected.kind)){setNotice("Редактирование учебного материала доступно преподавателю");return;}
     switch (singleSelected.kind) {
       case "text": case "frame": case "comment": startEdit(singleSelected); break;
@@ -8151,7 +8163,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const changeNativeLocks=(ids:string[],locked:boolean)=>{
-    if(!authorityEditor?.nativeObjects||!canEdit||isStudent)return;
+    if(!authorityEditor?.nativeObjects||!canChangeObjectLocks)return;
     const edits=nativeBoardLockEdits(authorityEditor.session,itemsRef.current,ids,locked);
     if(!edits){setNotice("Объекты изменились или недоступны для блокировки.");return;}
     if(!edits.length)return;
@@ -8160,7 +8172,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       error=>setNotice(String(error)));
   };
   const toggleLockSelected = () => {
-    if(isStudent&&!isBoardOwner){setNotice("Блокировка объектов доступна преподавателю");return;}
+    if(!canChangeObjectLocks){setNotice("Блокировка объектов доступна преподавателю");return;}
     if (rejectStudentStructuralEdit()) return;
     if (!selected.length) return;
     const lockable=selectedItems.filter(isLockableBoardItem);
@@ -8664,12 +8676,23 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(authorityEditor&&(!canUseMathSubjects||checklistSaving.current||latest?.hidden||latest?.locked||
       !latest&&pendingMathItem?.id!==graphEditorId))return;
     const merged=latest?mergeEditedValue(before,proposed,graphDraftFromItem(latest)):proposed;
+    const changedItem=latest?graphItemFromDraft(latest,merged):undefined;
+    // A student may edit the permitted point/range fields of a teacher's
+    // function, but an invalid definition must never be shown as saved or
+    // relayed to peers before the central permission guard rejects it.
+    if(latest&&changedItem&&latest.graphPurpose==="function"&&
+      !canEditMathDefinition(latest,authUser.id,isStudent,isBoardOwner)&&
+      blockedStudentObjectEdits([latest],[changedItem],authUser.id).length){
+      setNotice("Это изменение защищено преподавателем");return;
+    }
     liveGraphDraftRef.current=merged;setGraphDraft(merged);
-    if(latest){
+    if(latest&&changedItem){
       if(!graphLiveBaseRef.current)graphLiveBaseRef.current=latest;
-      const changedItem=graphItemFromDraft(latest,merged);
       commitSubjectChange(latest,changedItem);
-      if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,changedItem));
+      if(!authorityEditor){
+        const accepted=itemsRef.current.find(candidate=>candidate.id===latest.id);
+        if(latest.graphPurpose!=="function"||accepted&&JSON.stringify(accepted)===JSON.stringify(changedItem))workChannel.current?.publishEdit(latest.id,editorDiff(latest,changedItem));
+      }
     }
   };
   const saveGraphEditor=()=>{
@@ -9723,7 +9746,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     commit(itemsRef.current.map(item=>order.has(item.id)?{...item,presentationOrder:order.get(item.id)}:item));
   };
   const toggleFrameFixation = () => {
-    if (!singleSelected || singleSelected.kind !== "frame" || !canEdit) return;
+    if (!singleSelected || singleSelected.kind !== "frame" || !canChangeObjectLocks) return;
     const locked=!singleSelected.locked;
     if(authorityEditor){changeNativeLocks([singleSelected.id],locked);return;}
     commit(itemsRef.current.map(item=>item.id===singleSelected.id?{...item,locked}:item));
@@ -11181,6 +11204,40 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     remoteCursorStore.retainOnline(new Set(presenceUsers.map(user=>user.userId)));
   }, [presenceUsers,remoteCursorStore]);
 
+  const backgroundSettingsPanel=(
+    <div id="lektrus-background-settings" className={"lektrus-background-settings"+(backgroundMenuDetached?" lektrus-background-detached":"")}
+          role="group" aria-label="Настройки фона доски" onPointerDown={e=>e.stopPropagation()}>
+          <div className="lektrus-background-head"><strong>Фон доски</strong>
+            <button type="button" aria-label="Закрыть настройки фона" onClick={()=>setBackgroundMenuOpen(false)}><Icon name="close" size={16}/></button></div>
+          {canManageBoard&&<label className="lektrus-background-sharing">
+            <span><strong>Сделать общим</strong><small>{backgroundIsShared?"Виден всем участникам":"Только для вас"}</small></span>
+            <input type="checkbox" role="switch" aria-label="Сделать фон общим для всех" disabled={!!authorityEditor&&(!applicationServices||!authorityMetadataReady)} checked={backgroundIsShared} onChange={e=>changeBackgroundSharing(e.target.checked)}/>
+          </label>}
+          <div className="lektrus-background-modes" aria-label="Тип фона">
+            {(["dots","grid","plain"] as const).map(mode=><button type="button" key={mode}
+              disabled={!canChangeBoardBackground} aria-pressed={visibleBoardBackground.mode===mode}
+              className={visibleBoardBackground.mode===mode?"active":""} onClick={()=>updateBoardBackground({mode})}>
+              <Icon name={mode==="dots"?"dots":mode==="grid"?"grid":"plain"} size={17}/>
+              {mode==="dots"?"Точки":mode==="grid"?"Клетки":"Чистый"}</button>)}
+          </div>
+          <label className="lektrus-background-color">Цвет фона
+            <span><LektrusColorPicker userId={authUser.id} compact label="Цвет фона доски" disabled={!canChangeBoardBackground}
+              value={visibleBoardBackground.color} onChange={color=>updateBoardBackground({color})}/>
+              <output>{visibleBoardBackground.color.toUpperCase()}</output></span></label>
+          <label className="lektrus-background-opacity">Непрозрачность
+            <span><input aria-label="Непрозрачность фона доски" type="range" min="0" max="100" step="5"
+              disabled={!canChangeBoardBackground} value={visibleBoardBackground.opacity}
+              onChange={e=>updateBoardBackground({opacity:Number(e.target.value)})}/>
+              <output>{visibleBoardBackground.opacity}%</output></span></label>
+          <div className="lektrus-background-footer">
+            {canChangeBoardBackground
+              ?<button type="button" onClick={()=>updateBoardBackground({mode:"dots",color:"#f7f7f8",opacity:100})}>Сбросить фон</button>
+              :<small>{authorityEditor&&!authorityMetadataReady?"Загружаем настройки фона":"Настройки задаёт преподаватель"}</small>}
+            <small>{backgroundIsShared?"Общий фон":"Личный фон для каждого"}</small>
+          </div>
+        </div>
+  );
+
   return (
     <div className={`app ${presentation ? "presentation-mode" : ""} ${!canEdit ? "viewer-mode" : ""} ${publicPresentation ? "public-presentation-mode" : ""}`}>
       {attachmentPreview&&<Suspense fallback={null}><AttachmentPreviewDialog preview={attachmentPreview} onClose={()=>setAttachmentPreview(null)}/></Suspense>}
@@ -11448,6 +11505,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <span><strong>{authUser.name}</strong><small>{boardSummary.participantRole?PARTICIPANT_ROLE_LABELS[boardSummary.participantRole]:BOARD_ROLE_LABELS[boardSummary.role]}{authUser.email?` · ${authUser.email}`:""}</small></span>
               </div>
               <div className="topbar-menu-section">
+                {canEdit&&<button type="button" className="lektrus-background-menu-entry" aria-controls="lektrus-background-settings" aria-expanded={backgroundMenuOpen&&backgroundMenuDetached} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setBackgroundMenuDetached(true);setBackgroundMenuOpen(true)}}><Icon name="grid" size={16}/><span>Фон доски</span></button>}
                 {importedAuthority?.nativeObjects===false&&<small>Перенесённая доска: доступны рисование, стирание, перемещение и история. Изменение содержимого объектов пока недоступно.</small>}
                 {(quizItems.length>0||flashcardItems.length>0)&&<button onClick={()=>setStudyOpen(true)}><Icon name="quiz" size={16}/><span>Учебный режим</span><b>{quizItems.length+flashcardItems.length}</b></button>}
                 {!authUser.isGuest&&<button type="button" title={applicationServices?"Журнал подтверждённых действий":undefined} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void openHistory()}}><Icon name="reset" size={16}/><span>История изменений</span></button>}
@@ -11519,6 +11577,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         </div>
       </header>
       <main className={`workspace lectris-layout-${lectrisLayout} lectris-tools-${lectrisPanelLayout.toolbarSide} lectris-quick-${lectrisPanelLayout.quickPosition} lectris-inspector-${lectrisPanelLayout.inspectorSide} lectris-editor-${lectrisPanelLayout.editorPosition}${boardAiOpen?" board-ai-open":""}`} style={{"--lectris-inspector-width":`${lectrisPanelLayout.inspectorWidth}px`} as CSSProperties}>
+        {canEdit&&backgroundMenuOpen&&backgroundMenuDetached&&backgroundSettingsPanel}
         {(!boardRealtimeAwake||boardResumePending)&&<div className="lektrus-board-idle-indicator" role="status" aria-live="polite">
           {boardResumePending?"Подключаемся и сверяем изменения доски…":"Соединение приостановлено · коснитесь доски для продолжения"}
         </div>}
@@ -11610,7 +11669,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           color={tool === "marker" ? markerColor : tool === "pen" ? penColor : color}
           weight={weight} markerWeight={markerWeight} eraserSize={eraserSize} eraserMode={eraserMode} onEraserMode={setEraserMode}
           canModify={canEdit && !selectionLocked && !(singleSelected && isStudent && structurallyLockedForStudent(singleSelected) && singleSelected.graphFigureId!=="contour-atlas")}
-          canEditContent={singleSelected?.kind!=="image"||canCropImage(singleSelected)}
+          canEditContent={(singleSelected?.kind!=="image"||canCropImage(singleSelected))&&(singleSelected?.kind!=="fraction"||canEditFractionDefinition(singleSelected))}
           inspectorOpen={lectrisInspectorOpen} onInspectorOpen={()=>setLectrisInspectorOpen(v=>!v)}
           onDeselect={()=>{setSelected([]);setLectrisInspectorOpen(false)}}
           onEdit={lectrisEditSelected} onDuplicate={duplicateSelected} onDelete={deleteSelected}
@@ -11622,8 +11681,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <LectrisObjectInspector key={singleSelected.id} item={singleSelected} userId={authUser.id}
             pdfPageCount={pdfPageCount}
             canModify={canEdit && !singleSelected.locked && !(isStudent && structurallyLockedForStudent(singleSelected) && singleSelected.graphFigureId!=="contour-atlas")}
-            canEditContent={singleSelected.kind!=="image"||canCropImage(singleSelected)}
-            canToggleLock={canEdit && !(isStudent && structurallyLockedForStudent(singleSelected))}
+            canEditContent={(singleSelected.kind!=="image"||canCropImage(singleSelected))&&(singleSelected.kind!=="fraction"||canEditFractionDefinition(singleSelected))}
+            canToggleLock={canChangeObjectLocks}
             onClose={()=>setLectrisInspectorOpen(false)} onPatch={lectrisPatchSelected}
             onEdit={lectrisEditSelected} onDuplicate={duplicateSelected} onDelete={deleteSelected}/>}
 
@@ -11840,10 +11899,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                     >
                       <Icon name={familyHidden ? "eye-off" : "eye"} size={15} />
                     </button>
-                    {(!authorityEditor||authorityEditor.nativeObjects&&!isStudent)&&family.some(isLockableBoardItem)&&<button
+                    {canChangeObjectLocks&&family.some(isLockableBoardItem)&&<button
                       className={`layer-lock ${item.locked ? "active" : ""}`}
                       onClick={(e) => {
                         e.stopPropagation();
+                        if(!canChangeObjectLocks)return;
                         const ids = new Set(family.map((candidate) => candidate.id));
                         const shouldLock = family.some((candidate) => isLockableBoardItem(candidate)&&!candidate.locked);
                         if(authorityEditor){changeNativeLocks(family.filter(isLockableBoardItem).map(candidate=>candidate.id),shouldLock);return;}
@@ -11954,10 +12014,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             // Recheck edit permission and validate against the CURRENT source;
             // a stale editor or realtime preview must not bypass the normal
             // pupil response policy or send a malformed map to another client.
-            const submitted=isStudent?restrictStudentDiagramChange(before,next):next;
+            const submitted=isStudent?restrictStudentDiagramChange(before,next,latest.graphFigureId):next;
             if(!submitted||submitted.kind!=="atlas")return;
             const merged=mergeEditedValue(before,submitted,latest.schoolDiagram);
-            const allowed=isStudent?restrictStudentDiagramChange(latest.schoolDiagram,merged):merged;
+            const allowed=isStudent?restrictStudentDiagramChange(latest.schoolDiagram,merged,latest.graphFigureId):merged;
             if(!allowed||allowed.kind!=="atlas"||!isSchoolDiagram(allowed))return;
             const updated={...latest,schoolDiagram:allowed,text:allowed.title};
             if(JSON.stringify(updated)===JSON.stringify(latest))return;
@@ -12104,6 +12164,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <LektrusGraphEditor
             draft={graphDraft} userId={authUser.id} mode={graphDraft.purpose==="geometry"?"geometry":"coordinates"}
             collaborative={getCurrentItemIndex(items).has(graphEditorId)}
+            definitionLocked={graphDraft.purpose==="function"&&!!getCurrentItemIndex(items).get(graphEditorId)&&
+              !canEditMathDefinition(getCurrentItemIndex(items).get(graphEditorId),authUser.id,isStudent,isBoardOwner)}
             onChange={changeLiveGraphDraft} onCancel={closeGraphEditor} onSave={saveGraphEditor} onClose={closeGraphEditor}
             preview={<GraphView item={{
               id:"preview",kind:"graph",x:0,y:0,width:graphDraft.boardWidth??600,height:graphDraft.boardHeight??360,text:graphDraft.title,
@@ -12387,9 +12449,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <button onClick={() => { saveTableEditor(); }} aria-label="Закрыть"><Icon name="close" size={17}/></button>
               </div>
               <div className="table-editor-controls">
-                <span>Строки</span><button onClick={() => resizeTableDraft(-1,0)} disabled={tableDraft.rows <= 1}><Icon name="minus" size={14}/></button><strong>{tableDraft.rows}</strong><button onClick={() => resizeTableDraft(1,0)} disabled={tableDraft.rows >= 20}><Icon name="plus" size={14}/></button>
+                <span className="table-editor-dimension-control"><span>Строки</span><button onClick={() => resizeTableDraft(-1,0)} disabled={tableDraft.rows <= 1}><Icon name="minus" size={14}/></button><strong>{tableDraft.rows}</strong><button onClick={() => resizeTableDraft(1,0)} disabled={tableDraft.rows >= 20}><Icon name="plus" size={14}/></button></span>
                 <i/>
-                <span>Столбцы</span><button onClick={() => resizeTableDraft(0,-1)} disabled={tableDraft.cols <= 1}><Icon name="minus" size={14}/></button><strong>{tableDraft.cols}</strong><button onClick={() => resizeTableDraft(0,1)} disabled={tableDraft.cols >= 12}><Icon name="plus" size={14}/></button>
+                <span className="table-editor-dimension-control"><span>Столбцы</span><button onClick={() => resizeTableDraft(0,-1)} disabled={tableDraft.cols <= 1}><Icon name="minus" size={14}/></button><strong>{tableDraft.cols}</strong><button onClick={() => resizeTableDraft(0,1)} disabled={tableDraft.cols >= 12}><Icon name="plus" size={14}/></button></span>
                 <i/>
                 <label className="table-header-toggle"><input type="checkbox" checked={tableDraft.header} onChange={(e) => setTableDraft({ ...tableDraft, header: e.target.checked })}/><span>Первая строка — заголовок</span></label>
                 <i/>
@@ -12403,9 +12465,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   <button className={tableDraft.stripe ? "active" : ""} onClick={() => setTableDraft({ ...tableDraft, stripe: !tableDraft.stripe })} title="Чередовать строки">▤</button>
                   <button className={tableDraft.compact ? "active" : ""} onClick={() => setTableDraft({ ...tableDraft, compact: !tableDraft.compact })} title="Компактные строки">↕</button>
                 </span>
-              </div>
-              <div className="table-editor-column-tools" style={{ gridTemplateColumns: `repeat(${tableDraft.cols}, minmax(120px, 1fr))` }}>
-                {Array.from({ length: tableDraft.cols }, (_, col) => <div key={col}><button onClick={() => addTableColAt(col + 1)} disabled={tableDraft.cols >= 12} title="Добавить столбец справа">+</button><button onClick={() => removeTableColAt(col)} disabled={tableDraft.cols <= 1} title="Удалить столбец">×</button></div>)}
               </div>
               {tableModalConflict?.id===tableEditorId&&<div role="alert" style={{padding:8,background:"#fff0d6",color:"#562b00"}}>
                 <p>{tableModalConflict.message}</p>
@@ -12430,10 +12489,19 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   else{setTableEditorId(null);setTableDraft(null);setTableModalConflict(null)}
                 }}>Закрыть черновик и открыть актуальную</button>}
               </div>}
+              {/* Keep the column controls and cells in the same scroll geometry on
+                  narrow sidebars, mobile and wide tables. */}
+              <div className="table-editor-grid-scroll" role="region" aria-label="Ячейки и столбцы таблицы" tabIndex={0}>
+                <div className="table-editor-grid-content" style={{ minWidth: tableDraft.cols * 120 + (tableDraft.cols - 1) * 4 + 16 }}>
+              <div className="table-editor-column-tools" style={{ gridTemplateColumns: `repeat(${tableDraft.cols}, minmax(120px, 1fr))` }}>
+                {Array.from({ length: tableDraft.cols }, (_, col) => <div key={col}><button onClick={() => addTableColAt(col + 1)} disabled={tableDraft.cols >= 12} title="Добавить столбец справа">+</button><button onClick={() => removeTableColAt(col)} disabled={tableDraft.cols <= 1} title="Удалить столбец">×</button></div>)}
+              </div>
               <div className="table-editor-grid" style={{ gridTemplateColumns: `repeat(${tableDraft.cols}, minmax(120px, 1fr))` }}>
                 {tableDraft.cells.map((cell, indexValue) => (
                   <textarea key={`${tableDraft.rows}-${tableDraft.cols}-${indexValue}`} className={`${tableDraft.header && indexValue < tableDraft.cols ? "table-editor-header-cell" : ""} ${tableDraft.stripe && Math.floor(indexValue / tableDraft.cols) % 2 === 1 ? "table-editor-striped-cell" : ""}`} style={{ fontSize: tableDraft.fontSize, textAlign: tableDraft.align, minHeight: tableDraft.compact ? 46 : undefined }} value={cell} placeholder={tableDraft.header && indexValue < tableDraft.cols ? `Заголовок ${indexValue + 1}` : "Текст"} onChange={(e) => setTableDraft((current) => current ? { ...current, cells: current.cells.map((value, cellIndex) => cellIndex === indexValue ? e.target.value : value) } : current)} />
                 ))}
+              </div>
+                </div>
               </div>
               <div className="table-editor-row-tools">
                 <button onClick={() => addTableRowAt(tableDraft.rows)} disabled={tableDraft.rows >= 20}><Icon name="plus" size={14}/> Добавить строку</button>
@@ -13308,7 +13376,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                     // Existing subject editors belong to collaborative pupils too.
                     // Do not require an undocumented geometry-only double-click.
                     openGraphEditor(item);
-                  } else if (tool === "select" && !space && !item.locked && item.kind === "fraction") { setSelected([item.id]); openFractionEditor(item);
+                  } else if (tool === "select" && !space && !item.locked && item.kind === "fraction"&&canEditFractionDefinition(item)) { setSelected([item.id]); openFractionEditor(item);
                   } else if (tool === "select" && !space && !item.locked && item.kind === "quiz") {
                     setSelected([item.id]);
                     openQuizEditor(item);
@@ -13522,7 +13590,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                        (diagram.exercise!==before.schoolDiagram.exercise||diagram.relation!==before.schoolDiagram.relation||diagram.reverse!==before.schoolDiagram.reverse||
                         JSON.stringify(diagram.countryCodes)!==JSON.stringify(before.schoolDiagram.countryCodes)))return;
                     const merged=mergeEditedValue(base,diagram,before.schoolDiagram);
-                    const allowed=isStudent?restrictStudentDiagramChange(before.schoolDiagram,merged):merged;
+                    const allowed=isStudent?restrictStudentDiagramChange(before.schoolDiagram,merged,before.graphFigureId):merged;
                     if(!allowed||!isSchoolDiagram(allowed))return;
                     commit(itemsRef.current.map(candidate=>candidate.id===item.id?
                       {...candidate,schoolDiagram:allowed}:candidate));
@@ -13856,7 +13924,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   <label title="Номер слайда">№ <input type="number" min={1} max={Math.max(1,items.filter(item=>item.kind==="frame"&&!item.hidden).length)}
                     value={1+items.filter(item=>item.kind==="frame"&&!item.hidden).sort((a,b)=>(a.presentationOrder??items.indexOf(a))-(b.presentationOrder??items.indexOf(b))).findIndex(item=>item.id===singleSelected.id)}
                     onChange={e=>setSelectedFramePosition(Number(e.target.value))} onPointerDown={e=>e.stopPropagation()} /></label>
-                  {(!authorityEditor||authorityEditor.nativeObjects&&!isStudent)&&<button type="button" onClick={toggleFrameFixation} title={singleSelected.locked?"Разрешить перемещение":"Зафиксировать положение"}>
+                  {canChangeObjectLocks&&<button type="button" onClick={toggleFrameFixation} title={singleSelected.locked?"Разрешить перемещение":"Зафиксировать положение"}>
                     <Icon name={singleSelected.locked?"unlock":"lock"} size={15}/><span>{singleSelected.locked?"Открепить":"Зафиксировать"}</span>
                   </button>}
                 </span>
@@ -13896,7 +13964,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   onPointerCancel={e=>{e.currentTarget.value=String(Math.round((singleSelected.coverOpen?0:singleSelected.coverOpacity??1)*100))}}
                   aria-label="Непрозрачность шторки"/>:<input type="range" min="0" max="100" value={Math.round((singleSelected.coverOpen?0:(singleSelected.coverOpacity??1))*100)} onChange={e=>{const opacity=Number(e.target.value)/100;commit(itemsRef.current.map(i=>i.id===singleSelected.id?{...i,coverOpen:opacity===0,coverOpacity:opacity}:i))}} aria-label="Непрозрачность шторки"/>}</span>
               )}
-              {singleSelected?.kind === "fraction" && !selectionLocked && !structurallyLockedForStudent(singleSelected) && (<span className="graph-selection-controls"><button type="button" onClick={()=>openFractionEditor(singleSelected)} title="Редактировать дробь"><Icon name="shape" size={15}/><span>Дробь</span></button></span>)}
+              {singleSelected?.kind === "fraction" && !selectionLocked && canEditFractionDefinition(singleSelected) && !structurallyLockedForStudent(singleSelected) && (<span className="graph-selection-controls"><button type="button" onClick={()=>openFractionEditor(singleSelected)} title="Редактировать дробь"><Icon name="shape" size={15}/><span>Дробь</span></button></span>)}
               {singleSelected?.kind==="graph"&&isSubjectBoard(singleSelected)&&
                 canEdit&&roleCapabilities.canUseTeacherTools&&!selectionLocked&&!singleSelected.locked&&(
                 <span className="graph-selection-controls lektrus-subject-board-controls">
@@ -13960,7 +14028,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
               <span className="selection-toolbar-separator" />
               <button type="button" className="icon-action" onClick={duplicateSelected} title="Дублировать · Ctrl+D"><Icon name="duplicate" size={16} /></button>
-              {(!authorityEditor||authorityEditor.nativeObjects&&!isStudent)&&selectedItems.some(isLockableBoardItem)&&<button type="button" className="icon-action" onClick={toggleLockSelected} disabled={structurallyLockedForStudent(singleSelected)} title={structurallyLockedForStudent(singleSelected)?"Доступно преподавателю":selectionLocked ? "Разблокировать" : "Заблокировать"}><Icon name={selectionLocked ? "unlock" : "lock"} size={16} /></button>}
+              {canChangeObjectLocks&&selectedItems.some(isLockableBoardItem)&&<button type="button" className="icon-action" onClick={toggleLockSelected} title={selectionLocked ? "Разблокировать" : "Заблокировать"}><Icon name={selectionLocked ? "unlock" : "lock"} size={16} /></button>}
               {singleSelected?.kind !== "connector" && (
                 <>
                   <button type="button" className="icon-action" disabled={selectionLocked} onClick={() => rotateSelected(-90)} title="Повернуть на 90° влево · Alt+←"><Icon name="rotate-left" size={16} /></button>
@@ -14130,7 +14198,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   {selectionHasGroup && !selectionLocked && (
                     <button onClick={() => { ungroupSelected(); setContextMenu(null); }}>Разгруппировать <span>Ctrl+Shift+G</span></button>
                   )}
-                  {(!authorityEditor||authorityEditor.nativeObjects&&!isStudent)&&selectedItems.some(isLockableBoardItem)&&<button disabled={studentSelectionHasProtected()} onClick={() => { toggleLockSelected(); setContextMenu(null); }}>{selectionLocked ? "Разблокировать" : "Заблокировать"}</button>}
+                  {canChangeObjectLocks&&selectedItems.some(isLockableBoardItem)&&<button onClick={() => { toggleLockSelected(); setContextMenu(null); }}>{selectionLocked ? "Разблокировать" : "Заблокировать"}</button>}
                   <div className="context-separator" />
                   <button disabled={selectionLocked||studentSelectionHasProtected()} onClick={() => { moveLayerStep(true); setContextMenu(null); }}>На слой вперёд <span>Ctrl+]</span></button>
                   <button disabled={selectionLocked||studentSelectionHasProtected()} onClick={() => { moveLayerStep(false); setContextMenu(null); }}>На слой назад <span>Ctrl+[</span></button>
@@ -14215,40 +14283,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           {canEdit&&<><div className="lektrus-background-anchor">
           <button type="button" className={"grid-toggle lektrus-background-toggle"+(backgroundMenuOpen?" active":"")}
             aria-label="Настройки фона доски" aria-expanded={backgroundMenuOpen} aria-controls="lektrus-background-settings"
-            onClick={()=>setBackgroundMenuOpen(x=>!x)} title="Фон доски: узор, цвет и прозрачность">
+            onClick={()=>{setBackgroundMenuDetached(false);setBackgroundMenuOpen(open=>backgroundMenuDetached||!open)}} title="Фон доски: узор, цвет и прозрачность">
             <Icon name={visibleBoardBackground.mode==="dots"?"dots":visibleBoardBackground.mode==="grid"?"grid":"plain"} size={16}/>
           </button>
-        {backgroundMenuOpen&&<div id="lektrus-background-settings" className="lektrus-background-settings"
-          role="group" aria-label="Настройки фона доски" onPointerDown={e=>e.stopPropagation()}>
-          <div className="lektrus-background-head"><strong>Фон доски</strong>
-            <button type="button" aria-label="Закрыть настройки фона" onClick={()=>setBackgroundMenuOpen(false)}><Icon name="close" size={16}/></button></div>
-          {canManageBoard&&<label className="lektrus-background-sharing">
-            <span><strong>Сделать общим</strong><small>{backgroundIsShared?"Виден всем участникам":"Только для вас"}</small></span>
-            <input type="checkbox" role="switch" aria-label="Сделать фон общим для всех" disabled={!!authorityEditor&&(!applicationServices||!authorityMetadataReady)} checked={backgroundIsShared} onChange={e=>changeBackgroundSharing(e.target.checked)}/>
-          </label>}
-          <div className="lektrus-background-modes" aria-label="Тип фона">
-            {(["dots","grid","plain"] as const).map(mode=><button type="button" key={mode}
-              disabled={!canChangeBoardBackground} aria-pressed={visibleBoardBackground.mode===mode}
-              className={visibleBoardBackground.mode===mode?"active":""} onClick={()=>updateBoardBackground({mode})}>
-              <Icon name={mode==="dots"?"dots":mode==="grid"?"grid":"plain"} size={17}/>
-              {mode==="dots"?"Точки":mode==="grid"?"Клетки":"Чистый"}</button>)}
-          </div>
-          <label className="lektrus-background-color">Цвет фона
-            <span><LektrusColorPicker userId={authUser.id} compact label="Цвет фона доски" disabled={!canChangeBoardBackground}
-              value={visibleBoardBackground.color} onChange={color=>updateBoardBackground({color})}/>
-              <output>{visibleBoardBackground.color.toUpperCase()}</output></span></label>
-          <label className="lektrus-background-opacity">Непрозрачность
-            <span><input aria-label="Непрозрачность фона доски" type="range" min="0" max="100" step="5"
-              disabled={!canChangeBoardBackground} value={visibleBoardBackground.opacity}
-              onChange={e=>updateBoardBackground({opacity:Number(e.target.value)})}/>
-              <output>{visibleBoardBackground.opacity}%</output></span></label>
-          <div className="lektrus-background-footer">
-            {canChangeBoardBackground
-              ?<button type="button" onClick={()=>updateBoardBackground({mode:"dots",color:"#f7f7f8",opacity:100})}>Сбросить фон</button>
-              :<small>{authorityEditor&&!authorityMetadataReady?"Загружаем настройки фона":"Настройки задаёт преподаватель"}</small>}
-            <small>{backgroundIsShared?"Общий фон":"Личный фон для каждого"}</small>
-          </div>
-        </div>}
+        {backgroundMenuOpen&&!backgroundMenuDetached&&backgroundSettingsPanel}
           </div>
           <button
             className={`snap-toggle ${snapEnabled ? "active" : ""}`}

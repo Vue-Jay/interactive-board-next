@@ -437,27 +437,28 @@ html body .topbar .topbar-more-popover .lektrus-controls-menu-entry:hover{backgr
 
 
 /* Shared/personal background preference, visually integrated in the anchored popover. */
-.workspace .board-controls .lektrus-background-settings .lektrus-background-sharing{
+.workspace .board-controls .lektrus-background-settings .lektrus-background-sharing,
+.workspace .lektrus-background-settings.lektrus-background-detached .lektrus-background-sharing{
   display:flex!important;flex-direction:row!important;align-items:center!important;
   justify-content:space-between!important;gap:12px!important;
   margin:8px 0 12px!important;padding:9px 10px!important;
   min-width:0!important;border:1px solid var(--lt-line,#d7e0ed)!important;
   border-radius:10px!important;background:var(--lt-subtle,#f1f5fa)!important;
 }
-.workspace .board-controls .lektrus-background-sharing>span{
+.workspace :is(.board-controls,.lektrus-background-detached) .lektrus-background-sharing>span{
   display:flex!important;flex-direction:column!important;align-items:flex-start!important;
   gap:3px!important;min-width:0!important;flex:1 1 auto!important;
   margin:0!important;padding:0!important;border:0!important;background:transparent!important;
 }
-.workspace .board-controls .lektrus-background-sharing strong{
+.workspace :is(.board-controls,.lektrus-background-detached) .lektrus-background-sharing strong{
   font-size:12px!important;font-weight:750!important;line-height:1.25!important;
   color:var(--lt-text,#1c2d46)!important;
 }
-.workspace .board-controls .lektrus-background-sharing small{
+.workspace :is(.board-controls,.lektrus-background-detached) .lektrus-background-sharing small{
   font-size:10px!important;font-weight:500!important;line-height:1.35!important;
   color:var(--lt-muted,#677a95)!important;
 }
-.workspace .board-controls .lektrus-background-sharing input[type=checkbox]{
+.workspace :is(.board-controls,.lektrus-background-detached) .lektrus-background-sharing input[type=checkbox]{
   appearance:none!important;-webkit-appearance:none!important;
   position:relative!important;flex:0 0 36px!important;
   display:block!important;width:36px!important;min-width:36px!important;
@@ -466,17 +467,35 @@ html body .topbar .topbar-more-popover .lektrus-controls-menu-entry:hover{backgr
   background:var(--lt-line,#ccd7e5)!important;border:1px solid transparent!important;
   border-radius:999px!important;cursor:pointer!important;
 }
-.workspace .board-controls .lektrus-background-sharing input[type=checkbox]::before{
+.workspace :is(.board-controls,.lektrus-background-detached) .lektrus-background-sharing input[type=checkbox]::before{
   content:"";position:absolute;left:2px;top:2px;width:15px;height:15px;
   background:#fff;border-radius:50%;box-shadow:0 1px 3px rgba(0,0,0,.18);
   transition:transform .14s ease;
 }
-.workspace .board-controls .lektrus-background-sharing input[type=checkbox]:checked{
+.workspace :is(.board-controls,.lektrus-background-detached) .lektrus-background-sharing input[type=checkbox]:checked{
   background:var(--lt-primary,#365fd0)!important;
 }
-.workspace .board-controls .lektrus-background-sharing input[type=checkbox]:checked::before{
+.workspace :is(.board-controls,.lektrus-background-detached) .lektrus-background-sharing input[type=checkbox]:checked::before{
   transform:translateX(15px);
 }
-.workspace .board-controls .lektrus-background-sharing input[type=checkbox]:focus-visible{
+.workspace :is(.board-controls,.lektrus-background-detached) .lektrus-background-sharing input[type=checkbox]:focus-visible{
   outline:2px solid var(--lt-primary,#365fd0)!important;outline-offset:2px!important;
+}
+
+/* Touch layouts hide the bottom background button to keep the canvas controls
+   compact. The existing topbar menu provides its alternative entry; the
+   panel lives outside the scrollable navigation strip so it cannot be clipped. */
+html body .topbar .topbar-more-popover .lektrus-background-menu-entry{display:none!important}
+@media(max-width:1100px){
+  html body .topbar .topbar-more-popover .lektrus-background-menu-entry{display:flex!important}
+}
+.workspace>.lektrus-background-settings.lektrus-background-detached{
+  position:fixed!important;z-index:970!important;
+  top:calc(64px + var(--lektrus-safe-top,env(safe-area-inset-top,0px)))!important;
+  right:calc(8px + var(--lektrus-safe-right,env(safe-area-inset-right,0px)))!important;
+  left:auto!important;bottom:auto!important;transform:none!important;
+  width:min(290px,calc(100vw - 16px - var(--lektrus-safe-left,0px) - var(--lektrus-safe-right,0px)))!important;
+  min-width:0!important;
+  max-height:calc(100dvh - 128px - var(--lektrus-safe-top,0px) - var(--lektrus-safe-bottom,0px))!important;
+  overflow:auto!important;overscroll-behavior:contain;touch-action:pan-y;
 }

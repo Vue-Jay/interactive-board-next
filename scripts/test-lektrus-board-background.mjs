@@ -49,7 +49,7 @@ assert.match(app,/if\(!realBoardUI\)return null;\s*try\{\s*const raw=localStorag
 
 assert.match(app,/setBoardBackground\(normalizeBoardBackground\(data\.background\)\)/);
 assert.match(app,/const onlyBackgroundChanged=/);
-assert.match(app,/if\(onlyBackgroundChanged\)\{[\s\S]*?setBoardBackground\(normalizeBoardBackground\(data\.background\)\)/);
+assert.match(app,/if\(onlyBackgroundChanged&&!forceFull\)\{[\s\S]*?setBoardBackground\(normalizeBoardBackground\(data\.background\)\)/);
 
 assert.match(app,/background:boardBackground/);
 assert.match(app,/backgroundAppearance\.backgroundImage/);

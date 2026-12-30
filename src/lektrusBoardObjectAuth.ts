@@ -93,6 +93,19 @@ export function blockedBoardImageCrops(
  });
 }
 
+/**
+ * A teacher's fraction parameters and function definition are content, not
+ * student answer/pose fields. Match the existing student mutation policy
+ * without changing it: old unowned objects are foreign, and protected author
+ * kinds (including graphs) never gain definition editing from authorship.
+ */
+export function canEditMathDefinition(item:Item|null|undefined,actorId:string,isStudent:boolean,isBoardOwner=false):boolean{
+ if(!item||item.locked)return false;
+ if(!isStudent||isBoardOwner)return true;
+ return !!actorId&&item.createdBy===actorId&&
+  !(STUDENT_BLOCKED_CREATE_TOOLS as readonly string[]).includes(item.kind);
+}
+
 /** UI guard mirrors the server's field policy. The server still validates
  * nested exercise answers, JSON limits, ownership and the actual revision. */
 export function blockedStudentObjectEdits(before:readonly Item[],after:readonly Item[],actorId:string):Item[]{
