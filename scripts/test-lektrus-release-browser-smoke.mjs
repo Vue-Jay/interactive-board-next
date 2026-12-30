@@ -1646,13 +1646,19 @@ try{
  const canvasPoint=await evaluate(`(() => {
   const b=document.querySelector("section.board")?.getBoundingClientRect();
   if(!b)return null;
-  const blocks=".board-object,button,input,select,textarea,[data-board-interactive],.toolbar,.board-controls,.selection-toolbar-screen";
+  const blocks=".board-object,button,input,select,textarea,[data-board-interactive],.toolbar,.board-controls,.selection-toolbar-screen,.geometry-instrument,.geometry-instrument-body";
+  const unobstructed=(x,y)=>{
+   const hit=document.elementFromPoint(x,y);
+   return !!hit?.closest("section.board")&&!hit.closest(blocks);
+  };
   for(const fy of [0.81,0.72,0.91,0.58,0.25,0.13]){
    for(const fx of [0.38,0.55,0.78,0.21,0.67,0.89]){
     const x=Math.round(b.left+b.width*fx),y=Math.round(b.top+b.height*fy);
-    const hit=document.elementFromPoint(x,y);
-    if(hit?.closest("section.board")&&!hit.closest(blocks))
-     return {x,y,tag:hit.tagName};
+    // Verify every point the physical pencil will travel through, not only
+    // its first hit. A ruler or floating tool owns its own pointer events.
+    const samples=[0,12,24,36,48,60,72,84,96,100];
+    if(samples.every(dx=>unobstructed(x+dx,y+(dx===100?0:Math.sin(dx/30)*12))))
+     return {x,y,tag:document.elementFromPoint(x,y).tagName};
    }
   }
   return {error:"No unobstructed board point",rect:{left:b.left,top:b.top,width:b.width,height:b.height}};
