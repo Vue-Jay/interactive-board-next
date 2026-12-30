@@ -11,6 +11,7 @@ import { lazy, memo, Suspense, useCallback, useEffect, useId, useMemo, useRef, u
 import { compileGraphExpression } from "./lektrusGraphExpression";
 import { boardWorldTransform, boardOverlayTransform, fitBoardCamera } from "./boardPanTransform";
 import { minimapViewport, minimapExtent, minimapViewBox, minimapTarget, minimapContentBounds, type MinimapRect } from "./boardMinimap";
+import {BoardMinimapMarkers,collectMinimapObjects} from "./BoardMinimapMarkers";
 import { planCompositeBoardDrag, connectorDragEndpoints, paintBoardDeformedConnector, canCompositeBoardRotation, translatedBoardDragItems, paintBoardDragTranslation, clearBoardDragTranslation, paintBoardRotationPreview, clearBoardRotationPreview, type ConnectorDragTarget } from "./boardDragCompositor";
 import { canCompositeGroupRotation, rotatedGroupItems, paintGroupRotationFrame, clearGroupRotationFrame, type GroupRotationTarget } from "./boardGroupRotationCompositor";
 import { canCompositeBoardResize, paintBoardResizePreview, type ResizePreviewTarget } from "./boardResizeCompositor";
@@ -128,6 +129,7 @@ import {accountBoardStorageKey,readBoardDraft,createBoardDraftSerializer,writeSc
 import LegacyRetainedRecoveryMenu from "./LegacyRetainedRecoveryMenu";
 import {importedAttachmentKey} from "./legacyRetainedRecovery";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
+import {boardSaveStage,permissionDraftExitNotice,permissionPendingNotice,permissionReadyNotice,permissionRecoveryReason,unconfirmedSaveNotice} from "./boardPermissionNotices";
 import { selfhostReadDocument, selfhostReadReconcileDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostVNextBoardPresence, selfhostDecideAttachment, selfhostDownloadAsset, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
 import { savePersonalBoardTemplate } from "./templatesStore";
@@ -158,7 +160,7 @@ import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
 import { labSimulationCheckpointDelayMs } from "./lektrusLabPersistence";
 import { mergeBoardDocumentEdits, mergeBoardItems, mergeDetachedBoardItem, prepareCommittedBoardProjection, projectCommittedBoardItems, type CommittedBoardProjection, type CommittedProjectionEqualityCache } from "./lektrusBoardThreeWayMerge";
 import {personalBoardEdit,applyPersonalBoardEdit, reattributeRestoredSharedInk,beginTextEdit,updateTextEdit,rebaseTextEdit,type TextEditSession,type PersonalBoardEdit,appendBoardSnapshotHistory} from "./lektrusPersonalBoardHistory";
-import { stampNewBoardItemAuthors, canRemoveBoardItem, blockedBoardItemRemovals, isLockableBoardItem, canCropBoardImage, blockedBoardImageCrops, blockedStudentObjectEdits, canEditMathDefinition, partitionStudentDraftInserts, preserveRejectedStudentInserts } from "./lektrusBoardObjectAuth";
+import { stampNewBoardItemAuthors, canRemoveBoardItem, blockedBoardItemRemovals, isLockableBoardItem, canCropBoardImage, blockedBoardImageCrops, blockedStudentObjectEdits, canEditMathDefinition, canOpenStandaloneChemicalEditor, acceptedLegacyEditorDraft, partitionStudentDraftInserts, preserveRejectedStudentInserts } from "./lektrusBoardObjectAuth";
 import { parseDocument, parseRealtimeDocument, type RealtimeItemCache, packDocumentInk, expandDocumentInk, isInkItem, graphPointLimit, type ShapeType, type ConnectorStyle, type ArrowHeadStyle, type ConnectorRouting, type ConnectorBinding, type Point, type View, type Item, type DocumentData, type BoardBackground, normalizeBoardBackground } from "./boardModel";
 import { boardBackgroundAppearance } from "./boardBackground";
 import { eraseInkAlongPath, type EraserMode } from "./inkEraser";
@@ -2199,6 +2201,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [membershipAttempt,setMembershipAttempt]=useState(0);
   const [membershipVolatileDraft,setMembershipVolatileDraft]=useState<string|null>(null);
   const membershipArchiveSealed=useRef(false);
+  const membershipNoticeRetry=useRef<{epoch:number;reason:string;message:string;at:number}|null>(null);
   const membershipTransition=useRef<(rows:BoardPresenceUser[])=>void>(()=>{});
   const membershipRenderEpoch=membershipWrite.current.epoch;
   const membershipCanSend=()=>!membershipWrite.current.blocked&&membershipWrite.current.epoch===membershipRenderEpoch;
@@ -2527,23 +2530,23 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [arrowHeadStyle,setArrowHeadStyle]=useState<ArrowHeadStyle>("triangle");
   const [arrowHeadSize,setArrowHeadSize]=useState(8);
   const [connectorRouting, setConnectorRouting] = useState<ConnectorRouting>("straight");
-  const [notice, setNoticeState] = useState(()=>{
+  const [notice, setNoticeState] = useState<{message:string;sequence:number;durationMs?:number}>(()=>{
     let message="";
-    if(initialPrepared?.preserveLocalDraft)return {message:"Старая локальная копия сохранена без изменений. Открыта серверная доска; новые изменения сохраняются на сервере.",sequence:0};
-    if(initialPrepared?.localCacheFailed)return {message:"Доска открыта с сервера. Локальная резервная копия недоступна: проверьте свободное место в браузере.",sequence:0};
+    if(initialPrepared?.preserveLocalDraft)return {message:"Старый черновик сохранён отдельно. Открыта общая доска.",sequence:0};
+    if(initialPrepared?.localCacheFailed)return {message:"Доска открыта. Не удалось сохранить копию в браузере. Проверьте свободное место.",sequence:0};
     if(initialPrepared?.studyStaleResponses)return {message:"Задание изменилось. Ответы к старой версии не перенесены.",sequence:0};
     try{if(!demoMode&&localStorage.getItem(storageKey+".recovery-backup"))
       message="Неподтверждённая старая копия сохранена отдельно; открыта актуальная общая доска.";}catch{}
     return {message,sequence:0};
   });
-  const setNotice = useCallback((message: string) => {
-    setNoticeState(previous => ({ message, sequence: previous.sequence + 1 }));
+  const setNotice = useCallback((message: string,durationMs=3000) => {
+    setNoticeState(previous => ({ message, sequence: previous.sequence + 1,durationMs }));
   }, []);
   useEffect(() => {
     if (!notice.message) return;
     const timer = window.setTimeout(() => {
       setNoticeState(current => current === notice ? { ...current, message: "" } : current);
-    }, 3000);
+    }, notice.durationMs??3000);
     return () => window.clearTimeout(timer);
   }, [notice]);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -3159,6 +3162,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     detachedEditorOrigin.current={base,existing:!!stored};
     return base;
   };
+  const canOpenGraphContentEditor=(item:Item|null|undefined)=>
+    canOpenStandaloneChemicalEditor(item,authUser.id,isStudent,isBoardOwner);
   const canEditFractionDefinition=(item:Item|null|undefined)=>canEdit&&
     canEditMathDefinition(item,authUser.id,isStudent,isBoardOwner);
   const openFractionEditor=(item:Item)=>{
@@ -3479,8 +3484,18 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
   // Only new/draft attachments block a write. Migrate old references
   // separately during a quiet interval, never on the first pen stroke.
-  const saveFailure = useRef<{step:string;message:string}|null>(null);
+  const saveFailure = useRef<{step:string;message:string;status?:number}|null>(null);
   const saveStep = useRef("ожидание");
+  const boardUnavailableNoticeAt=useRef(-Infinity);
+  const notifyBoardUnavailable=()=>{
+    const now=Date.now();
+    if(now-boardUnavailableNoticeAt.current<10000)return;
+    boardUnavailableNoticeAt.current=now;
+    setNotice(localBackupValid.current
+      ?"Доска недоступна. Попросите владельца проверить доступ."
+      :"Доска недоступна. Не закрывайте её, пока не сохраните копию изменений.",10000);
+  };
+
   const lastBoardTouchAt = useRef(0);
   const lastBoardTouchTitle = useRef(title);
   const remoteVersion = useRef<number | null>(initialRemoteVersion);
@@ -3943,8 +3958,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const latest=snapshot.current;
         if(latest)try{writeLocalWorkingCopy(localDraftSerializer.draft(latest,acknowledgedBoardData.current,remoteVersion.current));}catch{}
         setRollbackDenied(true);
-        setSaveStatus("Запись остановлена · требуется новый допуск");
-        setNotice("Изменения оставлены в отдельной локальной копии. Автоматический повтор отключён.");
+        setSaveStatus("Редактирование временно недоступно");
+        setNotice("Редактирование приостановлено. Не закрывайте доску, пока не сохраните черновик из меню.");
         return;
       }
       if(selfhostMode)selfhostLogBoardSync(boardSummary.id,{event:"save_error",version:remoteVersion.current??0,status:error instanceof SelfhostHttpError?error.status:0,elapsed_ms:Date.now()-startedAt});
@@ -3962,13 +3977,19 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           display(itemsRef.current.filter(item=>!rejectedIds.has(item.id)),true);
           snapshot.current=repaired;
           queuedRemoteSnapshot.current=null;
-          setNotice("Объекты из конфликтного черновика сохранены в локальной резервной копии. Остальные изменения отправляются повторно.");
+          setNotice("Часть изменений не удалось сохранить на доске. Они сохранены отдельно в этом браузере.");
           setSaveStatus("Локальная копия · повторная синхронизация…");
           window.setTimeout(()=>{if(boardMounted.current)flushSave()},0);
           return;
         }
       }
-      saveFailure.current={step:saveStep.current,message:message.slice(0,260)};
+      saveFailure.current={step:saveStep.current,message:message.slice(0,260),status:error instanceof SelfhostHttpError?error.status:0};
+      // A 404 from the actual board document write (not from the earlier
+      // attachment check) means this board is unavailable. A 403 can also
+      // be an object-policy denial; never mislabel that as revoked access.
+      if(selfhostMode&&saveStep.current==="ответ собственного сервера"&&error instanceof SelfhostHttpError&&error.status===404)
+        notifyBoardUnavailable();
+
       if(error instanceof SelfhostHttpError&&error.code==="plan_limit"){
         setSaveStatus("Лимит тарифа · изменения сохранены локально");
         return;
@@ -3984,7 +4005,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const delay = remoteSaveRetryDelay(remoteSaveFailures.current,denied);
       remoteDeniedRetryVersion.current=denied?(remoteVersion.current??-1):null;
       setSaveStatus(error instanceof SelfhostHttpError&&[403,413,422].includes(error.status)
-        ? "Не отправлено на сервер · "+message.slice(0,140)
+        ? (localBackupValid.current?"Изменения сохранены в браузере, но не на общей доске":"Не удалось сохранить изменения")
         : remoteSaveFailures.current < 3
           ? localBackupValid.current?"Сохранено локально · повторная синхронизация…":"Не сохранено · повторная синхронизация…"
           : localBackupValid.current?"Сохранено локально · восстанавливаем связь с сервером…":"Не сохранено · восстанавливаем связь с сервером…");
@@ -4327,7 +4348,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const saveBeforeLeaving=async (logout=false)=>{
     if(leavingBoard)return;
     if(membershipWrite.current.raw!==null&&!membershipWrite.current.archived){
-      setNotice("Черновик ещё не удалось защитить. Выгрузите его из меню доски, затем дождитесь сохранения локального архива.");
+      setNotice(permissionDraftExitNotice,10000);
       return;
     }
     if(authorityEditor){
@@ -4373,17 +4394,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if(hasUnconfirmedSave()){
           if(localBackupPending.current)await Promise.race([localBackupPending.current,new Promise<void>(resolve=>window.setTimeout(resolve,1000))]);
           const reason=saveFailure.current;
-          const detail=reason
-            ? "Последняя ошибка ("+reason.step+"): "+reason.message
-            : "Текущий этап: "+saveStep.current+". Соединение или сервер могут отвечать медленно.";
-          const localMessage=localBackupValid.current
-            ? "Локальная копия записана."
-            : "Внимание: локальную копию записать не удалось, возможно, заполнено хранилище браузера!";
-          const confirmed=window.confirm(
-            "Сервер ещё не подтвердил последнее сохранение.\n"+
-            localMessage+"\n"+detail+"\n\n"+
-            "Выйти всё равно? Если выйти до подтверждения, последние изменения могут не попасть в историю на сервере."
-          );
+          if(selfhostMode)selfhostLogBoardSync(boardSummary.id,{event:"save_exit_unconfirmed",version:remoteVersion.current??0,
+            status:reason?.status??0,save_stage:boardSaveStage(reason?.step??saveStep.current),local_backup_valid:localBackupValid.current,pending:true});
+          const confirmed=window.confirm(unconfirmedSaveNotice(localBackupValid.current));
           if(!confirmed)return;
         }
       }
@@ -4438,7 +4451,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const data=parseDocument(JSON.stringify(await getBoardHistoryVersion(boardSummary.id,entry.version)));
       // The history result belongs to the permission window that requested it.
       // Keep the historical version available for a fresh explicit operation.
-      if(!membershipCanSend()||!applyDocument(data))throw Error("Права на доску изменились. Версия осталась в истории; откройте её заново.");
+      if(!membershipCanSend()||!applyDocument(data))throw Error("Права изменились. Версия осталась в истории. Откройте её заново.");
       setHistoryOpen(false);
       setNotice(`Версия №${entry.version} восстановлена. Изменение будет сохранено как новая версия.`);
     }catch(error){setHistoryError(error instanceof Error?error.message:"Не удалось восстановить версию")}
@@ -4637,7 +4650,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     // An old async import/history callback may finish AFTER regrant. It must
     // not mutate the new local model and trigger a new epoch's autosave.
     if(!fromRemote&&(!canEdit||!membershipCanSend())){
-      setNotice("Права на доску изменились. Повторите действие явно.");return false;
+      setNotice("Права доступа изменились. Попробуйте ещё раз.");return false;
     }
     if(!fromRemote&&isStudent&&!isBoardOwner){
       setNotice("Замена всей доски доступна только преподавателю");
@@ -4680,7 +4693,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const raw = await file.text();
       const requireCurrentImport=()=>{
         if(!boardMounted.current||!membershipCanSend())
-          throw Error("Права на доску изменились. Исходный файл не изменён; откройте его заново.");
+          throw Error("Права изменились. Исходный файл не изменён. Откройте его заново.");
       };
       requireCurrentImport();
       let data: DocumentData;
@@ -4774,7 +4787,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       data=withStoredAttachments(data,importedIds);
       await ensureBoardAssets(boardSummary.id, data);
       requireCurrentImport();
-      if(!applyDocument(data))throw Error("Права на доску изменились. Исходный файл не изменён; откройте его заново.");
+      if(!applyDocument(data))throw Error("Права изменились. Исходный файл не изменён. Откройте его заново.");
       setNotice(
         bundledAssets.length
           ? `Доска восстановлена вместе с вложениями: ${bundledAssets.length}`
@@ -6308,7 +6321,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(fence.role===self.role&&fence.participant===participantRole)return;
     // Any own capability change retires closures with the old role.
     const changedAuthority=fence.role!==self.role||fence.participant!==participantRole;
-    const alreadyRecovering=fence.reconciling;
+    const alreadyRecovering=fence.reconciling,previousParticipant=fence.participant;
     fence.role=self.role;fence.participant=participantRole;
     if(changedAuthority){
       // Close the write fence synchronously BEFORE retiring pointer state.
@@ -6387,6 +6400,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       // A quick reload may interrupt IndexedDB. Where localStorage can
       // retain the new archive immediately, protect the in-memory suffix too.
       if(fence.raw!==null&&!fence.archived)fence.archived=savePermissionDraftImmediately(storageKey,fence.raw);
+      membershipNoticeRetry.current=null;
+      selfhostLogBoardSync(boardSummary.id,{event:"permission_transition",role:participantRole,permission_previous_role:previousParticipant,
+        version:remoteVersion.current??0,dirty:fence.raw!==null,local_backup_valid:fence.archived});
+      setNotice("Права доступа изменились. Обновляем доску…",6000);
       setMembershipAttempt(value=>value+1);
     }
     onBoardChanged({...boardSummary,role:self.role,participantRole});
@@ -8396,8 +8413,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const updated=mergeEditedValue(before,next,withMotionPointIds(latest));
     if((updated.graphPoints?.length??0)>graphPointLimit(updated.graphFigureId))return;
     if(JSON.stringify(updated)===JSON.stringify(latest))return;
+    if(isStudent&&!isBoardOwner&&blockedStudentObjectEdits([latest],[updated],authUser.id).length){
+      setNotice("Это изменение защищено преподавателем");return;
+    }
     commitSubjectChange(latest,updated);
-    if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
+    if(!authorityEditor&&acceptedLegacyEditorDraft(itemsRef.current.find(item=>item.id===latest.id),updated))
+      workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
   };
   const liveOrganicEditorUpdate=(before:Item,next:Item)=>{
      const latest=itemsRef.current.find(candidate=>candidate.id===next.id);
@@ -8442,8 +8463,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
      const merged=mergeEditedValue(fields(before),fields(next),fields(latest));
      const updated={...latest,...merged};
      if(JSON.stringify(fields(updated))===JSON.stringify(fields(latest)))return;
+     if(isStudent&&!isBoardOwner&&blockedStudentObjectEdits([latest],[updated],authUser.id).length){
+       setNotice("Это изменение защищено преподавателем");return;
+     }
      commitSubjectChange(latest,updated);
-     if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
+     if(!authorityEditor&&acceptedLegacyEditorDraft(itemsRef.current.find(item=>item.id===latest.id),updated))
+       workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
    };
    const patchSubjectBoardEntry=(boardId:string,entryId:string,changes:Partial<import("./boardModel").SubjectBoardEntry>,teacherOnly=false,base?:import("./boardModel").SubjectBoardEntry)=>{
      const latest=itemsRef.current.find(value=>value.id===boardId);
@@ -8641,6 +8666,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     setGraphPointEditId(null);setBoardGeometryMode(null);setBoardGeometryError("");
     if(item.kind!=="graph"||(item.locked&&item.graphFigureId!=="contour-atlas"))return;
+    if(!canOpenGraphContentEditor(item)){setNotice("Уравнение на доске защищено преподавателем");return;}
     item=markDetachedEditor(item);
     if(item.graphFigureId==="lektrus-chart"){setChartEditorItem(item);return;}
     if(isSchoolDiagramId(item.graphFigureId)){setSchoolEditorItem(item);return;}
@@ -9890,7 +9916,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const objectCount = items.length;
   const drawingCount = useMemo(() => items.filter(isInkItem).length, [items]);
   // Only actual objects need minimap markers; strokes are already rasterized.
-  const minimapObjects = useMemo(() => visibleItems.filter(item => !isInkItem(item)), [visibleItems]);
+  const minimapObjects = useMemo(() => collectMinimapObjects(visibleItems), [visibleItems]);
   const miniContentBounds = useMemo(() => visualBoundsOf(visibleItems), [visibleItems]);
   // Rasterize unselected, unlocked pen/marker runs in every role. Selected
   // ink remains a real DOM object for handles, moving and rotating. The
@@ -9998,17 +10024,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     minimapDragExtent.current = null;
     finishViewerPan(cancel);
   }
-  // SVG marker geometry stays in world units; only its viewBox and the
-  // viewport outline change when the camera moves.
-  const minimapMarkers = useMemo(() => minimapObjects.slice(0, 400).map(item => (
-    <rect
-      key={item.id}
-      className={`minimap-item ${selectedIds.has(item.id) ? "selected" : ""}`}
-      x={item.x} y={item.y} width={Math.max(0,item.width)} height={Math.max(0,item.height)}
-      transform={item.rotation ? `rotate(${item.rotation} ${item.x + item.width / 2} ${item.y + item.height / 2})` : undefined}
-      vectorEffect="non-scaling-stroke"
-    />
-  )), [minimapObjects, selectedIds]);
   const layerRows = useMemo(() => {
     const seenGroups = new Set<string>();
     const rows: Item[] = [];
@@ -10560,14 +10575,31 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         setCommittedProjection(null);
         applyServerDocument({board_id:row.board_id,version:row.version,document:row.document,updated_at:row.updated_at??"",updated_by:row.updated_by},data,documentFingerprint(data),true);
         lastLocalSerialized.current=clean;localBackupValid.current=true;membershipArchiveSealed.current=true;
+        const hasPermissionDraft=fence.raw!==null;
+        selfhostLogBoardSync(boardSummary.id,{event:"permission_restored",role:fence.participant,version:row.version,
+          dirty:hasPermissionDraft,local_backup_valid:true,history_reset:true});
+        membershipNoticeRetry.current=null;
         fence.raw=null;fence.token=null;fence.hold=null;fence.archived=true;fence.reconciling=false;fence.blocked=fence.role==="viewer"&&!adminMaintenance;
         setMembershipVolatileDraft(null);setMembershipRecovering(false);
-        setNotice("Права обновлены по серверу. Локальные черновики при необходимости сохранены отдельно и не отправляются автоматически. История отмены начата заново.");
+        setNotice(permissionReadyNotice(fence.participant,hasPermissionDraft),hasPermissionDraft?10000:6000);
         if(later)receiveRemote.current(later);
-      }catch{
+      }catch(error){
         if(!current())return;
-        setSaveStatus("Доступ обновлён · проверяем серверную версию");
-        setNotice("Редактирование приостановлено до защиты локального черновика и проверки прав. Черновики можно выгрузить из меню доски.");
+        const status=error instanceof SelfhostHttpError?error.status:0;
+        const reason=permissionRecoveryReason(error instanceof Error?error.message:"",status);
+        const message=permissionPendingNotice(fence.raw!==null&&!fence.archived,reason==="access_unavailable");
+        const previous=membershipNoticeRetry.current,now=Date.now();
+        // Repeated permission checks must not restart the toast every 1.6s
+        // or fill the technical journal while the reader is still waiting.
+        if(!previous||previous.epoch!==epoch||previous.reason!==reason||now-previous.at>=10000){
+          selfhostLogBoardSync(boardSummary.id,{event:"permission_recovery_failed",role:fence.participant,
+            version:remoteVersion.current??0,status,permission_reason:reason,dirty:fence.raw!==null,local_backup_valid:fence.archived});
+          membershipNoticeRetry.current={epoch,reason,message,at:now};
+        }
+        if(!previous||previous.epoch!==epoch||previous.message!==message){
+          if(fence.raw!==null&&!fence.archived)setNotice("");else setNotice(message,10000);
+        }
+        setSaveStatus("Проверяем права доступа…");
         // Storage errors leave the original copy/hold intact; retry instead
         // of dropping the sole local draft or reopening an unsafe writer.
         retry=setTimeout(()=>void recover(),1600);
@@ -10620,9 +10652,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         // A local unsent change was deliberately kept off the wire in sleep.
         // Resume saving only after the current server version is reconciled.
         flushSave();
-      }catch{
+      }catch(error){
         if(!cancelled){
-          setNotice("Восстанавливаем подключение к доске…");
+          if(selfhostMode&&!rollbackEditor&&error instanceof SelfhostHttpError&&error.status===404)notifyBoardUnavailable();
+          else setNotice("Восстанавливаем подключение к доске…");
           retry=setTimeout(()=>setBoardResumeAttempt(value=>value+1),Math.min(2000,300*2**Math.min(boardResumeAttempt,3)));
         }
       }finally{
@@ -11384,7 +11417,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           {!layoutEditing&&!publicPresentation&&(showAdminControls||!!authorityEditor)&&onAdminInvisibleChange&&<button type="button" className="board-admin-visibility compact-top-action" aria-label="Невидимка" aria-pressed={adminInvisible} title={adminInvisible?"Невидимка включена · показать присутствие":"Присутствие видно · включить невидимку"} onClick={()=>onAdminInvisibleChange(!adminInvisible)}><Icon name={adminInvisible?"eye-off":"eye"} size={17}/></button>}
           {rollbackEditor&&<><LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id}/>
             <InkRetainedRecoveryMenu board={boardSummary.id} account={authUser.id} writer="application-ink-v1"/></>}
-          {!layoutEditing&&!publicPresentation&&!canEdit&&<span className="board-access-status" role="status" aria-label="Только просмотр" title={boardSummary.planReadOnly?"Только просмотр · выберите эту доску в разделе «Тарифы»":"Только просмотр · наблюдатель"}><Icon name="eye" size={16}/><span>Только просмотр</span></span>}
+          {!layoutEditing&&!publicPresentation&&!canEdit&&<span className="board-access-status" role="status" aria-label={membershipRecovering?"Проверяем права доступа":"Только просмотр"} title={membershipRecovering?"Проверяем новые права доступа":boardSummary.planReadOnly?"Только просмотр · выберите эту доску в разделе «Тарифы»":"Только просмотр · наблюдатель"}><Icon name="eye" size={16}/><span>{membershipRecovering?"Проверяем доступ…":"Только просмотр"}</span></span>}
           {!layoutEditing&&canEdit&&adminMaintenance&&rolePreview==="actual"&&<span className="board-access-status is-admin" role="status" title="Изменения сохраняются от вашего имени"><Icon name="settings" size={16}/><span>Администратор</span></span>}
           <details className="lectris-layout-picker" data-dismiss-outside>
             <summary title="Настройки и раскладка доски" aria-label="Настройки и раскладка доски"><Icon name="settings" size={17}/></summary>
@@ -11669,7 +11702,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           color={tool === "marker" ? markerColor : tool === "pen" ? penColor : color}
           weight={weight} markerWeight={markerWeight} eraserSize={eraserSize} eraserMode={eraserMode} onEraserMode={setEraserMode}
           canModify={canEdit && !selectionLocked && !(singleSelected && isStudent && structurallyLockedForStudent(singleSelected) && singleSelected.graphFigureId!=="contour-atlas")}
-          canEditContent={(singleSelected?.kind!=="image"||canCropImage(singleSelected))&&(singleSelected?.kind!=="fraction"||canEditFractionDefinition(singleSelected))}
+          canEditContent={(singleSelected?.kind!=="image"||canCropImage(singleSelected))&&(singleSelected?.kind!=="fraction"||canEditFractionDefinition(singleSelected))&&(singleSelected?.kind!=="graph"||canOpenGraphContentEditor(singleSelected))}
           inspectorOpen={lectrisInspectorOpen} onInspectorOpen={()=>setLectrisInspectorOpen(v=>!v)}
           onDeselect={()=>{setSelected([]);setLectrisInspectorOpen(false)}}
           onEdit={lectrisEditSelected} onDuplicate={duplicateSelected} onDelete={deleteSelected}
@@ -11681,7 +11714,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <LectrisObjectInspector key={singleSelected.id} item={singleSelected} userId={authUser.id}
             pdfPageCount={pdfPageCount}
             canModify={canEdit && !singleSelected.locked && !(isStudent && structurallyLockedForStudent(singleSelected) && singleSelected.graphFigureId!=="contour-atlas")}
-            canEditContent={(singleSelected.kind!=="image"||canCropImage(singleSelected))&&(singleSelected.kind!=="fraction"||canEditFractionDefinition(singleSelected))}
+            canEditContent={(singleSelected.kind!=="image"||canCropImage(singleSelected))&&(singleSelected.kind!=="fraction"||canEditFractionDefinition(singleSelected))&&(singleSelected.kind!=="graph"||canOpenGraphContentEditor(singleSelected))}
             canToggleLock={canChangeObjectLocks}
             onClose={()=>setLectrisInspectorOpen(false)} onPatch={lectrisPatchSelected}
             onEdit={lectrisEditSelected} onDuplicate={duplicateSelected} onDelete={deleteSelected}/>}
@@ -11780,8 +11813,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <button type="button" onClick={()=>downloadStudyRecovery(studyRecoveryDrafts)} aria-label={scalarRecoveryDrafts?"Скачать черновики редакторов":"Скачать черновики заданий"}><Icon name="download" size={15}/></button>
           {studyRecoveryBlocked?<button type="button" style={{width:"auto"}} disabled={!canEdit||!membershipCanSend()} onClick={()=>{if(!membershipCanSend())return;const pending=pendingRemote.current;if(pending)receiveRemote.current(pending)}}>Повторить</button>:<button type="button" onClick={()=>setStudyRecoveryHidden(true)} aria-label={scalarRecoveryDrafts?"Скрыть черновики редакторов до следующего открытия":"Скрыть черновики заданий до следующего открытия"}><Icon name="close" size={15}/></button>}
         </div>}
+        {membershipRecovering&&membershipVolatileDraft!==null&&!membershipWrite.current.archived&&
+          <div className="board-system-notice" role="alert" style={{bottom:tableRecoveryBlocked||tableRecoveryDrafts.length>0&&!tableRecoveryHidden||studyRecoveryBlocked||studyRecoveryDrafts.length>0&&!studyRecoveryHidden?225:68,top:"auto",zIndex:1100,animation:"none"}}>
+            <span>{permissionDraftExitNotice}</span>
+          </div>}
         {notice.message && (
-          <div key={notice.sequence} className="board-system-notice" role="status">
+          <div key={notice.sequence} className="board-system-notice" role="status" style={notice.durationMs?{animationDelay:Math.max(0,notice.durationMs-240)+"ms"}:undefined}>
             <span>{notice.message}</span>
             <button
               aria-label="Закрыть уведомление"
@@ -12100,6 +12137,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           ["physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes(scienceEditorItem.graphFigureId??"")?
           <LektrusPhysicsGraphEditor key={scienceEditorItem.id}
             shared={getCurrentItemIndex(items).has(scienceEditorItem.id)}
+            definitionLocked={getCurrentItemIndex(items).has(scienceEditorItem.id)&&
+              !canEditMathDefinition(getCurrentItemIndex(items).get(scienceEditorItem.id),authUser.id,isStudent,isBoardOwner)}
             item={remoteLiveItems[scienceEditorItem.id]??getCurrentItemIndex(items).get(scienceEditorItem.id)??scienceEditorItem}
             onLiveChange={(before,next)=>liveMotionGraphUpdate(scienceEditorItem.id,before,next)}
             onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setScienceEditorItem(null)}}
@@ -13539,7 +13578,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                        current.width===w&&current.height===h)return;
                     commit(itemsRef.current.map(entry=>entry.id===item.id?{...entry,width:w,height:h}:entry));
                    }:undefined}
-                  onOpenEditor={item.graphPurpose==="geometry"&&selectedIds.has(item.id)&&canEdit&&!item.locked&&!selectionLocked&&!structurallyLockedForStudent(item)&&tool==="select"&&!presentation
+                  onOpenEditor={canOpenGraphContentEditor(item)&&item.graphPurpose==="geometry"&&selectedIds.has(item.id)&&canEdit&&!item.locked&&!selectionLocked&&!structurallyLockedForStudent(item)&&tool==="select"&&!presentation
                     ?()=>{setGraphPointEditId(null);openGraphEditor(item)}:
                     (item.graphFigureId==="chem-experiment-free"||(item.graphFigureId?.startsWith("physics-")||!!item.scienceMechanics||!!item.scienceOptics||!!item.scienceCircuit))&&
                     (selectedIds.has(item.id)||item.graphFigureId==="chem-experiment-free")&&canEdit&&!item.locked&&!selectionLocked&&!structurallyLockedForStudent(item)&&tool==="select"&&!space&&!presentation
@@ -13975,7 +14014,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   onPointerDown={e=>e.stopPropagation()} onClick={()=>openSubjectBoardEntry(singleSelected,"task")}>
                   <Icon name="section-assignments" size={15}/><span>Создать задание</span></button>
                 </span>)}
-              {singleSelected?.kind==="graph"&&!isSubjectBoard(singleSelected)&&(singleSelected.graphPurpose!=="geometry"||isSchoolDiagramId(singleSelected.graphFigureId)||!!singleSelected.graphFigureId?.startsWith("physics-")||!!singleSelected.graphFigureId?.startsWith("chem-")||singleSelected.graphFigureId==="lektrus-chart")&&canEdit&&!selectionLocked&&!structurallyLockedForStudent(singleSelected)&&(
+              {singleSelected?.kind==="graph"&&canOpenGraphContentEditor(singleSelected)&&!isSubjectBoard(singleSelected)&&(singleSelected.graphPurpose!=="geometry"||isSchoolDiagramId(singleSelected.graphFigureId)||!!singleSelected.graphFigureId?.startsWith("physics-")||!!singleSelected.graphFigureId?.startsWith("chem-")||singleSelected.graphFigureId==="lektrus-chart")&&canEdit&&!selectionLocked&&!structurallyLockedForStudent(singleSelected)&&(
                 <span className="graph-selection-controls">
                   <button type="button" data-board-interactive="true"
                     className="lektrus-graph-edit-secondary" aria-label="Настроить учебный объект"
@@ -14340,7 +14379,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 onPointerCancel={() => finishMinimap(true)}
                 onLostPointerCapture={() => finishMinimap()}
               >
-                {minimapMarkers}
+                <BoardMinimapMarkers objects={minimapObjects} selectedIds={selectedIds}/>
                 {miniViewport && <rect ref={minimapFrame} className="minimap-viewport" {...miniViewport} vectorEffect="non-scaling-stroke" />}
               </svg>
             </div>

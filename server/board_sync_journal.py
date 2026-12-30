@@ -73,7 +73,7 @@ class SyncJournalEvent(BaseModel):
     event: Literal["object_change","save_ack","save_error","revision_applied","revision_deferred",
                    "revision_rejected","revision_presented","socket_online","socket_offline","socket_reconnecting","network_online","network_offline",
                    "session_start","session_end","visibility_changed","state_checkpoint","ink_rebased","board_document_ready","board_first_frame","board_startup_performance","board_active_performance","board_work_sample",
-                   "revision_waiting","revision_settled","revision_wait_sample","ink_save_sample","ink_ack_sample","ink_pipeline_sample","live_dispatch_sample","live_delivery_sample","socket_rtt","action_trace_batch","action_trace_stats","ink_lifecycle","socket_diagnostic"]
+                   "revision_waiting","revision_settled","revision_wait_sample","ink_save_sample","ink_ack_sample","ink_pipeline_sample","live_dispatch_sample","live_delivery_sample","socket_rtt","action_trace_batch","action_trace_stats","ink_lifecycle","socket_diagnostic","permission_transition","permission_restored","permission_recovery_failed","save_exit_unconfirmed"]
     version: int | None = Field(None, ge=0, le=2**63-1)
     expected_version: int | None = Field(None, ge=0, le=2**63-1)
     status: int | None = Field(None, ge=0, le=599)
@@ -112,6 +112,10 @@ class SyncJournalEvent(BaseModel):
     close_code: int | None = Field(None,ge=1000,le=4999)
     buffered_bytes: int | None = Field(None,ge=0,le=2147483647)
     role: Literal["owner","co_teacher","student","observer"] | None = None
+    history_reset: bool | None = None
+    permission_previous_role: Literal["owner","co_teacher","student","observer"] | None = None
+    permission_reason: Literal["hold_unavailable","archive_unavailable","role_changed","revision_advanced","archive_unsealed","access_unavailable","server_unavailable","other"] | None = None
+    save_stage: Literal["attachment_check","server_response","local_copy","prepare","pending"] | None = None
     visibility: Literal["visible","hidden"] | None = None
     ink: bool | None = None
     dirty: bool | None = None

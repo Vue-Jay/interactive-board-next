@@ -353,6 +353,66 @@ function subscribeDisplayPreview(key:string,job:DisplayPreviewJob,signal?:AbortS
   });
 }
 
+// The display path already returns the original whenever the decoded longest
+// side is <= 1400. A bounded, conservative header check can avoid decoding
+// that same small image once here and then again in the browser's <img>.
+// This is an optimization, NOT an authenticity/dimension/security validator:
+// unrecognized, truncated or unusual formats take the existing decoder path.
+const DISPLAY_HEADER_BYTES=64*1024;
+async function isSmallDisplayRaster(blob:Blob):Promise<boolean>{
+  try{
+    const part=blob.slice(0,blob.type==="image/jpeg"?DISPLAY_HEADER_BYTES:blob.type==="image/png"?33:30);
+    if(typeof part.arrayBuffer!=="function")return false; // older WebViews
+    const bytes=new Uint8Array(await part.arrayBuffer()),n=bytes.length,d=new DataView(bytes.buffer,bytes.byteOffset,n);
+    const ascii=(p:number,s:string)=>p+s.length<=n&&[...s].every((v,i)=>bytes[p+i]===v.charCodeAt(0));
+    let width=0,height=0;
+    if(blob.type==="image/png"){
+      if(n<33||d.getUint32(0)!==0x89504e47||d.getUint32(4)!==0x0d0a1a0a||d.getUint32(8)!==13||!ascii(12,"IHDR"))return false;
+      let crc=0xffffffff;for(let i=12;i<29;i++){crc^=bytes[i];for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+      if(((crc^0xffffffff)>>>0)!==d.getUint32(29))return false;
+      const bitDepth=bytes[24],colorType=bytes[25];
+      const depths:Record<number,number[]>={0:[1,2,4,8,16],2:[8,16],3:[1,2,4,8],4:[8,16],6:[8,16]};
+      if(!depths[colorType]?.includes(bitDepth)||bytes[26]!==0||bytes[27]!==0||bytes[28]>1)return false;
+      width=d.getUint32(16);height=d.getUint32(20);
+    }else if(blob.type==="image/jpeg"){
+      if(n<4||d.getUint16(0)!==0xffd8)return false;
+      let p=2,scan=false;
+      // Dimensions precede the entropy-coded scan; metadata exceeding the
+      // bounded prefix, uncommon SOFs or incomplete headers are not guessed.
+      while(p+3<n){
+        if(bytes[p++]!==255)return false;
+        while(p<n&&bytes[p]===255)p++;
+        if(p+2>=n)return false;
+        const marker=bytes[p++],len=d.getUint16(p),end=p+len;
+        if(len<2||end>n)return false;
+        if(marker===0xda){scan=len>=6;break;}
+        if([0xc0,0xc1,0xc2].includes(marker)){
+          if(width||height||len<11||bytes[p+2]!==8)return false;
+          const components=bytes[p+7];if(components<1||len!==8+3*components)return false;
+          height=d.getUint16(p+3);width=d.getUint16(p+5);
+        }else if(marker===0xd8||marker===0xd9||marker===0x00||marker===0x01||marker>=0xd0&&marker<=0xd7||marker>=0xc0&&marker<=0xcf&&![0xc4,0xc8,0xcc].includes(marker))return false;
+        p=end;
+      }
+      if(!scan)return false;
+    }else if(blob.type==="image/webp"){
+      // Only a simple, single-chunk VP8/VP8L container is recognized; VP8X,
+      // animation and extended metadata keep the existing decoder behavior.
+      if(n<25||!ascii(0,"RIFF")||d.getUint32(4,true)!==blob.size-8||!ascii(8,"WEBP"))return false;
+      const size=d.getUint32(16,true),q=20;
+      if(q+size+(size%2)!==blob.size)return false;
+      if(ascii(12,"VP8 ")){
+        if(n<30||size<10||(bytes[q]&1)||bytes[q+3]!==0x9d||bytes[q+4]!==1||bytes[q+5]!==0x2a)return false;
+        width=d.getUint16(q+6,true)&0x3fff;height=d.getUint16(q+8,true)&0x3fff;
+      }else if(ascii(12,"VP8L")){
+        if(size<5||bytes[q]!==0x2f)return false;
+        const bits=d.getUint32(q+1,true);if(bits>>>29)return false;
+        width=(bits&0x3fff)+1;height=((bits>>>14)&0x3fff)+1;
+      }else return false;
+    }else return false;
+    return width>0&&height>0&&Math.max(width,height)<=1400;
+  }catch{return false;}
+}
+
 async function decodeDisplayPreview(blob:Blob,cancellation:DisplayCancellation):Promise<Blob|null>{
   let bitmap:ImageBitmap|undefined;
   try{
@@ -400,6 +460,9 @@ export function getDisplayAsset(id:string,boardId:string,signal?:AbortSignal):Pr
     const blob=await getAsset(id,boardId);
     if(cancellation.cancelled)return null;
     if(!blob||!["image/jpeg","image/png","image/webp"].includes(blob.type)||typeof createImageBitmap!=="function")return blob;
+    const small=await isSmallDisplayRaster(blob);
+    if(cancellation.cancelled)return null;
+    if(small)return blob;
     return displayDecodeSlots.run(cancellation,()=>decodeDisplayPreview(blob,cancellation));
   });
   const job:DisplayPreviewJob={pending,cancellation,consumers:0,keepAlive:false};

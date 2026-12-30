@@ -106,6 +106,21 @@ export function canEditMathDefinition(item:Item|null|undefined,actorId:string,is
   !(STUDENT_BLOCKED_CREATE_TOOLS as readonly string[]).includes(item.kind);
 }
 
+/** Standalone teacher-owned reaction definitions have no student-editable
+ * content fields. Keep own/assigned answer workflows and all other graph
+ * editors available; actual writes still use blockedStudentObjectEdits. */
+export function canOpenStandaloneChemicalEditor(item:Item|null|undefined,actorId:string,isStudent:boolean,isBoardOwner=false):boolean{
+ if(!item)return false;
+ if(!item.graphFigureId?.startsWith("chem-formula-")||!isStudent||isBoardOwner)return true;
+ return !!actorId&&item.createdBy===actorId;
+}
+
+/** Legacy commit applies accepted items synchronously. A rejected local
+ * preview must not be forwarded to collaborators, even when syntactically valid. */
+export function acceptedLegacyEditorDraft(committed:Item|undefined,proposed:Item):boolean{
+ return !!committed&&JSON.stringify(committed)===JSON.stringify(proposed);
+}
+
 /** UI guard mirrors the server's field policy. The server still validates
  * nested exercise answers, JSON limits, ownership and the actual revision. */
 export function blockedStudentObjectEdits(before:readonly Item[],after:readonly Item[],actorId:string):Item[]{

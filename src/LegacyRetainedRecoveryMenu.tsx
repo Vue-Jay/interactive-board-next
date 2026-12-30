@@ -5,7 +5,7 @@ const labels={indexedWorkingCopy:"Рабочая копия IndexedDB",localWork
   attachmentPending:"Заявки на вложения",attachmentDecisions:"Решения по вложениям",
   indexedRecoveryBackup:"Архив черновика IndexedDB",localRecoveryBackup:"Локальный архив черновика",
   localPendingMarker:"Отметка несохранённых изменений",localPendingBase:"Базовая версия черновика",
-  rejectedStudentInserts:"Отдельно сохранённые объекты ученика",indexedPermissionArchive:"Архив после смены прав IndexedDB",localPermissionArchive:"Локальный архив после смены прав",volatilePermissionDraft:"Черновик в памяти этой вкладки"} as const;
+  rejectedStudentInserts:"Отдельно сохранённые объекты ученика",indexedPermissionArchive:"Сохранённый черновик",localPermissionArchive:"Резервная копия черновика",volatilePermissionDraft:"Изменения в открытой вкладке"} as const;
 
 // Mounted only in the isolated fresh rollback editor or authenticated recovery entry.
 export default function LegacyRetainedRecoveryMenu({board,account,migration=false,permission=false,volatileRaw=null,inline=false}:{board:string;account:string;migration?:boolean;permission?:boolean;volatileRaw?:string|null;inline?:boolean}){
@@ -33,17 +33,17 @@ export default function LegacyRetainedRecoveryMenu({board,account,migration=fals
     onToggle={event=>{if(!event.currentTarget.open)clear()}}>
     <summary aria-label={permission?"Черновики после смены прав":"Старые черновики"} title={permission?"Черновики после смены прав":"Старые черновики"}>{permission?"Черновики после смены прав":inline?"Старые черновики":"Черновики"}</summary>
     <div className={inline?"topbar-menu-section":"lectris-layout-menu"} data-legacy-retained-recovery>
-      <strong>{permission?"Локальные черновики при смене прав":"Сохранённые данные старого редактора"}</strong>
-      <span>Только чтение. Не восстанавливаются автоматически.</span>
+      <strong>{permission?"Несохранённые изменения":"Сохранённые данные старого редактора"}</strong>
+      <span>{permission?"Эти изменения не появятся на доске сами. Их можно скачать.":"Только чтение. Не восстанавливаются автоматически."}</span>
       {migration&&<span>Проверяется только этот браузер и аккаунт. Проверьте остальные устройства отдельно.</span>}
       <button type="button" disabled={busy} onClick={()=>void inspect()}>{busy?"Чтение…":"Проверить черновики"}</button>
       {error&&<span role="alert">Не удалось проверить сохранённые данные.</span>}
       {records.map(([key,value])=><span key={key}>{labels[key as keyof typeof labels]}: {
-        value.status==="present"?value.raw.length+" симв.":value.status==="missing"?"нет данных":"недоступно"}</span>)}
-      {records.some(([,value])=>value.status==="unavailable")&&<span role="alert">Часть данных недоступна. Выгрузка будет неполной.</span>}
+        value.status==="present"?(permission?key==="volatilePermissionDraft"?"ещё не сохранено":"сохранено":value.raw.length+" симв."):value.status==="missing"?"нет данных":"недоступно"}</span>)}
+      {records.some(([,value])=>value.status==="unavailable")&&<span role="alert">{permission?"Не все черновики удалось прочитать. Файл может быть неполным.":"Часть данных недоступна. Выгрузка будет неполной."}</span>}
       {records.some(([,value])=>value.status==="present")&&<>
         <span>Файл содержит локальные данные доски. Сами файлы вложений в него не входят.</span>
-        <button type="button" onClick={download}>{permission?"Выгрузить сохранённые черновики JSON":"Выгрузить старые черновики JSON"}</button>
+        <button type="button" onClick={download}>{permission?"Скачать черновики":"Выгрузить старые черновики JSON"}</button>
       </>}
     </div>
   </details>;

@@ -9,7 +9,7 @@ import type {Item} from "./boardModel";
 import {scienceToolGroupForId} from "./lektrusScienceCatalog";
 import type {SciencePresetId} from "./lektrusSciencePresets";
 
-type Props={item:Item;onSave:(next:Item)=>void;onCancel:()=>void;onClose?:(next:Item)=>void;onLiveChange?:(before:Item,next:Item)=>void;shared?:boolean};
+type Props={item:Item;onSave:(next:Item)=>void;onCancel:()=>void;onClose?:(next:Item)=>void;onLiveChange?:(before:Item,next:Item)=>void;shared?:boolean;definitionLocked?:boolean};
 type Point={x:number;y:number;label:string;color?:string;id?:string};
 type Draft={figureId:string;title:string;points:Point[];xMax:number;yMin:number;yMax:number;grid:boolean;snap:boolean;connect:boolean;showLabels:boolean};
 type History={past:Draft[];present:Draft;future:Draft[]};
@@ -44,7 +44,7 @@ function makeItem(item:Item,d:Draft):Item{
     graphPoints:[...d.points].sort((a,b)=>a.x-b.x).map(point=>({...point})),graphSegments:[],graphPolygons:[],
     graphCircles:[],graphAngles:[],graphMidpoints:[]};
 }
-export default function LektrusPhysicsGraphEditor({item,onSave,onCancel,onClose,onLiveChange,shared=false}:Props){
+export default function LektrusPhysicsGraphEditor({item,onSave,onCancel,onClose,onLiveChange,shared=false,definitionLocked=false}:Props){
   const [history,setHistory]=useState<History>(()=>({past:[],present:initial(item),future:[]}));
   const draft=history.present;
   const lastLive=useRef<Draft>(history.present);
@@ -198,11 +198,11 @@ export default function LektrusPhysicsGraphEditor({item,onSave,onCancel,onClose,
       <div className="lektrus-motion-layout">
         <aside className="lektrus-motion-settings" aria-label="Параметры физического графика">
           <label>Вид зависимости
-            <select value={draft.figureId} onChange={e=>setGraphKind(e.target.value as SciencePresetId)}>
+            <select disabled={definitionLocked} value={draft.figureId} onChange={e=>setGraphKind(e.target.value as SciencePresetId)}>
               {choices.map(choice=><option key={choice.id} value={choice.id}>{choice.label}</option>)}
             </select>
           </label>
-          <label>Название на доске<input maxLength={100} value={draft.title} onChange={e=>patch({title:e.target.value})}/></label>
+          <label>Название на доске<input readOnly={definitionLocked} maxLength={100} value={draft.title} onChange={e=>patch({title:e.target.value})}/></label>
           <div className="lektrus-motion-section-title">Оси и шкалы</div>
           <div className="lektrus-motion-fields">
             <label>Время до, с<input type="number" min={1} max={10000} step="1" value={draft.xMax}
@@ -215,8 +215,8 @@ export default function LektrusPhysicsGraphEditor({item,onSave,onCancel,onClose,
           <div className="lektrus-motion-toggles">
             <label><input type="checkbox" checked={draft.grid} onChange={e=>patch({grid:e.target.checked})}/> Сетка</label>
             <label><input type="checkbox" checked={draft.snap} onChange={e=>patch({snap:e.target.checked})}/> Привязка 0,5</label>
-            <label><input type="checkbox" checked={draft.connect} onChange={e=>patch({connect:e.target.checked})}/> Соединять точки</label>
-            <label><input type="checkbox" checked={draft.showLabels} onChange={e=>patch({showLabels:e.target.checked})}/> Подписи точек</label>
+            <label><input type="checkbox" disabled={definitionLocked} checked={draft.connect} onChange={e=>patch({connect:e.target.checked})}/> Соединять точки</label>
+            <label><input type="checkbox" disabled={definitionLocked} checked={draft.showLabels} onChange={e=>patch({showLabels:e.target.checked})}/> Подписи точек</label>
           </div>
           <div className="lektrus-motion-section-title">Точки <span>{draft.points.length}</span></div>
           <div className="lektrus-motion-point-table">

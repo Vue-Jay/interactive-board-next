@@ -83,7 +83,7 @@ function isTransientBoardRead(error:unknown):boolean{
 function describeBoardLoadFailure(error:unknown):BoardLoadFailure{
   if(error instanceof SelfhostHttpError){
     if(error.status===401)return {message:"Сессия завершена. Войдите снова, чтобы открыть эту доску.",reauth:true};
-    if(error.status===403||error.status===404)return {message:"Доска недоступна. Попросите владельца прислать действующую ссылку.",reauth:false};
+    if(error.status===403||error.status===404)return {message:"Доступ к доске закрыт. Попросите владельца проверить ваши права или прислать новую ссылку.",reauth:false};
     if(error.status===429)return {message:"Слишком много запросов. Подождите немного и повторите попытку.",reauth:false};
     if(error.status>=500)return {message:"Сервер Lektrus временно недоступен. Нажмите «Повторить» чуть позже.",reauth:false};
   }
