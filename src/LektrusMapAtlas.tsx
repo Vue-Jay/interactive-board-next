@@ -12,6 +12,7 @@ import LektrusMapBase,{LektrusAtlasGraticule} from "./LektrusMapBase";
 import LektrusColorPicker from "./LektrusColorPicker";
 import LektrusAtlasCountrySymbol from "./LektrusAtlasCountrySymbol";
 import {historicalRealmContext} from "./lektrusHistoricalRealmContext";
+import {historicalTuvaContext} from "./lektrusHistoricalTuvaContext";
 import {historicalConflictContext} from "./lektrusHistoricalConflictContext";
 import {atlasCountrySymbol} from "./lektrusAtlasCountrySymbols";
 import {listHistoricalStateInsignia,historicalReferenceSymbolYear,historicalInsigniaSourceUrl} from "./lektrusHistoricalInsignia";
@@ -1012,6 +1013,8 @@ function AtlasMap({diagram:d,onChange:emitChange,editorMode=false,userId=""}:Pro
   historicalConflictContext(selectedRaw,snapshot.year):null;
  const selectedRealmContext=historical&&!modernReference&&!selectedPoliticalOverlay?
   historicalRealmContext(selectedRaw,snapshot.year):null;
+ const selectedTuvaContext=historical&&!modernReference&&!selectedPoliticalOverlay?
+  historicalTuvaContext(String(selected?.properties?.sourceName??selectedRaw),snapshot.year):null;
  const selectedCountrySymbol=selected&&!selectedIsCity&&(historical||mode==="political")&&
   (selected.geometry?.type==="Polygon"||selected.geometry?.type==="MultiPolygon")?
   atlasCountrySymbol(selected,selectedTitle,snapshot.year,historical&&!modernReference):null;
@@ -2165,6 +2168,11 @@ function AtlasMap({diagram:d,onChange:emitChange,editorMode=false,userId=""}:Pro
      {selectedRealmContext&&<div className="lektrus-atlas-realm-context" data-atlas-realm-context={snapshot.year}>
       <strong>{selectedRealmContext.title}</strong><p>{selectedRealmContext.description}</p>
       <div>{selectedRealmContext.sources.map(source=><a href={source.url} key={source.url}
+       target="_blank" rel="noopener noreferrer">{source.label} ↗</a>)}</div>
+     </div>}
+     {selectedTuvaContext&&<div className="lektrus-atlas-realm-context" data-atlas-tuva-context={snapshot.year}>
+      <strong>{selectedTuvaContext.title}</strong><p>{selectedTuvaContext.description}</p>
+      <div>{selectedTuvaContext.sources.map(source=><a href={source.url} key={source.url}
        target="_blank" rel="noopener noreferrer">{source.label} ↗</a>)}</div>
      </div>}
      {selectedModernUpdate&&<p>{selectedModernUpdate.note} <a href={selectedModernUpdate.url} target="_blank" rel="noopener noreferrer">Источник уточнения ↗</a></p>}

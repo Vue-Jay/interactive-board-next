@@ -9,9 +9,11 @@ import {gzipSync} from 'node:zlib';
 import polygonClipping from 'polygon-clipping';
 import {capitalInsideCountry} from './atlas-2026-capitals.mjs';
 import {haitiChronologyWitness,haitiChronologyCuts,haitiChronologyReview} from './atlas-haiti-chronology.mjs';
+import {colombiaChronologyCuts,colombiaChronologyReview} from './atlas-colombia-constitutional-chronology.mjs';
 import {modernStatusRulesFor,modernStatusAt} from './atlas-modern-political-status.mjs';
 import {congoFreeStateCuts,congoFreeStateReview} from './atlas-congo-free-state.mjs';
 import {nogaiChronologyCuts,nogaiChronologyReview,deriveNogaiSplit} from './atlas-russia-nogai-split.mjs';
+import {deriveFortRossReview} from './atlas-russia-fort-ross.mjs';
 import {siberianChronologyCuts,siberianChronologyReview} from './atlas-russia-siberian-chronology.mjs';
 import {crimeanChronologyCuts,crimeanChronologyReview} from './atlas-russia-crimean-chronology.mjs';
 import {kazanChronologyCuts,kazanChronologyReview} from './atlas-russia-kazan-chronology.mjs';
@@ -1109,6 +1111,7 @@ export function editorialSegments(base,derived=[]){
  if(base.sourceIndex===12910)cut(1944);
  if(base.components.includes('County of Savoy'))cut(1416);
  for(const boundary of haitiChronologyCuts(base))cut(boundary);
+ for(const boundary of colombiaChronologyCuts(base))cut(boundary);
  const british=base.sourceName==='Kingdom of Great Britain'&&base.sourceWikidata==='Q23666';
  const britishComponent=base.components.includes('Kingdom of Great Britain');
  if(british||britishComponent){cut(1801);cut(1927)}
@@ -1644,6 +1647,11 @@ export function editorialSegments(base,derived=[]){
    note(haitiReview.reason,haitiReview.sources,haitiReview.reasonRu);
   }
   if(base.sourceIndex===13249&&from<1984)rename('Republic of Upper Volta','Республика Верхняя Вольта','https://history.state.gov/countries/burkina-faso','Upper Volta became Burkina Faso in 1984.','Верхняя Вольта переименована в Буркина-Фасо в 1984 году.');
+  const colombiaReview=colombiaChronologyReview(base,from,to);
+  if(colombiaReview){
+   r={...r,name:colombiaReview.name,nameRu:colombiaReview.nameRu,nameStatus:'reviewed',...(colombiaReview.identity?{entityId:identity(...colombiaReview.identity)}:{})};
+   note(colombiaReview.reason,colombiaReview.sources,colombiaReview.reasonRu);
+  }
   if(base.sourceIndex===13267&&from<1966)rename('Kingdom of Burundi','Королевство Бурунди','https://www.mae.gov.bi/histoire/','The monarchy was abolished on 28 November 1966.','Монархия упразднена 28 ноября 1966 года.');
   if(base.sourceIndex===13245&&from<1963)rename('Federation of Nigeria','Федерация Нигерия','https://sccr.gov.ng/?page_id=119','The republic constitution entered into force on 1 October 1963.','Республиканская конституция вступила в силу 1 октября 1963 года.');
   if(base.sourceIndex===13306&&from<1970)rename("People's Republic of Southern Yemen",'Народная Республика Южного Йемена','https://history.state.gov/countries/yemen','South Yemen adopted its later official name in 1970.','Южный Йемен изменил официальное название в 1970 году.');
@@ -3487,6 +3495,8 @@ export function normalizeHistoricalSource(source) {
    batch.exclusions.push(...sakhalin.exclusions);batch.transfers.push(...sakhalin.transfers);
    const nogai=deriveNogaiSplit(source.features,{sha256,componentHash,intersection:polygonClipping.intersection,existingExclusions:[...derivedExclusions,...batch.exclusions]});
    batch.exclusions.push(...nogai.exclusions);batch.restorations.push(...nogai.restorations);
+   const fortRoss=deriveFortRossReview(source.features,{sha256,componentHash,capitalInsideCountry,existingExclusions:[...componentExclusions,...derivedExclusions,...batch.exclusions],existingTransfers:batch.transfers});
+   batch.exclusions.push(...fortRoss.exclusions);batch.pending.push(...fortRoss.pending);
    console.log('RUSSIA_SAKHALIN_EXCHANGE_1876 '+JSON.stringify(sakhalin.checks));
    // The identical pinned Tver cell is already painted over by the Moscow
    // source during 1482–1484. Before annexation the Tver cell takes precedence;
@@ -3867,18 +3877,46 @@ export function normalizeHistoricalSource(source) {
   }
   if(batch.count){
     const repairedModernIslands=applyReviewedModernIslandGeographies(records,geometries);
+    applyDerbent1897ExternalSupplement(records,geometries,source.features[12145]);
     counts.reviewedModernIslandStates=repairedModernIslands.length;
     counts.reviewedModernIslandRevisions=repairedModernIslands.reduce((sum,r)=>sum+r.revisions,0);
     counts.reviewedModernIslandRecordYears=repairedModernIslands.reduce((sum,r)=>sum+r.years,0);
   }
   counts.revisions = records.length;
   counts.rejectedRevisions=records.filter(r=>r.geometryStatus==='rejected').length;
-  const geometryReferences=r=>[r.geometryId,...(r.mapPartition?[r.mapPartition.outlineGeometryId]:[]),...(r.boundaryAdjustment?[r.boundaryAdjustment.baseGeometryId,...r.boundaryAdjustment.cuts.map(c=>c.cutGeometryId)]:[]),...(r.datedGeography?[r.datedGeography.outlineGeometryId,...r.datedGeography.trimGeometryIds]:[]),...(r.territorialIssues??[]).map(i=>i.geometryId)];
+  const geometryReferences=r=>[r.geometryId,...(r.mapPartition?[r.mapPartition.outlineGeometryId]:[]),...(r.historicalSupplement?[r.historicalSupplement.baseGeometryId,r.historicalSupplement.outlineGeometryId,r.historicalSupplement.addedGeometryId]:[]),...(r.boundaryAdjustment?[r.boundaryAdjustment.baseGeometryId,...r.boundaryAdjustment.cuts.map(c=>c.cutGeometryId)]:[]),...(r.datedGeography?[r.datedGeography.outlineGeometryId,...r.datedGeography.trimGeometryIds]:[]),...(r.territorialIssues??[]).map(i=>i.geometryId)];
   const used=new Set(records.flatMap(geometryReferences));for(const id of geometries.keys())if(!used.has(id))geometries.delete(id);
   counts.uniqueGeometries = geometries.size;
   return {records,geometries,counts};
 }
 
+
+// A single independently dated external outline; never an unrestricted historical import.
+export const derbent1897=Object.freeze({year:1897,sourceIndex:12145,sourceFrom:1895,sourceTo:1897,base:'acdde8d7eb8d16da2b3a6c911b956b6d3d58ad03fb9509b51271580d633d276c',outline:'4849dc0c234c05a2f2f616e12772172b46dee90b8d80c4d95d6e0306f496926b',mask:'bcd51024bcb9f962cdbfd1ed205a6a347d5649515bd11f9434f1a353ebdd45bd',union:'2ef723d146894d28815b3cecee3aca089be5cec17668a6f9ce78094c32ca8829',artifact:'f47176e81ccb6fff9a853605787440bf6a33ce30461ca998a8fdaa4c84d684a4',doi:'https://doi.org/10.11588/DATA/10064',license:'CC-BY-4.0',layer:'1897RussianEmpire',fid:84});
+export function applyDerbent1897ExternalSupplement(records,geometries,rawFeature,artifact=fs.readFileSync(new URL('../docs/historical-atlas-russia-derbent-1897-candidate-20261230.geojson',import.meta.url))){
+ const d=derbent1897,year=d.year,pol=g=>g.type==='Polygon'?[g.coordinates]:g.coordinates;
+ const area=multi=>multi.reduce((s,p)=>s+p.reduce((a,r,i)=>{const v=Math.abs(r.slice(0,-1).reduce((u,[x,y],k)=>u+x*r[k+1][1]-r[k+1][0]*y,0)/2);return a+(i===0?v:-v)},0),0);
+ const hash=g=>sha256(JSON.stringify(g));
+ const bbox=g=>{const out=[Infinity,Infinity,-Infinity,-Infinity];for(const p of pol(g))for(const r of p)for(const [x,y] of r){out[0]=Math.min(out[0],x);out[1]=Math.min(out[1],y);out[2]=Math.max(out[2],x);out[3]=Math.max(out[3],y);}return out;};const meets=(a,b)=>a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3];
+ assert.equal(sha256(artifact),d.artifact,'external artifact SHA');const doc=JSON.parse(artifact);assert.equal(doc.type,'FeatureCollection');assert.equal(doc.features.length,2);
+ const [external,externalMask]=doc.features, meta={year,sourceDoi:d.doi,sourceLicense:d.license,sourceLayer:d.layer,sourceFID:d.fid,sourceNameEng:'Dagestanskaya oblast',sourceNameRu:'Дагестанская область',sourceCRS:'EPSG:4326',status:'not-applied'};
+ assert.deepEqual(external.properties,{...meta,kind:'external-historical-administrative-witness'});assert.deepEqual(externalMask.properties,{...meta,kind:'dry-historical-missing-coverage-candidate',baselineSourceIndex:d.sourceIndex,baselineGeometryId:d.base});
+ const p=rawFeature.properties;assert.ok(p.Name==='Russian Empire'&&p.Wikidata==='Q34266'&&p.Type==='POLITY'&&!p.Components&&!p.MemberOf&&p.FromYear===d.sourceFrom&&p.ToYear===d.sourceTo);assert.equal(hash(rawFeature.geometry),d.base,'raw base hash');
+ const at=records.filter(r=>r.sourceIndex===d.sourceIndex&&r.from<=year&&r.to>=year&&r.role==='polity');assert.equal(at.length,1);const r=at[0];
+ assert.ok(r.from===d.sourceFrom&&r.to===d.sourceTo&&r.sourceFrom===d.sourceFrom&&r.sourceTo===d.sourceTo&&r.sourceName==='Russian Empire'&&r.sourceWikidata==='Q34266'&&r.name==='Russian Empire'&&r.geometryStatus==='candidate'&&r.nameStatus==='candidate'&&!r.sourceGeometryId&&!r.geometryRepair&&!r.externalGeography&&!r.datedGeography&&!r.mapPartition&&!r.modernCoastline&&!r.boundaryAdjustment&&!r.historicalSupplement&&!r.geometryParts&&!r.territorialIssues?.length);assert.equal(r.geometryId,d.base,'wrong base record');
+ const orig=geometries.get(d.base);assert.ok(orig);assert.equal(hash(orig),d.base);assert.deepEqual(orig,rawFeature.geometry);
+ const outline={type:external.geometry.type,coordinates:external.geometry.coordinates},encodedMask={type:externalMask.geometry.type,coordinates:externalMask.geometry.coordinates};validateGeometry(outline);validateGeometry(encodedMask);assert.equal(hash(outline),d.outline);
+ const mask={type:'MultiPolygon',coordinates:partitionHistoricalGeometry(pol(outline),[pol(orig)])};validateGeometry(mask);assert.equal(hash(mask),d.mask);assert.equal(mask.coordinates.length,1);assert.ok(Math.abs(area(pol(mask))-.2376948557792332)<1e-10);
+ assert.ok(area(partitionHistoricalGeometry(pol(mask),[pol(encodedMask)]))+area(partitionHistoricalGeometry(pol(encodedMask),[pol(mask)]))<1e-10,'pinned GEOS mask differs');
+ assert.equal(area(polygonClipping.intersection(pol(orig),pol(mask))),0);assert.equal(area(partitionHistoricalGeometry(pol(mask),[pol(outline)])),0);
+ const maskBox=bbox(mask);for(const t of records){if(t===r||t.role!=='polity'||t.geometryStatus!=='candidate'||t.from>year||t.to<year)continue;const peer=geometries.get(t.geometryId);assert.ok(peer);if(meets(maskBox,bbox(peer)))assert.equal(area(polygonClipping.intersection(pol(mask),pol(peer))),0,'third-owner overlap '+t.sourceIndex);}
+ const union={type:'MultiPolygon',coordinates:polygonClipping.union(pol(orig),pol(mask))};validateGeometry(union);assert.equal(hash(union),d.union);assert.ok(Math.abs(area(pol(union))-area(pol(orig))-area(pol(mask)))<1e-9);assert.equal(area(partitionHistoricalGeometry(pol(orig),[pol(union)])),0);assert.equal(area(partitionHistoricalGeometry(pol(outline),[pol(union)])),0);assert.equal(area(partitionHistoricalGeometry(partitionHistoricalGeometry(pol(union),[pol(orig)]),[pol(mask)])),0);
+ for(const q of [[48.29,42.06],[48.27417,42.05306]])assert.ok(capitalInsideCountry(q,mask)&&!capitalInsideCountry(q,orig)&&capitalInsideCountry(q,union));assert.ok(!capitalInsideCountry([49,42.3],mask)&&!capitalInsideCountry([47.12,42.82],mask));
+ const historicalSupplement={kind:'dated-external-missing-coverage',referenceYear:year,baseGeometryId:d.base,outlineGeometryId:d.outline,addedGeometryId:d.mask,artifactSha256:d.artifact,sourceDoi:d.doi,sourceLicense:d.license,sourceLayer:d.layer,sourceFID:d.fid};
+ const corrected={...r,id:identity('revision',r.sourceIndex,r.sourceFrom,r.sourceTo,d.union,year,year,r.name),from:year,to:year,geometryId:d.union,sourceGeometryId:d.base,geometryRepair:'reviewed-dated-external-supplement',historicalSupplement,review:{reason:[r.review?.reason,'The existing 1897 imperial candidate omits coastal Dagestan including Derbent. Add only its uncovered part from the independently dated HeiDATA administrative GIS; this generalized supplement is not a surveyed historical coastline or a claim about other years.'].filter(Boolean).join(' '),reasonRu:[r.review?.reasonRu,'Контур 1897 г. пропускает прибрежную часть Дагестанской области, включая Дербент. Добавлена только непокрытая часть по независимой датированной административной карте HeiDATA. Это генерализованный кандидат, не точная историческая береговая линия и не перенос на соседние годы.'].filter(Boolean).join(' '),sources:[...new Set([...(r.review?.sources??[]),d.doi,'https://www.prlib.ru/item/436597','https://www.prlib.ru/item/436268','https://whc.unesco.org/en/list/1070/'])]}};
+ const prior={...r,id:identity('revision',r.sourceIndex,r.sourceFrom,r.sourceTo,r.geometryId,r.from,year-1,r.name),to:year-1};
+ geometries.set(d.outline,outline);geometries.set(d.mask,mask);geometries.set(d.union,union);records.splice(records.indexOf(r),1,prior,corrected);return corrected;
+}
 
 // Recover independently verified modern ISLAND land parts without treating
 // today's coastline as a measured historical border. Replace *only* the
@@ -3992,7 +4030,7 @@ export function buildHistoricalTimeline(source, sourceHash, outDir) {
     const from = historicalYearFromOrdinal(ordinal);
     const to = historicalYearFromOrdinal(end);
     const active = records.filter(r => r.from <= to && r.to >= from);
-    const ids = [...new Set(active.flatMap(r=>[r.geometryId,...(r.mapPartition?[r.mapPartition.outlineGeometryId]:[]),...(r.boundaryAdjustment?[r.boundaryAdjustment.baseGeometryId,...r.boundaryAdjustment.cuts.map(c=>c.cutGeometryId)]:[]),...(r.datedGeography?[r.datedGeography.outlineGeometryId,...r.datedGeography.trimGeometryIds]:[]),...(r.territorialIssues??[]).map(i=>i.geometryId)]))].sort();
+    const ids = [...new Set(active.flatMap(r=>[r.geometryId,...(r.mapPartition?[r.mapPartition.outlineGeometryId]:[]),...(r.historicalSupplement?[r.historicalSupplement.baseGeometryId,r.historicalSupplement.outlineGeometryId,r.historicalSupplement.addedGeometryId]:[]),...(r.boundaryAdjustment?[r.boundaryAdjustment.baseGeometryId,...r.boundaryAdjustment.cuts.map(c=>c.cutGeometryId)]:[]),...(r.datedGeography?[r.datedGeography.outlineGeometryId,...r.datedGeography.trimGeometryIds]:[]),...(r.territorialIssues??[]).map(i=>i.geometryId)]))].sort();
     const coverageGaps={};
     for(let year=Math.max(1960,from);year<=to;year++){
       const currentPolities=active.filter(r=>r.role==='polity'&&r.geometryStatus!=='rejected'&&r.from<=year&&r.to>=year);

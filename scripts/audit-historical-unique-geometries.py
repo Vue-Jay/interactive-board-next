@@ -69,6 +69,7 @@ def audit(folder, archive, output, original_source):
     registry = json.loads((folder / 'change-review-registry.json').read_text(encoding='utf-8'))
     assert registry['source']['sha256'] == manifest['source']['sha256']
     geom, topology, records, repaired, selections, partitions, adjustments, coastlines = {}, {}, {}, {}, {}, {}, {}, {}
+    supplements = {}
     for block in manifest['blocks']:
         data = (folder / block['file']).read_bytes()
         assert hash_bytes(data) == block['sha256']
@@ -96,6 +97,11 @@ def audit(folder, archive, output, original_source):
                 selections[r['id']] = (r, pack['geometries'][base_id])
             elif r.get('modernCoastline'):
                 coastlines[r['geometryId']] = (r, pack['geometries'][base_id])
+            elif r.get('historicalSupplement'):
+                d=r['historicalSupplement']
+                supplements[r['id']]=(r,pack['geometries'][r['geometryId']],pack['geometries'][d['baseGeometryId']],pack['geometries'][d['outlineGeometryId']],pack['geometries'][d['addedGeometryId']])
+                added=shape(pack['geometries'][d['addedGeometryId']])
+                assert all(not added.intersects(shape(pack['geometries'][peer['geometryId']])) for peer in pack['records'] if peer['id']!=r['id'] and peer['role']=='polity' and peer['geometryStatus']=='candidate' and peer['from']<=1897<=peer['to'])
             elif r.get('sourceGeometryId'):
                 repaired[r['sourceIndex']] = pack['geometries'][base_id]
     assert len(topology) == manifest['counts']['uniqueGeometries']
@@ -105,6 +111,14 @@ def audit(folder, archive, output, original_source):
     original_bytes = original_source.read_bytes()
     assert hash_bytes(original_bytes) == manifest['source']['sha256']
     original = json.loads(original_bytes)
+    if supplements:
+        f=pathlib.Path(__file__).resolve().parents[1]/'docs/historical-atlas-russia-derbent-1897-candidate-20261230.geojson'
+        data=f.read_bytes();doc=json.loads(data);assert len(supplements)==1 and len(doc['features'])==2
+        ext,ext_added=[shape(x['geometry']) for x in doc['features']]
+        for r,raw,base_raw,outline_raw,added_raw in supplements.values():
+            d=r['historicalSupplement'];assert hash_bytes(data)==d['artifactSha256'];assert r['sourceIndex']==12145 and r['from']==r['to']==d['referenceYear']==1897
+            corrected,base,outline,added=map(shape,[raw,base_raw,outline_raw,added_raw]);assert all(g.is_valid and not g.is_empty for g in [corrected,base,outline,added]);assert base.equals(shape(original['features'][12145]['geometry']));assert outline.equals(ext);assert added.symmetric_difference(ext_added).area<1e-10
+            assert added.symmetric_difference(outline.difference(base)).area<1e-10 and corrected.symmetric_difference(base.union(added)).area<1e-10 and base.difference(corrected).area<1e-10 and corrected.difference(base).symmetric_difference(added).area<1e-10
     from shapely.ops import unary_union
     if coastlines:
         coastline_file = pathlib.Path(__file__).resolve().parents[1] / 'docs/historical-atlas-modern-island-geometries-20261128.json'
@@ -310,7 +324,7 @@ def audit(folder, archive, output, original_source):
         'ambiguousSameNameNameYears': sum(sum(x['ambiguousAtlasIdentities'] for x in s['namedUnionComparisons']) for s in snapshots),
     }
     report = {'source': manifest['source'], 'method': 'EPSG:6933; legacy per-feature IoU plus independent both-sided year-effective exact-name polygon unions; neither is historical proof of territorial borders; invalid source repairs are diagnostic only',
-              'counts': {'uniqueGeometries': len(topology), 'invalidGeometries': sum(t['invalid'] is not None for t in topology.values()), 'excludedGeometries': sum(bool(t['comparisonExcluded']) for t in topology.values()), 'equivalentRepairs': len(repaired), 'reviewedComponentSelections': len(selections), 'reviewedModernIslandOutlines': len(coastlines), 'reviewedMapPartitions': len(partitions), 'partitionSubsetChecks': subset_checks, 'datedCoastlinePartitions': dated_coastlines, 'completeThreeWayPartitions': len(partition_groups), 'affectedReviewUnits': sum(map(len, affected.values())), 'snapshots': len(snapshots), 'archivePolygons': sum(len(s['rows']) for s in snapshots), 'uniqueSpatialPairs': len(pairs)},
+              'counts': {'uniqueGeometries': len(topology), 'invalidGeometries': sum(t['invalid'] is not None for t in topology.values()), 'excludedGeometries': sum(bool(t['comparisonExcluded']) for t in topology.values()), 'equivalentRepairs': len(repaired), 'reviewedComponentSelections': len(selections), 'reviewedModernIslandOutlines': len(coastlines), 'reviewedDatedExternalSupplements': len(supplements), 'reviewedMapPartitions': len(partitions), 'partitionSubsetChecks': subset_checks, 'datedCoastlinePartitions': dated_coastlines, 'completeThreeWayPartitions': len(partition_groups), 'affectedReviewUnits': sum(map(len, affected.values())), 'snapshots': len(snapshots), 'archivePolygons': sum(len(s['rows']) for s in snapshots), 'uniqueSpatialPairs': len(pairs)},
               'topology': topology, 'affectedReviewUnits': affected, 'namedUnionDiagnostics': union_diagnostics, 'snapshots': snapshots}
     output.write_text(json.dumps(report, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
     print(json.dumps({'counts': report['counts'], 'namedUnionDiagnostics': union_diagnostics}), flush=True)

@@ -15,6 +15,7 @@ import {buildChangeRegistry,exactComponentConflicts,sourceComponentEvidence} fro
 import {historicalGapLocators} from '../src/lektrusHistoricalGapLocators.ts';
 import {componentHash as sourceComponentHash,schoolMixedGeometry,schoolRegionalResidual,schoolMixedGroups,documentedCores,buildDocumentedCore,ceylonFortCores,saintMartinSpanish,saintMartinFrench,tobagoDutch,ceylonCoastalRoutes,ceylonEarlyRoutes,ceylonWarRoutes,capeTerritoryRoutes,capeTerritories,songAnnexations,davaoCoast,mareReconstruction,lifouReconstruction} from './build-lektrus-historical-timeline.mjs';
 import {dutchCaribbeanPolygons} from './build-lektrus-historical-timeline.mjs';
+import {FORT_ROSS_GROUP,fortRossRows,fortRossSources} from './atlas-russia-fort-ross.mjs';
 
 // Packed and source polygons are read-only in this audit. Reuse the result
 // when successive annual checks revisit the same in-memory component.
@@ -498,7 +499,7 @@ assert.ok(orangeReturn.description.includes('Антони Колве'));
 assert.ok(orangeTransfer.description.includes('10 ноября 1674 года'));
 assert.ok(orangeTransfer.sources.includes('https://www.archontology.org/nations/us/new_york/01_polity_1673_74.php'));
 // Verify the source-gap markers independently of the polygon layer.
-for(const [id,from,to] of [["moscow-capital-gap",1918,1919],["kyzyl-tuva",1922,1943],["kalinin-1942",1942,1942],["south-sakhalin-1876",1876,1876],["bukhara-dependency",1869,1916],["khiva-protectorate",1874,1916],["tashkent-before-conquest",1864,1864],["sevastopol-peace",1857,1859],["smolensk-1813",1813,1813],["smolensk-siege",1632,1635],["smolensk-1609",1609,1610],["smolensk-1515",1515,1515],["yakutsk-fort",1643,1652],["tomsk-fort",1605,1618],["khlynov-1489",1490,1491],["tmutarakan-center",989,1035],["derbent-citadel",501,600],["chersonese",-400,-300],["tbilisi-1122",1123,1125]]){
+for(const [id,from,to] of [["moscow-capital-gap",1918,1919],["kyzyl-tuva",1922,1943],["kalinin-1942",1942,1942],["south-sakhalin-1876",1876,1876],["bukhara-dependency",1869,1916],["khiva-protectorate",1874,1916],["tashkent-before-conquest",1864,1864],["sevastopol-peace",1857,1859],["smolensk-1813",1813,1813],["smolensk-siege",1632,1635],["smolensk-1609",1609,1610],["smolensk-1515",1515,1515],["yakutsk-fort",1643,1652],["tomsk-fort",1605,1618],["khlynov-1489",1488,1491],["tmutarakan-center",989,1035],["derbent-citadel",501,600],["chersonese",-400,-300],["tbilisi-1122",1123,1125]]){
  const key='historical-center-rus-'+id;
  for(let year=from-1;year<=to+1;year++){
   const hits=historicalDatedGapCenters(year).filter(c=>c.id===key);
@@ -812,6 +813,10 @@ if(outDir&&sourceFile){
   let batchReady=0,batchPending=0,batchResolved=0,extended=0,sourceRecordYears=0,restoredRecordYears=0,externalRecordYears=0,datedRecordYears=0,unresolvedRegionYears=0,unresolvedSourceYears=0,deniaCoveredYears=0,exactSchoolCoveredYears=0,exactSchoolDrawnYears=0;
   let checkedSupplementYears=0,unresolvedExactComponentYears=0,unresolvedExactSourceYears=0;
   const territorialOpenByGroup={},exactOpenByGroup={},documentedCoreByGroup={};
+  // New, independently found issue, outside the frozen original 6524-unit ledger.
+  let fortRossSourceYears=0,fortRossRegionYears=0;
+  let nogaiRestoredYears=0;
+  let kerguelenDatedYears=0,derbentSupplementYears=0;
   const ringArea=r=>Math.abs(r.slice(1).reduce((a,p,i)=>a+r[i][0]*p[1]-p[0]*r[i][1],0))/2;
   const area=g=>g.reduce((a,p)=>a+ringArea(p[0])-p.slice(1).reduce((s,r)=>s+ringArea(r),0),0);
   const bounds=p=>p[0].reduce((a,[x,y])=>[Math.min(a[0],x),Math.min(a[1],y),Math.max(a[2],x),Math.max(a[3],y)],[Infinity,Infinity,-Infinity,-Infinity]);
@@ -862,7 +867,7 @@ if(outDir&&sourceFile){
       const f=input.features[r.sourceIndex];
       assert.equal(r.sourceRole??r.role,f.properties.Type==='RELATION'?'relation':f.properties.Components?'composite':'polity');assert.equal(r.sourceName,f.properties.Name.trim());
       if(r.role==='settlement'){
-        assert.ok(['Viking settlements','Indus Valley Civilization','Greek City-States','Teotihuacan','Saxons','Shan States','Kalmar Union','Golden Horde','Đại Việt','Kingdom of Sardinia','Papal States','Montenegro','Ottoman Empire'].includes(r.sourceName),r.sourceName);
+        assert.ok(['Viking settlements','Indus Valley Civilization','Greek City-States','Teotihuacan','Saxons','Shan States','Kalmar Union','Golden Horde','Đại Việt','Kingdom of Sardinia','Papal States','Montenegro','Ottoman Empire'].includes(r.sourceName)||({'Assyrian Egypt':[214,220],'Astrakhan Khanate':[8903],'Chechen Republic':[13490,13560],'Halych-Volhynia occupation':[4446,4573,4625,4675,4688,4907,5131,5187,5328,5553],'Livonian Conference':[8198],'Novgorod Republic':[7499],'Principality of Vladimir-Suzdal':[7537],'Pskov Republic':[7747],'Tver':[7517]}[r.sourceName]??[]).includes(r.sourceIndex),r.sourceName);
         assert.equal(r.sourceRole,'polity');assert.ok(r.review?.sources.length);
       }
       const list=v=>String(v??'').split(';').map(s=>s.trim()).filter(Boolean);
@@ -873,7 +878,15 @@ if(outDir&&sourceFile){
       assert.equal(r.sourceGeometryId??r.boundaryAdjustment?.baseGeometryId??r.geometryId,sourceHashes.get(r.sourceIndex));
       if(r.sourceGeometryId){
         const orig=f.geometry,repaired=pack.geometries[r.boundaryAdjustment?.baseGeometryId??r.geometryId];
-        if(r.modernCoastline){
+        if(r.historicalSupplement){
+          const d=r.historicalSupplement;assert.equal(r.geometryRepair,'reviewed-dated-external-supplement');assert.equal(r.sourceIndex,12145);assert.equal(r.from,1897);assert.equal(r.to,1897);
+          const bytes=fs.readFileSync(new URL('../docs/historical-atlas-russia-derbent-1897-candidate-20261230.geojson',import.meta.url));assert.equal(sha256(bytes),d.artifactSha256);
+          const [entry]=JSON.parse(bytes).features;const outline={type:entry.geometry.type,coordinates:entry.geometry.coordinates};const pol=g=>g.type==='Polygon'?[g.coordinates]:g.coordinates;
+          assert.deepEqual(pack.geometries[d.baseGeometryId],orig);assert.deepEqual(pack.geometries[d.outlineGeometryId],outline);
+          const mask={type:'MultiPolygon',coordinates:partitionHistoricalGeometry(pol(outline),[pol(orig)])};assert.deepEqual(pack.geometries[d.addedGeometryId],mask);
+          assert.equal(sha256(JSON.stringify(mask)),d.addedGeometryId);assert.deepEqual(repaired,{type:'MultiPolygon',coordinates:polygonClipping.union(pol(orig),pol(mask))});
+          for(const q of [[48.29,42.06],[48.27417,42.05306]])assert.ok(capitalInsideCountry(q,mask)&&!capitalInsideCountry(q,orig)&&capitalInsideCountry(q,repaired));
+        }else if(r.modernCoastline){
           const e=r.modernCoastline,d=modernIslandGeography.entries.find(x=>x.iso===e.iso);
           assert.ok(d);assert.equal(e.neId,d.neId);assert.equal(e.datasetHash,modernIslandGeography.source.sha256);
           assert.equal(r.sourceGeometryId,d.originalGeometryId);
@@ -969,7 +982,7 @@ if(outDir&&sourceFile){
         if(rule){assert.equal(r.name,rule[4],`Incorrect historical title ${r.sourceIndex}/${year}`);assert.equal(r.nameRu,rule[5]);assert.ok(r.review.sources.includes(rule[6]));}
       }
       assert.deepEqual(sourceRecords.map(r=>r.sourceIndex),expected,`Incorrect active source records at ${year}`);
-      sourceRecordYears+=sourceRecords.length;restoredRecordYears+=state.records.filter(r=>r.editorialRestoration).length;externalRecordYears+=state.records.filter(r=>r.externalGeography).length;datedRecordYears+=state.records.filter(r=>r.datedGeography).length;
+      sourceRecordYears+=sourceRecords.length;restoredRecordYears+=state.records.filter(r=>r.editorialRestoration).length;nogaiRestoredYears+=state.records.filter(r=>r.editorialRestoration&&r.name==='Great Nogai Horde (trans-Volga source component)'&&[8257,8331].includes(r.sourceIndex)&&year>=1564&&year<=1587).length;externalRecordYears+=state.records.filter(r=>r.externalGeography).length;datedRecordYears+=state.records.filter(r=>r.datedGeography).length;kerguelenDatedYears+=state.records.filter(r=>r.datedGeography&&r.sourceIndex===12107&&r.name==='Kerguelen (French possession)'&&[1893,1894].includes(year)).length;derbentSupplementYears+=state.records.filter(r=>r.historicalSupplement&&r.sourceIndex===12145&&year===1897).length;
       for(const {record:r} of state.drawable.filter(({record})=>record.datedGeography||record.externalGeography?.kind==='modern-stable-land-border')){
         checkedSupplementYears++;
         for(const {record:o} of state.drawable)if(o.id!==r.id){
@@ -1037,7 +1050,11 @@ if(outDir&&sourceFile){
             assert.equal(r.sourceRole,'polity');
             assert.ok(!state.drawable.some(x=>x.record.id===r.id),n+'/'+year+' must not be a sovereign fill');
           }
-          if(small)assert.ok(r.nameRu.includes('Ногайская'));
+          if(small){
+            if(i===8450)assert.equal(r.nameRu,year<=1633?'Большие и Малые Ногаи (непроверенный сводный контур)':'Ногайские улусы (распад Большой Орды; непроверенный сводный контур)');
+            else if([8257,8331].includes(i))assert.ok([year<=1568?'Казыев улус (формирование Малой Ногайской Орды; западный компонент)':'Малая Ногайская Орда (Казыев улус; западный компонент)','Большая Ногайская Орда (заволжский компонент источника)'].includes(r.nameRu),r.nameRu);
+            else assert.equal(r.nameRu,'Малая Ногайская Орда (Казыев улус)');
+          }
           if(livonia&&year<1561)assert.equal(r.nameRu,'Ливонская конфедерация');
         }
         if(i===7499&&n==='Novgorod Republic'&&year<1478||i===7747&&n==='Pskov Republic'&&year<1510||i===7517&&n==='Tver'&&year<1485)assert.equal(r.role,'polity');
@@ -1711,7 +1728,16 @@ if(outDir&&sourceFile){
       assert.equal(regions.flatMap(r=>r.rows).length,state.territorialIssues.length);
       for(const r of regions){assert.ok(r.title&&r.description&&r.sources.length&&r.rows.every(i=>i.hash===r.issue.hash&&i.group===r.issue.group));assert.equal(r.year,year);}
       const exactRegions=regions.filter(r=>r.issue.group.startsWith(exactConflictGroupPrefix));
+      const fortRossRegions=regions.filter(r=>r.issue.group===FORT_ROSS_GROUP);
+      const fortRossPin=fortRossRows.find(r=>r.from<=year&&r.to>=year);
+      assert.equal(fortRossRegions.length,fortRossPin?1:0,`Fort Ross unresolved source region ${year}`);
+      if(fortRossPin){const [region]=fortRossRegions;assert.equal(region.rows.length,1);const [row]=region.rows;
+        assert.deepEqual([row.sourceIndex,row.part,row.from,row.to,row.hash,row.geometryId],[fortRossPin.i,fortRossPin.j,fortRossPin.from,fortRossPin.to,fortRossPin.component,fortRossPin.issueGeometryId]);
+        assert.deepEqual(region.sources,[...fortRossSources]);assert.equal(sourceComponentHash(row.geometry.coordinates),fortRossPin.component);
+        assert.ok(!hasPart(activeRecords.get(row.sourceIndex),row.sourceIndex,row.part));fortRossSourceYears++;fortRossRegionYears++;
+      }
       for(const r of regions){
+        if(r.issue.group===FORT_ROSS_GROUP)continue;
         const counts=r.issue.group.startsWith(exactConflictGroupPrefix)?exactOpenByGroup:territorialOpenByGroup;
         const group=r.issue.group.replace(exactConflictGroupPrefix,'');
         const count=counts[group]??={componentYears:0,sourceYears:0};
@@ -1719,7 +1745,7 @@ if(outDir&&sourceFile){
       }
       assert.ok(exactRegions.every(r=>r.rows.length===2&&r.rows.every(n=>n.sources?.length)));
       unresolvedExactComponentYears+=exactRegions.length;unresolvedExactSourceYears+=exactRegions.flatMap(r=>r.rows).length;
-      unresolvedRegionYears+=regions.length-exactRegions.length;unresolvedSourceYears+=state.territorialIssues.length-exactRegions.flatMap(r=>r.rows).length;
+      unresolvedRegionYears+=regions.length-exactRegions.length-fortRossRegions.length;unresolvedSourceYears+=state.territorialIssues.length-exactRegions.flatMap(r=>r.rows).length-fortRossRegions.flatMap(r=>r.rows).length;
       for(const issue of state.territorialIssues.filter(i=>['Corsica','Эльба','Коморы','Малакка'].includes(i.group)))assert.ok(issue.sources?.length&&issue.sources.every(s=>s.startsWith('https://')));
       for(const c of centers){assert.ok(c.url.startsWith('https://'));assert.ok(c.description.includes('Точка'));assert.ok(Number.isFinite(c.lon)&&Math.abs(c.lon)<=180&&Number.isFinite(c.lat)&&Math.abs(c.lat)<=90);assert.equal(c.year,year);}
       assert.deepEqual(historicalUnresolvedCenters(year,[]),[]);
@@ -1897,9 +1923,10 @@ if(outDir&&sourceFile){
   }
   assert.equal(years,5424);
   assert.equal(batchReady,293);assert.equal(batchResolved,696);assert.equal(batchPending,0);
-  assert.equal(sourceRecordYears,254984);assert.ok(deniaCoveredYears>=1&&deniaCoveredYears<=9);assert.equal(exactSchoolCoveredYears+exactSchoolDrawnYears,94);assert.equal(restoredRecordYears,3019-deniaCoveredYears+exactSchoolDrawnYears);assert.equal(externalRecordYears,477);assert.equal(extended,729);assert.equal([...pendingExtensionsByYear.values()].flat().length,7);
+  assert.equal(sourceRecordYears,254984);assert.ok(deniaCoveredYears>=1&&deniaCoveredYears<=9);assert.equal(exactSchoolCoveredYears+exactSchoolDrawnYears,94);assert.equal(nogaiRestoredYears,24);assert.equal(restoredRecordYears,3019-deniaCoveredYears+exactSchoolDrawnYears+nogaiRestoredYears);assert.equal(externalRecordYears,477);assert.equal(extended,729);assert.equal([...pendingExtensionsByYear.values()].flat().length,7);
   assert.equal(tianjinClosed,405);assert.equal(tianjinOpen,0);
   assert.equal(unresolvedSourceYears,0);assert.equal(unresolvedRegionYears,0);
+  assert.equal(fortRossSourceYears,28);assert.equal(fortRossRegionYears,28);
   assert.equal(fifthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),18);
   assert.equal(sixthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),2);
   assert.equal(exactConflictPendingReviews.length,0);assert.equal(exactConflictSchoolReviews.length,8);
@@ -1913,12 +1940,13 @@ if(outDir&&sourceFile){
   console.log('Remaining group links:',JSON.stringify([...new Set(groupLinkIssues.map(i=>JSON.stringify(i)))].map(s=>JSON.parse(s))));
   assert.equal(groupLinkIssues.length,0);
   const auditLedger={territorial:{total:6524,resolved:6524-unresolvedSourceYears,open:unresolvedSourceYears,openRegionYears:unresolvedRegionYears,openByGroup:territorialOpenByGroup,schoolGeneralizations:{ngazidja:{sourceYears:213,regionYears:209,from:1677,to:1885,internalBorders:'not shown'},mindanao:{sourceYears:158,regionYears:97,from:1512,to:1608,internalBorders:'not shown'},saintMartin:{sourceYears:28,regionYears:28},tobago:{sourceYears:12,regionYears:12},mare:{sourceYears:5,regionYears:5},davaoEarly:{sourceYears:14,regionYears:14},corsica:{sourceYears:22,regionYears:11},malacca:{sourceYears:10,regionYears:7},ceylonWar:{sourceYears:24,regionYears:24},cochinchina:{sourceYears:13,regionYears:13},goreeMainland:{sourceYears:11,regionYears:11},deniaMainland:{sourceYears:9,regionYears:9-deniaCoveredYears,alreadyCoveredYears:deniaCoveredYears}}},exactPairs:{total:82,resolved:82-exactConflictPendingReviews.length,confirmed:82-exactConflictPendingReviews.length-provisionalExactReviews.length-exactConflictSchoolReviews.length,schoolGeneralized:exactConflictSchoolReviews.length,schoolGeneralizedComponentYears:94,schoolGeneralizedSourceYears:188,schoolGeneralizedCoveredYears:exactSchoolCoveredYears,schoolGeneralizedDrawnYears:exactSchoolDrawnYears,provisional:provisionalExactReviews.length,provisionalComponentYears,open:exactConflictPendingReviews.length,openComponentYears:unresolvedExactComponentYears,openSourceYears:unresolvedExactSourceYears,openByGroup:exactOpenByGroup},partialReconstructions:{componentYears:Object.values(documentedCoreByGroup).reduce((a,b)=>a+b,0),byGroup:documentedCoreByGroup},groupLinks:{openGroups:new Set(groupLinkIssues.map(i=>JSON.stringify(i))).size,openAnnualOccurrences:groupLinkIssues.length}};
+  auditLedger.additionalTerritorialDiscovery={fortRoss:{openSourceYears:fortRossSourceYears,openRegionYears:fortRossRegionYears,from:1812,to:1839,sourceRows:fortRossRows.length}};
   console.log(`Historical audit ledger: ${JSON.stringify(auditLedger)}`);
   assert.equal(admissionWarnings,0,'Independent-state coverage must not regress');
   assert.deepEqual(rows.filter(r=>r.membershipWarnings?.length),[]);
   assert.equal(historicalGapLocators['United Arab Emirates'].iso,'ARE');
   assert.match(historicalGapLocators['United Arab Emirates'].historicalNote,/10 февраля 1972/);
-  assert.equal(datedRecordYears,74);assert.equal(checkedSupplementYears,132);
+  assert.equal(kerguelenDatedYears,2);assert.equal(derbentSupplementYears,1);assert.equal(datedRecordYears,74+kerguelenDatedYears);assert.equal(checkedSupplementYears,132+kerguelenDatedYears);
   console.log(`Reviewed batch: ${batchReady} original corrections; ${batchResolved} newly resolved attributions; ${batchPending} open; ${extended} adjacent cases; ${restoredRecordYears} restored territory-years`);
   assert.equal(seen.size,manifest.counts.revisions);
   assert.equal(allGeometries.size,manifest.counts.uniqueGeometries);

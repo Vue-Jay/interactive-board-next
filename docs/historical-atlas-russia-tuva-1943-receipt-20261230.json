@@ -1,0 +1,4473 @@
+{
+  "mode": "evidence-and-context-only",
+  "baselineCommit": "88b052ae3504232e3a966de3819aa613ec06efb5",
+  "baselineManifestSha256": "a35a58631d7bc3ca845e4d4338f01a98f69b34184f4b70dc92e1d4aec75afec8",
+  "clioSourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "existingOpenFindingIds": [
+    "dc06489eb73aa50a667c",
+    "e694e6abc802f19c3c1f"
+  ],
+  "externalSources": [
+    {
+      "catalog": "https://geodata-prod.lib.utexas.edu/catalog/berkeley-s7pd8t/metadata",
+      "url": "https://spatial.lib.berkeley.edu/public/berkeley-s7pd8t/data.zip",
+      "sha256": "679c9299fc74477925874db864243ce4577c72741f46bdd2330f1904120d5a5f",
+      "map": "Outer Mongolia and Tannu Tuva, OSS Research and Analysis Branch, 1943, 1:5,100,000",
+      "digitization": "Susan Powell and Fernando Navarro, UC Berkeley Library, Mongolian 20th-century Historical GIS Database project, catalogue 2019; ArcMap Adjust; source georeferencing not independently validated",
+      "license": "Publicly accessible; provenance/acknowledgement stated, redistribution licence not established here. No imported source geometries or coordinates.",
+      "projection": "ESRI:102012 / Asia_Lambert_Conformal_Conic / WGS 84",
+      "prjSha256": "f2063cf87edebe9217523ddb927a51eee5c92c1bc86ae9c6812cc972a249234e",
+      "transformationRoundtripMaxMetres": 0.0006324554884462046,
+      "pointCount": 106,
+      "fields": [
+        "Id",
+        "cityType",
+        "mapName",
+        "nameMN",
+        "nameEN"
+      ],
+      "cityTypes": {
+        "National capital": 2,
+        "other place": 36,
+        "Aimak capital": 19,
+        "important town": 49
+      },
+      "nationalCapitalLabels": [
+        "Kyzyl",
+        "Ulan Bator"
+      ],
+      "approximateDistancesToIndependentModernProbesKm": {
+        "Kyzyl": 3.732,
+        "Chadan": 21.43,
+        "Turan": 30.311
+      },
+      "note": "No country attribution field, no territorial polygons. Source-map raster itself not inspected here."
+    },
+    {
+      "catalog": "https://www.rcin.org.pl/dlibra/publication/225425/edition/216470",
+      "url": "https://rcin.org.pl/Content/216470/PDF/WA51_225425_PAND20198-r1942_Ostasiatischer-Raum_0001.pdf",
+      "sha256": "bb2d718cb0b45d0115c148d558321e0d5963f0599801b470c327b2da67cfcc63",
+      "map": "Ostasiatischer-Raum 1:10,000,000, published I.1942 (D56), underlying map XI.1940",
+      "rights": "RCIN catalogue: Material outside of copyright protection",
+      "projection": "Not independently established; not georeferenced",
+      "manualVisualObservation": "Separate outlined TANNU-TUWA, Kysyl Ch inside; right-margin I.1942 (D56). Base map timing and wartime perspective constrain interpretation; exact border not derived.",
+      "automatedCheck": "Exact PDF SHA and metadata only; visual observation recorded by investigator."
+    }
+  ],
+  "chronology": [
+    {
+      "date": "1914-04-04 Julian / 1914-04-17 Gregorian",
+      "event": "Russian protectorate decision; status not synonymous with exact territorial outline",
+      "source": "https://gosarhivrt.ru/?p=2251"
+    },
+    {
+      "date": "1921-08-14",
+      "event": "Constituent khural decision on independent internal affairs under Soviet Russian foreign affairs patronage",
+      "source": "https://gosarhivrt.ru/?p=10512"
+    },
+    {
+      "date": "1925-07-22",
+      "event": "Formal Soviet recognition (archive catalogue; manuscript not directly read)",
+      "source": "https://www.prlib.ru/item/1379092"
+    },
+    {
+      "date": "1926",
+      "event": "Name Tuvan People’s Republic in 1926 constitution",
+      "source": "https://eo.iea.ras.ru/wp-content/uploads/2002/02/eoarchive_moskalenko_2002_2.pdf"
+    },
+    {
+      "date": "1944-08-17",
+      "event": "Little Khural request for admission",
+      "source": "https://gosarhivrt.ru/?p=13369"
+    },
+    {
+      "date": "1944-10-11",
+      "event": "USSR Presidium admission protocol",
+      "source": "https://www.prlib.ru/item/1823458"
+    },
+    {
+      "date": "1944-10-13",
+      "event": "RSFSR admission and Tuvan autonomous oblast decree",
+      "source": "https://www.prlib.ru/item/1955079"
+    }
+  ],
+  "approximateModernProbes": {
+    "Kyzyl-region": [
+      94.44,
+      51.72
+    ],
+    "Chadan-region": [
+      91.58,
+      51.28
+    ],
+    "Shagonar-modern-region": [
+      92.92,
+      51.53
+    ],
+    "Turan-region": [
+      93.91,
+      52.14
+    ],
+    "Samagaltai-region": [
+      95.0,
+      50.6
+    ],
+    "KyzylMazhalyk-region": [
+      90.6,
+      51.14
+    ],
+    "SarygSep-region": [
+      95.6,
+      51.48
+    ],
+    "Ulaangom": [
+      92.07,
+      49.98
+    ],
+    "Khovd": [
+      91.65,
+      48.01
+    ],
+    "KoshAgach": [
+      88.66,
+      49.99
+    ],
+    "Abakan": [
+      91.44,
+      53.72
+    ],
+    "Khatgal": [
+      100.16,
+      50.45
+    ]
+  },
+  "yearsAudited": "1911–1946",
+  "annual": [
+    {
+      "year": 1911,
+      "status": "control-or-other-history",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Qing Dynasty",
+            "sourceIndex": 12287,
+            "sourceFrom": 1911,
+            "sourceTo": 1911,
+            "geometryId": "92e7501a1fb2bfcd20ebe73277b43be3a85f0d9c9900f96abd281c82e4e38051"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Qing Dynasty",
+            "sourceIndex": 12287,
+            "sourceFrom": 1911,
+            "sourceTo": 1911,
+            "geometryId": "92e7501a1fb2bfcd20ebe73277b43be3a85f0d9c9900f96abd281c82e4e38051"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Qing Dynasty",
+            "sourceIndex": 12287,
+            "sourceFrom": 1911,
+            "sourceTo": 1911,
+            "geometryId": "92e7501a1fb2bfcd20ebe73277b43be3a85f0d9c9900f96abd281c82e4e38051"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Qing Dynasty",
+            "sourceIndex": 12287,
+            "sourceFrom": 1911,
+            "sourceTo": 1911,
+            "geometryId": "92e7501a1fb2bfcd20ebe73277b43be3a85f0d9c9900f96abd281c82e4e38051"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Qing Dynasty",
+            "sourceIndex": 12287,
+            "sourceFrom": 1911,
+            "sourceTo": 1911,
+            "geometryId": "92e7501a1fb2bfcd20ebe73277b43be3a85f0d9c9900f96abd281c82e4e38051"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Qing Dynasty",
+            "sourceIndex": 12287,
+            "sourceFrom": 1911,
+            "sourceTo": 1911,
+            "geometryId": "92e7501a1fb2bfcd20ebe73277b43be3a85f0d9c9900f96abd281c82e4e38051"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Qing Dynasty",
+            "sourceIndex": 12287,
+            "sourceFrom": 1911,
+            "sourceTo": 1911,
+            "geometryId": "92e7501a1fb2bfcd20ebe73277b43be3a85f0d9c9900f96abd281c82e4e38051"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Qing Dynasty",
+            "sourceIndex": 12287,
+            "sourceFrom": 1911,
+            "sourceTo": 1911,
+            "geometryId": "92e7501a1fb2bfcd20ebe73277b43be3a85f0d9c9900f96abd281c82e4e38051"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Qing Dynasty",
+            "sourceIndex": 12287,
+            "sourceFrom": 1911,
+            "sourceTo": 1911,
+            "geometryId": "92e7501a1fb2bfcd20ebe73277b43be3a85f0d9c9900f96abd281c82e4e38051"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12252,
+            "sourceFrom": 1905,
+            "sourceTo": 1911,
+            "geometryId": "44261ade339b6ef9a4389ab484e157c042d9b7237f2ee576175227f1f84cc2de"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12252,
+            "sourceFrom": 1905,
+            "sourceTo": 1911,
+            "geometryId": "44261ade339b6ef9a4389ab484e157c042d9b7237f2ee576175227f1f84cc2de"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Qing Dynasty",
+            "sourceIndex": 12287,
+            "sourceFrom": 1911,
+            "sourceTo": 1911,
+            "geometryId": "92e7501a1fb2bfcd20ebe73277b43be3a85f0d9c9900f96abd281c82e4e38051"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1912,
+      "status": "control-or-other-history",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Republic of Uryankhay",
+            "sourceIndex": 12316,
+            "sourceFrom": 1912,
+            "sourceTo": 1912,
+            "geometryId": "28bab8c9262f95eedd60117eab0fce6c3934995678ca11cb4d2dae5b13a4b457"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Republic of Uryankhay",
+            "sourceIndex": 12316,
+            "sourceFrom": 1912,
+            "sourceTo": 1912,
+            "geometryId": "28bab8c9262f95eedd60117eab0fce6c3934995678ca11cb4d2dae5b13a4b457"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Republic of Uryankhay",
+            "sourceIndex": 12316,
+            "sourceFrom": 1912,
+            "sourceTo": 1912,
+            "geometryId": "28bab8c9262f95eedd60117eab0fce6c3934995678ca11cb4d2dae5b13a4b457"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Republic of Uryankhay",
+            "sourceIndex": 12316,
+            "sourceFrom": 1912,
+            "sourceTo": 1912,
+            "geometryId": "28bab8c9262f95eedd60117eab0fce6c3934995678ca11cb4d2dae5b13a4b457"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Republic of Uryankhay",
+            "sourceIndex": 12316,
+            "sourceFrom": 1912,
+            "sourceTo": 1912,
+            "geometryId": "28bab8c9262f95eedd60117eab0fce6c3934995678ca11cb4d2dae5b13a4b457"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Republic of Uryankhay",
+            "sourceIndex": 12316,
+            "sourceFrom": 1912,
+            "sourceTo": 1912,
+            "geometryId": "28bab8c9262f95eedd60117eab0fce6c3934995678ca11cb4d2dae5b13a4b457"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Republic of Uryankhay",
+            "sourceIndex": 12316,
+            "sourceFrom": 1912,
+            "sourceTo": 1912,
+            "geometryId": "28bab8c9262f95eedd60117eab0fce6c3934995678ca11cb4d2dae5b13a4b457"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12323,
+            "sourceFrom": 1912,
+            "sourceTo": 1913,
+            "geometryId": "e169e3802b2f3341671aae3579adbb767f61af52d681a2ea43d4434fd5034338"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12323,
+            "sourceFrom": 1912,
+            "sourceTo": 1913,
+            "geometryId": "e169e3802b2f3341671aae3579adbb767f61af52d681a2ea43d4434fd5034338"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12310,
+            "sourceFrom": 1912,
+            "sourceTo": 1912,
+            "geometryId": "c51e3166a13412aa64c6bea378fb8d001d866bcfca12c55bffc3810eedf48ab2"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12310,
+            "sourceFrom": 1912,
+            "sourceTo": 1912,
+            "geometryId": "c51e3166a13412aa64c6bea378fb8d001d866bcfca12c55bffc3810eedf48ab2"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12323,
+            "sourceFrom": 1912,
+            "sourceTo": 1913,
+            "geometryId": "e169e3802b2f3341671aae3579adbb767f61af52d681a2ea43d4434fd5034338"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": [
+        {
+          "sourceName": "Republic of Uryankhay",
+          "sourceIndex": 12316,
+          "sourceFrom": 1912,
+          "sourceTo": 1912,
+          "geometryId": "28bab8c9262f95eedd60117eab0fce6c3934995678ca11cb4d2dae5b13a4b457"
+        }
+      ]
+    },
+    {
+      "year": 1913,
+      "status": "control-or-other-history",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Republic of Uryankhay",
+            "sourceIndex": 12332,
+            "sourceFrom": 1913,
+            "sourceTo": 1913,
+            "geometryId": "28bab8c9262f95eedd60117eab0fce6c3934995678ca11cb4d2dae5b13a4b457"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Republic of Uryankhay",
+            "sourceIndex": 12332,
+            "sourceFrom": 1913,
+            "sourceTo": 1913,
+            "geometryId": "28bab8c9262f95eedd60117eab0fce6c3934995678ca11cb4d2dae5b13a4b457"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Republic of Uryankhay",
+            "sourceIndex": 12332,
+            "sourceFrom": 1913,
+            "sourceTo": 1913,
+            "geometryId": "28bab8c9262f95eedd60117eab0fce6c3934995678ca11cb4d2dae5b13a4b457"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Republic of Uryankhay",
+            "sourceIndex": 12332,
+            "sourceFrom": 1913,
+            "sourceTo": 1913,
+            "geometryId": "28bab8c9262f95eedd60117eab0fce6c3934995678ca11cb4d2dae5b13a4b457"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Republic of Uryankhay",
+            "sourceIndex": 12332,
+            "sourceFrom": 1913,
+            "sourceTo": 1913,
+            "geometryId": "28bab8c9262f95eedd60117eab0fce6c3934995678ca11cb4d2dae5b13a4b457"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Republic of Uryankhay",
+            "sourceIndex": 12332,
+            "sourceFrom": 1913,
+            "sourceTo": 1913,
+            "geometryId": "28bab8c9262f95eedd60117eab0fce6c3934995678ca11cb4d2dae5b13a4b457"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Republic of Uryankhay",
+            "sourceIndex": 12332,
+            "sourceFrom": 1913,
+            "sourceTo": 1913,
+            "geometryId": "28bab8c9262f95eedd60117eab0fce6c3934995678ca11cb4d2dae5b13a4b457"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12323,
+            "sourceFrom": 1912,
+            "sourceTo": 1913,
+            "geometryId": "e169e3802b2f3341671aae3579adbb767f61af52d681a2ea43d4434fd5034338"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12323,
+            "sourceFrom": 1912,
+            "sourceTo": 1913,
+            "geometryId": "e169e3802b2f3341671aae3579adbb767f61af52d681a2ea43d4434fd5034338"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12336,
+            "sourceFrom": 1913,
+            "sourceTo": 1913,
+            "geometryId": "04f16d12a453218665880c9bf46bdc583984d1fb9df4d1ddc96dfe225020c848"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12336,
+            "sourceFrom": 1913,
+            "sourceTo": 1913,
+            "geometryId": "04f16d12a453218665880c9bf46bdc583984d1fb9df4d1ddc96dfe225020c848"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12323,
+            "sourceFrom": 1912,
+            "sourceTo": 1913,
+            "geometryId": "e169e3802b2f3341671aae3579adbb767f61af52d681a2ea43d4434fd5034338"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": [
+        {
+          "sourceName": "Republic of Uryankhay",
+          "sourceIndex": 12332,
+          "sourceFrom": 1913,
+          "sourceTo": 1913,
+          "geometryId": "28bab8c9262f95eedd60117eab0fce6c3934995678ca11cb4d2dae5b13a4b457"
+        }
+      ]
+    },
+    {
+      "year": 1914,
+      "status": "transition-year-no-all-year-claim",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12348,
+            "sourceFrom": 1914,
+            "sourceTo": 1914,
+            "geometryId": "f7b49efb6df4a607aa481c2aef910e0ddb52e1d4cbb07f29c69a0a6586f60f05"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12348,
+            "sourceFrom": 1914,
+            "sourceTo": 1914,
+            "geometryId": "f7b49efb6df4a607aa481c2aef910e0ddb52e1d4cbb07f29c69a0a6586f60f05"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12348,
+            "sourceFrom": 1914,
+            "sourceTo": 1914,
+            "geometryId": "f7b49efb6df4a607aa481c2aef910e0ddb52e1d4cbb07f29c69a0a6586f60f05"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12348,
+            "sourceFrom": 1914,
+            "sourceTo": 1914,
+            "geometryId": "f7b49efb6df4a607aa481c2aef910e0ddb52e1d4cbb07f29c69a0a6586f60f05"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12348,
+            "sourceFrom": 1914,
+            "sourceTo": 1914,
+            "geometryId": "f7b49efb6df4a607aa481c2aef910e0ddb52e1d4cbb07f29c69a0a6586f60f05"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12348,
+            "sourceFrom": 1914,
+            "sourceTo": 1914,
+            "geometryId": "f7b49efb6df4a607aa481c2aef910e0ddb52e1d4cbb07f29c69a0a6586f60f05"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12348,
+            "sourceFrom": 1914,
+            "sourceTo": 1914,
+            "geometryId": "f7b49efb6df4a607aa481c2aef910e0ddb52e1d4cbb07f29c69a0a6586f60f05"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12354,
+            "sourceFrom": 1914,
+            "sourceTo": 1916,
+            "geometryId": "1bd24f64dea87ffcf02858ebf0cea7644e3fbbd24dd9385a6569c9fb5af99b6a"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12354,
+            "sourceFrom": 1914,
+            "sourceTo": 1916,
+            "geometryId": "1bd24f64dea87ffcf02858ebf0cea7644e3fbbd24dd9385a6569c9fb5af99b6a"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12348,
+            "sourceFrom": 1914,
+            "sourceTo": 1914,
+            "geometryId": "f7b49efb6df4a607aa481c2aef910e0ddb52e1d4cbb07f29c69a0a6586f60f05"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12348,
+            "sourceFrom": 1914,
+            "sourceTo": 1914,
+            "geometryId": "f7b49efb6df4a607aa481c2aef910e0ddb52e1d4cbb07f29c69a0a6586f60f05"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12354,
+            "sourceFrom": 1914,
+            "sourceTo": 1916,
+            "geometryId": "1bd24f64dea87ffcf02858ebf0cea7644e3fbbd24dd9385a6569c9fb5af99b6a"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1915,
+      "status": "control-or-other-history",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12372,
+            "sourceFrom": 1915,
+            "sourceTo": 1915,
+            "geometryId": "45092f43d43e9fb13bd934da25b2a3dd689de4797d737202a451a4711e8bb1ff"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12372,
+            "sourceFrom": 1915,
+            "sourceTo": 1915,
+            "geometryId": "45092f43d43e9fb13bd934da25b2a3dd689de4797d737202a451a4711e8bb1ff"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12372,
+            "sourceFrom": 1915,
+            "sourceTo": 1915,
+            "geometryId": "45092f43d43e9fb13bd934da25b2a3dd689de4797d737202a451a4711e8bb1ff"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12372,
+            "sourceFrom": 1915,
+            "sourceTo": 1915,
+            "geometryId": "45092f43d43e9fb13bd934da25b2a3dd689de4797d737202a451a4711e8bb1ff"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12372,
+            "sourceFrom": 1915,
+            "sourceTo": 1915,
+            "geometryId": "45092f43d43e9fb13bd934da25b2a3dd689de4797d737202a451a4711e8bb1ff"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12372,
+            "sourceFrom": 1915,
+            "sourceTo": 1915,
+            "geometryId": "45092f43d43e9fb13bd934da25b2a3dd689de4797d737202a451a4711e8bb1ff"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12372,
+            "sourceFrom": 1915,
+            "sourceTo": 1915,
+            "geometryId": "45092f43d43e9fb13bd934da25b2a3dd689de4797d737202a451a4711e8bb1ff"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12354,
+            "sourceFrom": 1914,
+            "sourceTo": 1916,
+            "geometryId": "1bd24f64dea87ffcf02858ebf0cea7644e3fbbd24dd9385a6569c9fb5af99b6a"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12354,
+            "sourceFrom": 1914,
+            "sourceTo": 1916,
+            "geometryId": "1bd24f64dea87ffcf02858ebf0cea7644e3fbbd24dd9385a6569c9fb5af99b6a"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12372,
+            "sourceFrom": 1915,
+            "sourceTo": 1915,
+            "geometryId": "45092f43d43e9fb13bd934da25b2a3dd689de4797d737202a451a4711e8bb1ff"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12372,
+            "sourceFrom": 1915,
+            "sourceTo": 1915,
+            "geometryId": "45092f43d43e9fb13bd934da25b2a3dd689de4797d737202a451a4711e8bb1ff"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12354,
+            "sourceFrom": 1914,
+            "sourceTo": 1916,
+            "geometryId": "1bd24f64dea87ffcf02858ebf0cea7644e3fbbd24dd9385a6569c9fb5af99b6a"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1916,
+      "status": "control-or-other-history",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12406,
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12406,
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12406,
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12406,
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12406,
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12406,
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12406,
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12354,
+            "sourceFrom": 1914,
+            "sourceTo": 1916,
+            "geometryId": "1bd24f64dea87ffcf02858ebf0cea7644e3fbbd24dd9385a6569c9fb5af99b6a"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12354,
+            "sourceFrom": 1914,
+            "sourceTo": 1916,
+            "geometryId": "1bd24f64dea87ffcf02858ebf0cea7644e3fbbd24dd9385a6569c9fb5af99b6a"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12406,
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Russian Empire",
+            "sourceIndex": 12406,
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12354,
+            "sourceFrom": 1914,
+            "sourceTo": 1916,
+            "geometryId": "1bd24f64dea87ffcf02858ebf0cea7644e3fbbd24dd9385a6569c9fb5af99b6a"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1917,
+      "status": "transition-year-no-all-year-claim",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12425,
+            "sourceFrom": 1917,
+            "sourceTo": 1919,
+            "geometryId": "16854f0ef3f16b059b409320d20bac3d62382cbf4d2fcd5711c7176ffe401a66"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12425,
+            "sourceFrom": 1917,
+            "sourceTo": 1919,
+            "geometryId": "16854f0ef3f16b059b409320d20bac3d62382cbf4d2fcd5711c7176ffe401a66"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12418,
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12425,
+            "sourceFrom": 1917,
+            "sourceTo": 1919,
+            "geometryId": "16854f0ef3f16b059b409320d20bac3d62382cbf4d2fcd5711c7176ffe401a66"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1918,
+      "status": "transition-year-no-all-year-claim",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12462,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "e26125ac3901fb28b4053ea4c6618031e93d9b62d2fb034b440e71d0d21d2ce3"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12462,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "e26125ac3901fb28b4053ea4c6618031e93d9b62d2fb034b440e71d0d21d2ce3"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12462,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "e26125ac3901fb28b4053ea4c6618031e93d9b62d2fb034b440e71d0d21d2ce3"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12462,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "e26125ac3901fb28b4053ea4c6618031e93d9b62d2fb034b440e71d0d21d2ce3"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12462,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "e26125ac3901fb28b4053ea4c6618031e93d9b62d2fb034b440e71d0d21d2ce3"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12462,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "e26125ac3901fb28b4053ea4c6618031e93d9b62d2fb034b440e71d0d21d2ce3"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12462,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "e26125ac3901fb28b4053ea4c6618031e93d9b62d2fb034b440e71d0d21d2ce3"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12425,
+            "sourceFrom": 1917,
+            "sourceTo": 1919,
+            "geometryId": "16854f0ef3f16b059b409320d20bac3d62382cbf4d2fcd5711c7176ffe401a66"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12425,
+            "sourceFrom": 1917,
+            "sourceTo": 1919,
+            "geometryId": "16854f0ef3f16b059b409320d20bac3d62382cbf4d2fcd5711c7176ffe401a66"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12462,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "e26125ac3901fb28b4053ea4c6618031e93d9b62d2fb034b440e71d0d21d2ce3"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12462,
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "e26125ac3901fb28b4053ea4c6618031e93d9b62d2fb034b440e71d0d21d2ce3"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12425,
+            "sourceFrom": 1917,
+            "sourceTo": 1919,
+            "geometryId": "16854f0ef3f16b059b409320d20bac3d62382cbf4d2fcd5711c7176ffe401a66"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1919,
+      "status": "control-or-other-history",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12509,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "423135eb6405bcbe6983e37db774e77f2d8ac9b80df7048ebc0cc20630ba5611"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12509,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "423135eb6405bcbe6983e37db774e77f2d8ac9b80df7048ebc0cc20630ba5611"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12509,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "423135eb6405bcbe6983e37db774e77f2d8ac9b80df7048ebc0cc20630ba5611"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12509,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "423135eb6405bcbe6983e37db774e77f2d8ac9b80df7048ebc0cc20630ba5611"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12509,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "423135eb6405bcbe6983e37db774e77f2d8ac9b80df7048ebc0cc20630ba5611"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12509,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "423135eb6405bcbe6983e37db774e77f2d8ac9b80df7048ebc0cc20630ba5611"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12509,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "423135eb6405bcbe6983e37db774e77f2d8ac9b80df7048ebc0cc20630ba5611"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12425,
+            "sourceFrom": 1917,
+            "sourceTo": 1919,
+            "geometryId": "16854f0ef3f16b059b409320d20bac3d62382cbf4d2fcd5711c7176ffe401a66"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12425,
+            "sourceFrom": 1917,
+            "sourceTo": 1919,
+            "geometryId": "16854f0ef3f16b059b409320d20bac3d62382cbf4d2fcd5711c7176ffe401a66"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12509,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "423135eb6405bcbe6983e37db774e77f2d8ac9b80df7048ebc0cc20630ba5611"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Russian Republic",
+            "sourceIndex": 12509,
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "423135eb6405bcbe6983e37db774e77f2d8ac9b80df7048ebc0cc20630ba5611"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12425,
+            "sourceFrom": 1917,
+            "sourceTo": 1919,
+            "geometryId": "16854f0ef3f16b059b409320d20bac3d62382cbf4d2fcd5711c7176ffe401a66"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1920,
+      "status": "control-or-other-history",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Ulaangom": [],
+        "Khovd": [],
+        "KoshAgach": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Khatgal": []
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1921,
+      "status": "transition-year-no-all-year-claim",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Ulaangom": [],
+        "Khovd": [],
+        "KoshAgach": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Republics of the Soviet Union",
+            "sourceIndex": 12535,
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Khatgal": []
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1922,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12558,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "16854f0ef3f16b059b409320d20bac3d62382cbf4d2fcd5711c7176ffe401a66"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12558,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "16854f0ef3f16b059b409320d20bac3d62382cbf4d2fcd5711c7176ffe401a66"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12558,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "16854f0ef3f16b059b409320d20bac3d62382cbf4d2fcd5711c7176ffe401a66"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1923,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12558,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "16854f0ef3f16b059b409320d20bac3d62382cbf4d2fcd5711c7176ffe401a66"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12558,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "16854f0ef3f16b059b409320d20bac3d62382cbf4d2fcd5711c7176ffe401a66"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12550,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12558,
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "16854f0ef3f16b059b409320d20bac3d62382cbf4d2fcd5711c7176ffe401a66"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1924,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12601,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "eda7c0d7af8dd93b3668b34c7195322b0a9225e1f7ce492b9401e66c0dbac502"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12601,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "eda7c0d7af8dd93b3668b34c7195322b0a9225e1f7ce492b9401e66c0dbac502"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12601,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "eda7c0d7af8dd93b3668b34c7195322b0a9225e1f7ce492b9401e66c0dbac502"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1925,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12601,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "eda7c0d7af8dd93b3668b34c7195322b0a9225e1f7ce492b9401e66c0dbac502"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12601,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "eda7c0d7af8dd93b3668b34c7195322b0a9225e1f7ce492b9401e66c0dbac502"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12591,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Great Mongol State",
+            "sourceIndex": 12601,
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "eda7c0d7af8dd93b3668b34c7195322b0a9225e1f7ce492b9401e66c0dbac502"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1926,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12635,
+            "sourceFrom": 1926,
+            "sourceTo": 1926,
+            "geometryId": "f8c2c214704b0964254aec257b69763bbe1c2bc466a07135b03aff42ec7a49c4"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12635,
+            "sourceFrom": 1926,
+            "sourceTo": 1926,
+            "geometryId": "f8c2c214704b0964254aec257b69763bbe1c2bc466a07135b03aff42ec7a49c4"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12635,
+            "sourceFrom": 1926,
+            "sourceTo": 1926,
+            "geometryId": "f8c2c214704b0964254aec257b69763bbe1c2bc466a07135b03aff42ec7a49c4"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1927,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12657,
+            "sourceFrom": 1927,
+            "sourceTo": 1927,
+            "geometryId": "eda7c0d7af8dd93b3668b34c7195322b0a9225e1f7ce492b9401e66c0dbac502"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12657,
+            "sourceFrom": 1927,
+            "sourceTo": 1927,
+            "geometryId": "eda7c0d7af8dd93b3668b34c7195322b0a9225e1f7ce492b9401e66c0dbac502"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12657,
+            "sourceFrom": 1927,
+            "sourceTo": 1927,
+            "geometryId": "eda7c0d7af8dd93b3668b34c7195322b0a9225e1f7ce492b9401e66c0dbac502"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1928,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12663,
+            "sourceFrom": 1928,
+            "sourceTo": 1928,
+            "geometryId": "82813923d7af011c3ad3c2ba217101531eae5c99398369569691e3d2b845a867"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12663,
+            "sourceFrom": 1928,
+            "sourceTo": 1928,
+            "geometryId": "82813923d7af011c3ad3c2ba217101531eae5c99398369569691e3d2b845a867"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12636,
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12663,
+            "sourceFrom": 1928,
+            "sourceTo": 1928,
+            "geometryId": "82813923d7af011c3ad3c2ba217101531eae5c99398369569691e3d2b845a867"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1929,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12671,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "8086e4de6006c88170bd113d5d3d83c825285cf435032320c94181acd4f13c81"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12671,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "8086e4de6006c88170bd113d5d3d83c825285cf435032320c94181acd4f13c81"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12671,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "8086e4de6006c88170bd113d5d3d83c825285cf435032320c94181acd4f13c81"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1930,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12671,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "8086e4de6006c88170bd113d5d3d83c825285cf435032320c94181acd4f13c81"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12671,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "8086e4de6006c88170bd113d5d3d83c825285cf435032320c94181acd4f13c81"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12671,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "8086e4de6006c88170bd113d5d3d83c825285cf435032320c94181acd4f13c81"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1931,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12671,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "8086e4de6006c88170bd113d5d3d83c825285cf435032320c94181acd4f13c81"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12671,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "8086e4de6006c88170bd113d5d3d83c825285cf435032320c94181acd4f13c81"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12673,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12671,
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "8086e4de6006c88170bd113d5d3d83c825285cf435032320c94181acd4f13c81"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1932,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1933,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1934,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1935,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12720,
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1936,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1937,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12718,
+            "sourceFrom": 1932,
+            "sourceTo": 1937,
+            "geometryId": "2b24d667b2f6607ba8349c269267c0c74eefa59d02324319c8b67902b4e3c651"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1938,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12802,
+            "sourceFrom": 1938,
+            "sourceTo": 1939,
+            "geometryId": "5212e8536c659bdc972b95c21da0dd7b1bb9ac8af2d60952c2ec1474893e26be"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12802,
+            "sourceFrom": 1938,
+            "sourceTo": 1939,
+            "geometryId": "5212e8536c659bdc972b95c21da0dd7b1bb9ac8af2d60952c2ec1474893e26be"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12802,
+            "sourceFrom": 1938,
+            "sourceTo": 1939,
+            "geometryId": "5212e8536c659bdc972b95c21da0dd7b1bb9ac8af2d60952c2ec1474893e26be"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1939,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12802,
+            "sourceFrom": 1938,
+            "sourceTo": 1939,
+            "geometryId": "5212e8536c659bdc972b95c21da0dd7b1bb9ac8af2d60952c2ec1474893e26be"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12802,
+            "sourceFrom": 1938,
+            "sourceTo": 1939,
+            "geometryId": "5212e8536c659bdc972b95c21da0dd7b1bb9ac8af2d60952c2ec1474893e26be"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12733,
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12802,
+            "sourceFrom": 1938,
+            "sourceTo": 1939,
+            "geometryId": "5212e8536c659bdc972b95c21da0dd7b1bb9ac8af2d60952c2ec1474893e26be"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1940,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12840,
+            "sourceFrom": 1940,
+            "sourceTo": 1942,
+            "geometryId": "c6eb97b41a032e4ee63a79616a96037f5594a219f0da40f4b848d2ee7cf4bd35"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12840,
+            "sourceFrom": 1940,
+            "sourceTo": 1942,
+            "geometryId": "c6eb97b41a032e4ee63a79616a96037f5594a219f0da40f4b848d2ee7cf4bd35"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12839,
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12840,
+            "sourceFrom": 1940,
+            "sourceTo": 1942,
+            "geometryId": "c6eb97b41a032e4ee63a79616a96037f5594a219f0da40f4b848d2ee7cf4bd35"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1941,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12840,
+            "sourceFrom": 1940,
+            "sourceTo": 1942,
+            "geometryId": "c6eb97b41a032e4ee63a79616a96037f5594a219f0da40f4b848d2ee7cf4bd35"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12840,
+            "sourceFrom": 1940,
+            "sourceTo": 1942,
+            "geometryId": "c6eb97b41a032e4ee63a79616a96037f5594a219f0da40f4b848d2ee7cf4bd35"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12859,
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12840,
+            "sourceFrom": 1940,
+            "sourceTo": 1942,
+            "geometryId": "c6eb97b41a032e4ee63a79616a96037f5594a219f0da40f4b848d2ee7cf4bd35"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1942,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12895,
+            "sourceFrom": 1942,
+            "sourceTo": 1942,
+            "geometryId": "467c9a73ae0becf7caaf197336095b16997ff4316d34a11c3745203bda27665f"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12895,
+            "sourceFrom": 1942,
+            "sourceTo": 1942,
+            "geometryId": "467c9a73ae0becf7caaf197336095b16997ff4316d34a11c3745203bda27665f"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12895,
+            "sourceFrom": 1942,
+            "sourceTo": 1942,
+            "geometryId": "467c9a73ae0becf7caaf197336095b16997ff4316d34a11c3745203bda27665f"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12895,
+            "sourceFrom": 1942,
+            "sourceTo": 1942,
+            "geometryId": "467c9a73ae0becf7caaf197336095b16997ff4316d34a11c3745203bda27665f"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12895,
+            "sourceFrom": 1942,
+            "sourceTo": 1942,
+            "geometryId": "467c9a73ae0becf7caaf197336095b16997ff4316d34a11c3745203bda27665f"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12895,
+            "sourceFrom": 1942,
+            "sourceTo": 1942,
+            "geometryId": "467c9a73ae0becf7caaf197336095b16997ff4316d34a11c3745203bda27665f"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12895,
+            "sourceFrom": 1942,
+            "sourceTo": 1942,
+            "geometryId": "467c9a73ae0becf7caaf197336095b16997ff4316d34a11c3745203bda27665f"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12840,
+            "sourceFrom": 1940,
+            "sourceTo": 1942,
+            "geometryId": "c6eb97b41a032e4ee63a79616a96037f5594a219f0da40f4b848d2ee7cf4bd35"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12840,
+            "sourceFrom": 1940,
+            "sourceTo": 1942,
+            "geometryId": "c6eb97b41a032e4ee63a79616a96037f5594a219f0da40f4b848d2ee7cf4bd35"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12895,
+            "sourceFrom": 1942,
+            "sourceTo": 1942,
+            "geometryId": "467c9a73ae0becf7caaf197336095b16997ff4316d34a11c3745203bda27665f"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12895,
+            "sourceFrom": 1942,
+            "sourceTo": 1942,
+            "geometryId": "467c9a73ae0becf7caaf197336095b16997ff4316d34a11c3745203bda27665f"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12840,
+            "sourceFrom": 1940,
+            "sourceTo": 1942,
+            "geometryId": "c6eb97b41a032e4ee63a79616a96037f5594a219f0da40f4b848d2ee7cf4bd35"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1943,
+      "status": "full-year-Tuva-omitted",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12913,
+            "sourceFrom": 1943,
+            "sourceTo": 1943,
+            "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12913,
+            "sourceFrom": 1943,
+            "sourceTo": 1943,
+            "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12913,
+            "sourceFrom": 1943,
+            "sourceTo": 1943,
+            "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12913,
+            "sourceFrom": 1943,
+            "sourceTo": 1943,
+            "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12913,
+            "sourceFrom": 1943,
+            "sourceTo": 1943,
+            "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12913,
+            "sourceFrom": 1943,
+            "sourceTo": 1943,
+            "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12913,
+            "sourceFrom": 1943,
+            "sourceTo": 1943,
+            "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12914,
+            "sourceFrom": 1943,
+            "sourceTo": 1944,
+            "geometryId": "2b9afb4b6892fc5f9eb9805887d1eed3c68d44a2023fae91f75d8811c74294e9"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12914,
+            "sourceFrom": 1943,
+            "sourceTo": 1944,
+            "geometryId": "2b9afb4b6892fc5f9eb9805887d1eed3c68d44a2023fae91f75d8811c74294e9"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12913,
+            "sourceFrom": 1943,
+            "sourceTo": 1943,
+            "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12913,
+            "sourceFrom": 1943,
+            "sourceTo": 1943,
+            "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12914,
+            "sourceFrom": 1943,
+            "sourceTo": 1944,
+            "geometryId": "2b9afb4b6892fc5f9eb9805887d1eed3c68d44a2023fae91f75d8811c74294e9"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1944,
+      "status": "transition-year-no-all-year-claim",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12914,
+            "sourceFrom": 1943,
+            "sourceTo": 1944,
+            "geometryId": "2b9afb4b6892fc5f9eb9805887d1eed3c68d44a2023fae91f75d8811c74294e9"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12914,
+            "sourceFrom": 1943,
+            "sourceTo": 1944,
+            "geometryId": "2b9afb4b6892fc5f9eb9805887d1eed3c68d44a2023fae91f75d8811c74294e9"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12944,
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12914,
+            "sourceFrom": 1943,
+            "sourceTo": 1944,
+            "geometryId": "2b9afb4b6892fc5f9eb9805887d1eed3c68d44a2023fae91f75d8811c74294e9"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1945,
+      "status": "control-or-other-history",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12960,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "3b8d815389613e990a51c1aa95d26c3c9c556c856de456a3ce48ea40946eb654"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12960,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "3b8d815389613e990a51c1aa95d26c3c9c556c856de456a3ce48ea40946eb654"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 12966,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12960,
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "3b8d815389613e990a51c1aa95d26c3c9c556c856de456a3ce48ea40946eb654"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    },
+    {
+      "year": 1946,
+      "status": "control-or-other-history",
+      "owners": {
+        "Kyzyl-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Chadan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Shagonar-modern-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Turan-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Samagaltai-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "KyzylMazhalyk-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "SarygSep-region": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Ulaangom": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12993,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "2a8392e9a1170e1d3bfba8f367604f62f2c64e4493eec5777180ae37fd2d5e1d"
+          }
+        ],
+        "Khovd": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12993,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "2a8392e9a1170e1d3bfba8f367604f62f2c64e4493eec5777180ae37fd2d5e1d"
+          }
+        ],
+        "KoshAgach": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Abakan": [
+          {
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceIndex": 13004,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Khatgal": [
+          {
+            "sourceName": "Mongolian People's Republic",
+            "sourceIndex": 12993,
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "2a8392e9a1170e1d3bfba8f367604f62f2c64e4493eec5777180ae37fd2d5e1d"
+          }
+        ]
+      },
+      "separateNamedTuvaRecords": []
+    }
+  ],
+  "fullYearTuvanPointYears1922to1943": 154,
+  "pointYearsAreRepeatedProbesNotIndependentFindings": true,
+  "transitionYears": [
+    1921,
+    1944
+  ],
+  "sourceMap1943PlaceChecks": [
+    {
+      "mapName": "Saryg Sep",
+      "cityType": "Aimak capital",
+      "baseline1943Owners": [
+        {
+          "sourceName": "Union of Soviet Socialist Republics",
+          "sourceIndex": 12913,
+          "sourceFrom": 1943,
+          "sourceTo": 1943,
+          "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+        }
+      ],
+      "interiorMarginDegrees": 1.177625,
+      "observation": "named-Tuva-place-in-USSR-fill"
+    },
+    {
+      "mapName": "Samagaldai",
+      "cityType": "Aimak capital",
+      "baseline1943Owners": [
+        {
+          "sourceName": "Union of Soviet Socialist Republics",
+          "sourceIndex": 12913,
+          "sourceFrom": 1943,
+          "sourceTo": 1943,
+          "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+        }
+      ],
+      "interiorMarginDegrees": 0.406471,
+      "observation": "named-Tuva-place-in-USSR-fill"
+    },
+    {
+      "mapName": "Shaganar",
+      "cityType": "Aimak capital",
+      "baseline1943Owners": [
+        {
+          "sourceName": "Union of Soviet Socialist Republics",
+          "sourceIndex": 12913,
+          "sourceFrom": 1943,
+          "sourceTo": 1943,
+          "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+        }
+      ],
+      "interiorMarginDegrees": 0.696617,
+      "observation": "named-Tuva-place-in-USSR-fill"
+    },
+    {
+      "mapName": "Chadan",
+      "cityType": "Aimak capital",
+      "baseline1943Owners": [
+        {
+          "sourceName": "Union of Soviet Socialist Republics",
+          "sourceIndex": 12913,
+          "sourceFrom": 1943,
+          "sourceTo": 1943,
+          "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+        }
+      ],
+      "interiorMarginDegrees": 0.68871,
+      "observation": "named-Tuva-place-in-USSR-fill"
+    },
+    {
+      "mapName": "Kyzyl Mazhalyk",
+      "cityType": "Aimak capital",
+      "baseline1943Owners": [
+        {
+          "sourceName": "Union of Soviet Socialist Republics",
+          "sourceIndex": 12913,
+          "sourceFrom": 1943,
+          "sourceTo": 1943,
+          "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+        }
+      ],
+      "interiorMarginDegrees": 0.749663,
+      "observation": "named-Tuva-place-in-USSR-fill"
+    },
+    {
+      "mapName": "Todzha",
+      "cityType": "Aimak capital",
+      "baseline1943Owners": [
+        {
+          "sourceName": "Union of Soviet Socialist Republics",
+          "sourceIndex": 12913,
+          "sourceFrom": 1943,
+          "sourceTo": 1943,
+          "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+        }
+      ],
+      "interiorMarginDegrees": 2.231486,
+      "observation": "named-Tuva-place-in-USSR-fill"
+    },
+    {
+      "mapName": "Nikol'skoe",
+      "cityType": "Aimak capital",
+      "baseline1943Owners": [
+        {
+          "sourceName": "Union of Soviet Socialist Republics",
+          "sourceIndex": 12913,
+          "sourceFrom": 1943,
+          "sourceTo": 1943,
+          "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+        }
+      ],
+      "interiorMarginDegrees": 0.798006,
+      "observation": "named-Tuva-place-in-USSR-fill"
+    },
+    {
+      "mapName": "Turan",
+      "cityType": "Aimak capital",
+      "baseline1943Owners": [
+        {
+          "sourceName": "Union of Soviet Socialist Republics",
+          "sourceIndex": 12913,
+          "sourceFrom": 1943,
+          "sourceTo": 1943,
+          "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+        }
+      ],
+      "interiorMarginDegrees": 1.505557,
+      "observation": "named-Tuva-place-in-USSR-fill"
+    },
+    {
+      "mapName": "Kyzyl",
+      "cityType": "National capital",
+      "baseline1943Owners": [
+        {
+          "sourceName": "Union of Soviet Socialist Republics",
+          "sourceIndex": 12913,
+          "sourceFrom": 1943,
+          "sourceTo": 1943,
+          "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+        }
+      ],
+      "interiorMarginDegrees": 1.16747,
+      "observation": "named-Tuva-place-in-USSR-fill"
+    },
+    {
+      "mapName": "Ulan Bator",
+      "cityType": "National capital",
+      "baseline1943Owners": [
+        {
+          "sourceName": "Mongolian People's Republic",
+          "sourceIndex": 12914,
+          "sourceFrom": 1943,
+          "sourceTo": 1944,
+          "geometryId": "2b9afb4b6892fc5f9eb9805887d1eed3c68d44a2023fae91f75d8811c74294e9"
+        }
+      ],
+      "interiorMarginDegrees": 1.999939,
+      "observation": "control"
+    },
+    {
+      "mapName": "Ulan Kom",
+      "cityType": "Aimak capital",
+      "baseline1943Owners": [
+        {
+          "sourceName": "Mongolian People's Republic",
+          "sourceIndex": 12914,
+          "sourceFrom": 1943,
+          "sourceTo": 1944,
+          "geometryId": "2b9afb4b6892fc5f9eb9805887d1eed3c68d44a2023fae91f75d8811c74294e9"
+        }
+      ],
+      "interiorMarginDegrees": 0.923323,
+      "observation": "control"
+    },
+    {
+      "mapName": "Abakan",
+      "cityType": "important town",
+      "baseline1943Owners": [
+        {
+          "sourceName": "Union of Soviet Socialist Republics",
+          "sourceIndex": 12913,
+          "sourceFrom": 1943,
+          "sourceTo": 1943,
+          "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+        }
+      ],
+      "interiorMarginDegrees": 2.974694,
+      "observation": "control"
+    },
+    {
+      "mapName": "Minusinsk",
+      "cityType": "important town",
+      "baseline1943Owners": [
+        {
+          "sourceName": "Union of Soviet Socialist Republics",
+          "sourceIndex": 12913,
+          "sourceFrom": 1943,
+          "sourceTo": 1943,
+          "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+        }
+      ],
+      "interiorMarginDegrees": 2.894728,
+      "observation": "control"
+    }
+  ],
+  "existingLocator1943": {
+    "id": "rus-kyzyl-tuva",
+    "owners": [
+      {
+        "sourceName": "Union of Soviet Socialist Republics",
+        "sourceIndex": 12913,
+        "sourceFrom": 1943,
+        "sourceTo": 1943,
+        "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+      }
+    ]
+  },
+  "externalSourceGeometryEmbedded": false,
+  "polityGeometryChanged": 0,
+  "territorialFindingsClosed": 0
+}
