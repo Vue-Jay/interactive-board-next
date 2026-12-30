@@ -1,0 +1,33 @@
+{
+  "status": "not-applied",
+  "manifestSha256": "88ea37c739226092f7d8e48321dcbc1ba3daf3c9e1ff0754631224ac6bbebcaa",
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "comparator": {
+    "dataset": "CShapes 2.0",
+    "source": "https://icr.ethz.ch/data/cshapes/",
+    "archiveSha256": "7048e08742648c8ed5a99454bba17de845746e90035c23d5efcf6d1751f3deb6",
+    "license": "CC BY-NC-SA 4.0",
+    "dates": [
+      "1940-09-07",
+      "2019-12-31"
+    ],
+    "coversClujThroughoutInterval": true
+  },
+  "metrics": {
+    "comparisonAreaSquareDegrees": 27.49861104421805,
+    "comparisonInsideUSSR1945": 27.314582659542427,
+    "comparisonInsideUSSR1946": 27.314582659542427,
+    "sourceRomania1947UnionIoU": 0.9680904354023285,
+    "sourceRomania1947SymmetricDifferenceSquareDegrees": 0.8933159597375536,
+    "comparisonMissingFromUSSR1945": 0.18402838467557725,
+    "comparisonMissingFromUSSR1946": 0.18402838467557725,
+    "sourceRomania1947YugoslavOverlap1945": 0.005277997174326773
+  },
+  "gateFailures": [
+    "noncommercial share-alike comparator, no redistribution into application",
+    "same outline 1940-09-07 through 2019-12-31 does not separate March 1945 restoration of administration in Northern Transylvania",
+    "1947 source outline is a different year and intersects 1945 Yugoslavia; no temporal backfill"
+  ],
+  "changedGeometryCount": 0,
+  "closedTerritorialFindings": 0
+}

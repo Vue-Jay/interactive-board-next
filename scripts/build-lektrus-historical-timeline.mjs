@@ -14,9 +14,11 @@ import {modernStatusRulesFor,modernStatusAt} from './atlas-modern-political-stat
 import {congoFreeStateCuts,congoFreeStateReview} from './atlas-congo-free-state.mjs';
 import {albaniaChronologyCuts,albaniaChronologyReview} from './atlas-albania-constitutional-chronology.mjs';
 import {tunisiaAuthorityCuts,tunisiaAuthorityReview} from './atlas-tunisia-authority.mjs';
+import {burmaAuthorityWitness,burmaAuthorityCuts,burmaAuthorityReview} from './atlas-burma-authority.mjs';
 import {nogaiChronologyCuts,nogaiChronologyReview,deriveNogaiSplit} from './atlas-russia-nogai-split.mjs';
 import {deriveFortRossReview} from './atlas-russia-fort-ross.mjs';
 import {deriveAlaskaCession1867} from './atlas-russia-alaska-1867.mjs';
+import {deriveLiaodongReview} from './atlas-russia-liaodong.mjs';
 import {siberianChronologyCuts,siberianChronologyReview} from './atlas-russia-siberian-chronology.mjs';
 import {crimeanChronologyCuts,crimeanChronologyReview} from './atlas-russia-crimean-chronology.mjs';
 import {kazanChronologyCuts,kazanChronologyReview} from './atlas-russia-kazan-chronology.mjs';
@@ -25,6 +27,7 @@ import {easternGeorgiaCuts,easternGeorgiaReview} from './atlas-russia-eastern-ge
 import {kazakhChronologyCuts,kazakhChronologyReview} from './atlas-russia-kazakh-chronology.mjs';
 import {zanzibarChronologyWitness,zanzibarChronologyCuts,zanzibarChronologyReview} from './atlas-zanzibar-chronology.mjs';
 import {referenceAdmissionWarnings} from './audit-lektrus-atlas-annual.mjs';
+import {yugoslaviaChronologyCuts,yugoslaviaChronologyReview} from './atlas-yugoslavia-constitutional-chronology.mjs';
 import {HISTORY_SCHEMA, HISTORY_FIRST_YEAR, HISTORY_LAST_YEAR, historicalYearOrdinal, historicalYearFromOrdinal, validateHistoricalManifest, validateHistoricalPack} from '../src/lektrusHistoricalTimeline.ts';
 
 export const SOURCE = Object.freeze({name:'Cliopatria', version:'0.2.1', url:'https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip', license:'CC BY 4.0'});
@@ -1112,6 +1115,7 @@ export function editorialSegments(base,derived=[]){
  if(base.role==='polity'&&base.sourceName==='Teotihuacan'){cut(550);cut(651);}
  if(base.sourceIndex===13313){cut(1973);cut(1976)}
  if(base.sourceIndex===12910)cut(1944);
+ for(const boundary of yugoslaviaChronologyCuts(base))cut(boundary);
  if(base.components.includes('County of Savoy'))cut(1416);
  for(const boundary of haitiChronologyCuts(base))cut(boundary);
  for(const boundary of colombiaChronologyCuts(base))cut(boundary);
@@ -1162,6 +1166,7 @@ export function editorialSegments(base,derived=[]){
  if(base.sourceIndex===13371)cut(1990);
  for(const boundary of congoFreeStateCuts(base))cut(boundary);
  for(const boundary of tunisiaAuthorityCuts(base))cut(boundary);
+ for(const boundary of burmaAuthorityCuts(base))cut(boundary);
  // Regional review: preserve source identity and isolate historical transitions.
  if(sakhalinExchangeEvidence.records.slice(0,2).some(([index,name,f,t,hash])=>base.sourceIndex===index&&base.sourceName===name&&base.geometryId===hash)&&base.role==='polity'){cut(1875);cut(1876);}
  if(base.role==='polity'){
@@ -1675,6 +1680,11 @@ export function editorialSegments(base,derived=[]){
    r={...r,name:tunisiaReview.name,nameRu:tunisiaReview.nameRu,nameStatus:'reviewed'};
    note(tunisiaReview.reason,tunisiaReview.sources,tunisiaReview.reasonRu);
   }
+  const burmaReview=burmaAuthorityReview(base,from,to);
+  if(burmaReview){
+   r={...r,name:burmaReview.name,nameRu:burmaReview.nameRu,nameStatus:'reviewed',entityId:identity(...burmaAuthorityWitness.identity)};
+   note(burmaReview.reason,burmaReview.sources,burmaReview.reasonRu);
+  }
   if(base.sourceIndex===13371&&from<1990)rename("People's Republic of Mozambique",'Народная Республика Мозамбик','https://www.ts.gov.mz/legislacao/','The 1990 Constitution established the Republic of Mozambique.','Конституция 1990 года закрепила наименование Республика Мозамбик.');
   if(territorialResolutions.kandy.indices.includes(base.sourceIndex)){
    const d=territorialResolutions.kandy;
@@ -2071,6 +2081,11 @@ export function editorialSegments(base,derived=[]){
   if(base.role==='polity'&&base.sourceIndex===12700&&base.sourceName==='Weimar Republic'&&base.geometryId==='1a2c235c4a5f2af9da82fed58b71f3450a1f8cae60da9008b947f41154f7b549'&&from>=1933){
    r={...r,name:from===1933?'Germany (1933 regime transition)':'Nazi Germany',nameRu:from===1933?'Германия (переход к нацистской диктатуре в 1933 г.)':'Нацистская Германия',nameStatus:'reviewed'};
    note('The parliamentary system collapsed in 1933 after Hitler was appointed chancellor on 30 January. The Weimar label is not appropriate for 1934–1935. This regime correction does not change the prewar source boundaries.', ['https://www.bundestag.de/en/parliament/history/parliamentarism/weimar','https://www.bundestag.de/en/parliament/history/parliamentarism/third_reich/third_reich-200358'],'После назначения Гитлера рейхсканцлером 30 января 1933 г. парламентская система была разрушена. Название Веймарская республика неприменимо к 1934–1935 гг. Уточнение режима не изменяет исходные довоенные границы.');
+  }
+  const yugoslaviaReview=yugoslaviaChronologyReview(base,from,to);
+  if(yugoslaviaReview){
+   r={...r,name:yugoslaviaReview.name,nameRu:yugoslaviaReview.nameRu,nameStatus:'reviewed'};
+   note(yugoslaviaReview.reason,yugoslaviaReview.sources,yugoslaviaReview.reasonRu);
   }
   const modernStatus=modernStatusAt(statusRules,from,to);
   if(modernStatus){
@@ -3514,6 +3529,8 @@ export function normalizeHistoricalSource(source) {
    batch.exclusions.push(...nogai.exclusions);batch.restorations.push(...nogai.restorations);
    const fortRoss=deriveFortRossReview(source.features,{sha256,componentHash,capitalInsideCountry,existingExclusions:[...componentExclusions,...derivedExclusions,...batch.exclusions],existingTransfers:batch.transfers});
    batch.exclusions.push(...fortRoss.exclusions);batch.pending.push(...fortRoss.pending);
+   const liaodong=deriveLiaodongReview(source.features,{sha256,componentHash,capitalInsideCountry,existingExclusions:[...componentExclusions,...derivedExclusions,...batch.exclusions],existingTransfers:batch.transfers});
+   batch.exclusions.push(...liaodong.exclusions);batch.pending.push(...liaodong.pending);
    console.log('RUSSIA_SAKHALIN_EXCHANGE_1876 '+JSON.stringify(sakhalin.checks));
    // The identical pinned Tver cell is already painted over by the Moscow
    // source during 1482–1484. Before annexation the Tver cell takes precedence;

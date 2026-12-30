@@ -1,0 +1,193 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "a53b0eb",
+  "baselineGeneratedPackage": "eighth generated above a53b0eb",
+  "baselineManifestSha256": "88ea37c739226092f7d8e48321dcbc1ba3daf3c9e1ff0754631224ac6bbebcaa",
+  "mode": "pinned-official-constitutional-name-chronology-only",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "counts": {
+    "sourceRows": 6,
+    "annualChronologyCorrections": 30,
+    "prematureNameYears": 27,
+    "datedTransitionYears": 3,
+    "adjacentControlYears": 20,
+    "identityChanges": 0,
+    "closedTerritorialCandidates": 0,
+    "closedDiscoveryFindings": 0
+  },
+  "sourceRecords": [
+    {
+      "sourceIndex": 12492,
+      "sourceName": "Yugoslavia",
+      "sourceWikidata": "Q83286",
+      "sourceFrom": 1919,
+      "sourceTo": 1919,
+      "geometryId": "4cd77961cbe61c3ffd8e7852719843d314d56a9fb8802648dd1bbc3f105b72f4",
+      "id": "549c8830593780213c4554b43dacd10326e0202e82206760fce6aee6e01dd46d",
+      "entityId": "efe15e8d185ba8f1ce5644b48288e7ffcc84236336c9fe4d6515413b0fb87522",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    },
+    {
+      "sourceIndex": 12515,
+      "sourceName": "Yugoslavia",
+      "sourceWikidata": "Q83286",
+      "sourceFrom": 1920,
+      "sourceTo": 1935,
+      "geometryId": "d5ea466e97bbe59368422314a1e92500139b2a73763dec34543e9a803b706355",
+      "id": "1118bfd99bb6529610ae3c41cf04dce66d8d5f419b025de5aaf59595519c4e2b",
+      "entityId": "efe15e8d185ba8f1ce5644b48288e7ffcc84236336c9fe4d6515413b0fb87522",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    },
+    {
+      "sourceIndex": 12947,
+      "sourceName": "Yugoslavia",
+      "sourceWikidata": "Q83286",
+      "sourceFrom": 1945,
+      "sourceTo": 1945,
+      "geometryId": "c9970d55c8040cd566fb59c401e21c2c260b8db42ed3e6c3c3fe7d8924af72d5",
+      "id": "9b9da7bed2d701c058e018c1d269bafe2aa1bb578c966430f72b62299b738df1",
+      "entityId": "efe15e8d185ba8f1ce5644b48288e7ffcc84236336c9fe4d6515413b0fb87522",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    },
+    {
+      "sourceIndex": 13000,
+      "sourceName": "Socialist Federal Republic of Yugoslavia",
+      "sourceWikidata": "Q83286",
+      "sourceFrom": 1946,
+      "sourceTo": 1946,
+      "geometryId": "86ee6170b169a9d56688dd4ed75950256a9b4360c254c48a2c8f82eb7f20fd3d",
+      "id": "89703f2d2ac75311a899849d1ddbc0cf225a91ef073356249d7f526623cabd28",
+      "entityId": "32bf25913cf5ff4cab1b8a819a0ca6d13ae67490a6d099aeef469014708b367c",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    },
+    {
+      "sourceIndex": 13026,
+      "sourceName": "Socialist Federal Republic of Yugoslavia",
+      "sourceWikidata": "Q83286",
+      "sourceFrom": 1947,
+      "sourceTo": 1948,
+      "geometryId": "e02964888e0f66b3245b17c097a019faff38c2860b758138ead098967e9f5321",
+      "id": "4a6f92495435911cff7783ab1adf6e6572c34b7a4c3a4239728f36176d662c49",
+      "entityId": "32bf25913cf5ff4cab1b8a819a0ca6d13ae67490a6d099aeef469014708b367c",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    },
+    {
+      "sourceIndex": 13105,
+      "sourceName": "Socialist Federal Republic of Yugoslavia",
+      "sourceWikidata": "Q83286",
+      "sourceFrom": 1949,
+      "sourceTo": 1990,
+      "geometryId": "a1587c707694c7574a99d027c75764f78e6dcc399d839eb9cb48713b63428e9b",
+      "id": "faa5b36f3f8c4b2f963d21415af431f6f2b673d8e3116d31276ef928bfa5baf0",
+      "entityId": "32bf25913cf5ff4cab1b8a819a0ca6d13ae67490a6d099aeef469014708b367c",
+      "role": "polity",
+      "geometryStatus": "candidate"
+    }
+  ],
+  "baselineBlocks": [
+    {
+      "from": 1916,
+      "to": 1920,
+      "file": "packs/c634dccdca3816cb443cbd57536eae5548bcac3a475820e50d886192bd1118e9.json",
+      "sha256": "c634dccdca3816cb443cbd57536eae5548bcac3a475820e50d886192bd1118e9"
+    },
+    {
+      "from": 1921,
+      "to": 1930,
+      "file": "packs/641988845d0bbd7aaaa6ddcb0e07e527f61547738bd9a4d25eb2b50d6b3a30f6.json",
+      "sha256": "641988845d0bbd7aaaa6ddcb0e07e527f61547738bd9a4d25eb2b50d6b3a30f6"
+    },
+    {
+      "from": 1931,
+      "to": 1940,
+      "file": "packs/2e2c542a88e0d478b1ddbaba5eec3661895c088a2b1428030f6c6caedeebcb2c.json",
+      "sha256": "2e2c542a88e0d478b1ddbaba5eec3661895c088a2b1428030f6c6caedeebcb2c"
+    },
+    {
+      "from": 1941,
+      "to": 1945,
+      "file": "packs/d67d2fe9ac92b9b045f3f2baf14f98f97a6c665e508dee8419ae65016455ff6d.json",
+      "sha256": "d67d2fe9ac92b9b045f3f2baf14f98f97a6c665e508dee8419ae65016455ff6d"
+    },
+    {
+      "from": 1946,
+      "to": 1950,
+      "file": "packs/a28da7461a38469b490e0959050158ef57d2cf2a8a2190cdca916d39d058aeb5.json",
+      "sha256": "a28da7461a38469b490e0959050158ef57d2cf2a8a2190cdca916d39d058aeb5"
+    },
+    {
+      "from": 1951,
+      "to": 1960,
+      "file": "packs/e9d8d0fa43aa7b7ccf9ae1a03303f325f94cfdb4223fb1924825d4aa45cc846d.json",
+      "sha256": "e9d8d0fa43aa7b7ccf9ae1a03303f325f94cfdb4223fb1924825d4aa45cc846d"
+    },
+    {
+      "from": 1961,
+      "to": 1970,
+      "file": "packs/8b22003dd40c3ccfe88e4db6d542c308697a0f9c5f165a901befcdfeb7e32f4f.json",
+      "sha256": "8b22003dd40c3ccfe88e4db6d542c308697a0f9c5f165a901befcdfeb7e32f4f"
+    }
+  ],
+  "intervals": [
+    {
+      "from": 1919,
+      "to": 1928,
+      "nameRu": "Королевство сербов, хорватов и словенцев"
+    },
+    {
+      "from": 1929,
+      "to": 1929,
+      "nameRu": "Королевство сербов, хорватов и словенцев → Королевство Югославия (3 октября)"
+    },
+    {
+      "from": 1945,
+      "to": 1945,
+      "nameRu": "Югославия (временное правительство ДФЮ; ФНРЮ провозглашена 29 ноября)"
+    },
+    {
+      "from": 1946,
+      "to": 1962,
+      "nameRu": "Федеративная Народная Республика Югославия"
+    },
+    {
+      "from": 1963,
+      "to": 1963,
+      "nameRu": "Югославия (конституция СФРЮ от 7 апреля)"
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://www.arhivyu.rs/en/leksikon-jugoslavije/konstitutivni_akti_jugoslavije",
+      "type": "Archives of Yugoslavia, Constituent Acts catalogue, with original documents linked",
+      "evidence": "Unification act of 1 December 1918; 28 June 1921 Constitution of the Kingdom of Serbs, Croats and Slovenes; 6 January 1929 royal law; unified provisional DFY government of 7 March 1945; Declaration of FPRY 29 November 1945; FPRY Constitution 31 January 1946; SFRY Constitution 7 April 1963. The archival historical account expressly distinguishes these names and dates."
+    },
+    {
+      "url": "https://www.arhivyu.rs/en/izlozbe/stalna-izlozba",
+      "type": "Archives of Yugoslavia permanent historical exhibition",
+      "evidence": "Law on the Name and Division of the Kingdom into Administrative Regions dated 3 October 1929 changed the official title from Kingdom of Serbs, Croats and Slovenes to Kingdom of Yugoslavia."
+    },
+    {
+      "url": "https://history.state.gov/historicaldocuments/frus1919v02/d834",
+      "type": "Primary US diplomatic acknowledgement of kingdom title, 1919",
+      "evidence": "Serbian government reported union under the title Kingdom of the Serbs, Croats and Slovenes; Department of State recognised its legation under that name. No implication of uniform consent or fixed international boundaries."
+    },
+    {
+      "url": "https://www.parlament.gov.rs/upload/documents/activities/Istorijat%20Dom%20NS%20ENG.pdf#page=4",
+      "type": "National Assembly of the Republic of Serbia official parliamentary history",
+      "evidence": "Distinguishes Federal People’s Republic constitution in 1946 and the new Socialist Federal Republic title in 1963."
+    }
+  ],
+  "sourceIdentity": "The six pinned source rows have empty links. Complete raw Name enumeration includes four Yugoslavia and four Socialist Federal Republic of Yugoslavia records; no separate Kingdom of Serbs, Croats and Slovenes or Federal People’s Republic polity record. Preserve current entityIds and raw QIDs instead of inventing a separate identity. 1945 is a mixed constitutional transition within the original source annual outline, not a transfer of map geometry or statehood for the whole year.",
+  "limits": "Only the listed 30 annual states receive name/status corrections. All six source geometries, roles, identity, raw source names/dates and links remain unchanged. The accepted short Yugoslavia name after its late-1929 introduction stays unchanged. No border reconstruction, occupation or wartime coverage assessment, territorial closure, or claims about 1991/1992 succession. Other source records/coverage/conflicts preserved; no external publication."
+}

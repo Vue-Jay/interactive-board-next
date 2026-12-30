@@ -1,0 +1,127 @@
+{
+  "oldRemoved": [
+    "033f5de582e1de8f2b06a943cac759db2ec2b6eabd8b88c342783510f8cbd6c0",
+    "223d00e33aec9ba50465b8cf331a8e3e3bc0ef80e4872b3988cc115180cc4ea4",
+    "429c2be19cc4a0819d4781ae0d83aca5814d9a8fc54fd4e7a7eb3ca1b671b0b1",
+    "43c1f5444f62a2f09f62698c970f4573e98d56b9feb68eaae3052f085222a36f",
+    "4a066d0d5e0cb0cd6af2fb0dd54f0cc6dd3923c07c6c5e3cd7bf1111e2169f2d",
+    "652ee58123177a0f8ff410c61424850e274917e8e5e8ee5941d4dc99bce7839b",
+    "6eebdff2ff92bdf906d5ae899162ec29f092c48d9bcdf2501f7a8fcd463d0273",
+    "a750c39b77c1c32de2defffec0604b8d02ed4e57e2de0e7fd86fe121ebfdb941",
+    "f3febe0ce488d9cbff2840f8f3ca8fc19df76a8856cced4f36442cef2ea5cb08"
+  ],
+  "oldRetained": [],
+  "newVisible": [
+    "1214326168a9f6cd989c2df223e4824d858bfb3fffb4b0a6ba17d0eb89b03bfe",
+    "9f79521250ede8940799ab0963a46e6e5957b1aa625a9146900bb99d332b84f9",
+    "2027f46f514987165f5cb9d036d96ccef7c031736a92c40584ab3daac00081aa",
+    "662ba3a909f1153f867b255a50abf6ca8148baf67ed5e9371303c950bc021b43",
+    "80ea1cd13647287a486442b21a7e50830a942830712d2fc4baaaab253ced1c04",
+    "8e1bdf492783da9ab10ad8f54a523bc8ffc13065c22a8c7b14e4beb2eaa41038",
+    "668f2a35a5b1a5c20185e677028a141518c49e7e52fcde7fb883d993128f3e9c",
+    "0be46539eeb42c0a7b765687e7a053dd0d1a765dc346b9ef624ff85a2715c43d",
+    "cc3ba99f223967c743e929244eec989d4af4105a0a5e1b6895fce6c736241607"
+  ],
+  "newUnresolved": [
+    "5a0c59fb8db182eebc55eb1b8bcc6c1a8efe617fd41709cb5a62a385b10624a0",
+    "25488d890fef5c5df1c39dd906e9716b6d7a3d798419474a224fda27df737934",
+    "b5823f292d37bd62e9042b30cf4f136b26a97e789c8f77470b65a5c9feaff540",
+    "13226b745dc30b2965a31f4d5163044bb995ace8cc5779f5f939ff21e3b21202"
+  ],
+  "newAlreadyPresent": [
+    "1214326168a9f6cd989c2df223e4824d858bfb3fffb4b0a6ba17d0eb89b03bfe"
+  ],
+  "oldPresence": {
+    "1214326168a9f6cd989c2df223e4824d858bfb3fffb4b0a6ba17d0eb89b03bfe": [
+      [
+        1889,
+        1900
+      ]
+    ],
+    "033f5de582e1de8f2b06a943cac759db2ec2b6eabd8b88c342783510f8cbd6c0": [
+      [
+        1889,
+        1900
+      ]
+    ],
+    "f3febe0ce488d9cbff2840f8f3ca8fc19df76a8856cced4f36442cef2ea5cb08": [
+      [
+        1889,
+        1900
+      ]
+    ],
+    "223d00e33aec9ba50465b8cf331a8e3e3bc0ef80e4872b3988cc115180cc4ea4": [
+      [
+        1901,
+        1910
+      ]
+    ],
+    "652ee58123177a0f8ff410c61424850e274917e8e5e8ee5941d4dc99bce7839b": [
+      [
+        1911,
+        1915
+      ]
+    ],
+    "43c1f5444f62a2f09f62698c970f4573e98d56b9feb68eaae3052f085222a36f": [
+      [
+        1911,
+        1915
+      ],
+      [
+        1916,
+        1920
+      ],
+      [
+        1921,
+        1930
+      ],
+      [
+        1931,
+        1940
+      ]
+    ],
+    "429c2be19cc4a0819d4781ae0d83aca5814d9a8fc54fd4e7a7eb3ca1b671b0b1": [
+      [
+        1916,
+        1920
+      ],
+      [
+        1921,
+        1930
+      ]
+    ],
+    "a750c39b77c1c32de2defffec0604b8d02ed4e57e2de0e7fd86fe121ebfdb941": [
+      [
+        1916,
+        1920
+      ],
+      [
+        1921,
+        1930
+      ]
+    ],
+    "6eebdff2ff92bdf906d5ae899162ec29f092c48d9bcdf2501f7a8fcd463d0273": [
+      [
+        1921,
+        1930
+      ]
+    ],
+    "4a066d0d5e0cb0cd6af2fb0dd54f0cc6dd3923c07c6c5e3cd7bf1111e2169f2d": [
+      [
+        1921,
+        1930
+      ]
+    ]
+  },
+  "survivors": {
+    "1214326168a9f6cd989c2df223e4824d858bfb3fffb4b0a6ba17d0eb89b03bfe": [
+      [
+        12175,
+        1898,
+        1899
+      ]
+    ]
+  },
+  "uniqueGeometriesDelta": 3,
+  "revisionDelta": 0
+}

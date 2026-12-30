@@ -1,0 +1,705 @@
+{
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "targetScope": "independent Burma political status and name chronology, not geography, legitimacy, effective local control or precolonial state identity",
+  "records": [
+    {
+      "id": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "sourceIndex": 13076,
+      "sourceName": "Burma",
+      "sourceWikidata": "Q836",
+      "sourceFrom": 1948,
+      "sourceTo": 1986,
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "name": "Burma",
+      "nameStatus": "candidate",
+      "components": [],
+      "memberOf": [],
+      "sourceSeshatId": "",
+      "sourceWikipedia": "Myanmar",
+      "ranges": [
+        {
+          "from": 1948,
+          "to": 1948,
+          "labelRu": "Бирманский Союз (независимость с 4 января)"
+        },
+        {
+          "from": 1949,
+          "to": 1957,
+          "labelRu": "Бирманский Союз (республика по Конституции 1947 г.)"
+        },
+        {
+          "from": 1958,
+          "to": 1958,
+          "labelRu": "Бирманский Союз (временное правительство Не Вина с октября)"
+        },
+        {
+          "from": 1959,
+          "to": 1959,
+          "labelRu": "Бирманский Союз (временное правительство Не Вина)"
+        },
+        {
+          "from": 1960,
+          "to": 1960,
+          "labelRu": "Бирманский Союз (возвращение избранного правительства после февральских выборов)"
+        },
+        {
+          "from": 1961,
+          "to": 1961,
+          "labelRu": "Бирманский Союз (республика по Конституции 1947 г.)"
+        },
+        {
+          "from": 1962,
+          "to": 1962,
+          "labelRu": "Бирманский Союз (военный переворот 2 марта; Революционный совет)"
+        },
+        {
+          "from": 1963,
+          "to": 1973,
+          "labelRu": "Бирманский Союз (военное управление Революционного совета)"
+        },
+        {
+          "from": 1974,
+          "to": 1974,
+          "labelRu": "Социалистическая Республика Бирманский Союз (Конституция 3 января)"
+        },
+        {
+          "from": 1975,
+          "to": 1986,
+          "labelRu": "Социалистическая Республика Бирманский Союз"
+        }
+      ]
+    },
+    {
+      "id": "465f4512b913f10dec132d0653d5037cf856d3657641c3b71ef013d1b195f26f",
+      "sourceIndex": 13449,
+      "sourceName": "Burma",
+      "sourceWikidata": "Q836",
+      "sourceFrom": 1987,
+      "sourceTo": 1989,
+      "geometryId": "9648fcca84b4b5e7f8e978ca9e3e909a16a92bc8e6df74710cd3a01cafbc5c8d",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "name": "Burma",
+      "nameStatus": "candidate",
+      "components": [],
+      "memberOf": [],
+      "sourceSeshatId": "",
+      "sourceWikipedia": "Myanmar",
+      "ranges": [
+        {
+          "from": 1987,
+          "to": 1987,
+          "labelRu": "Социалистическая Республика Бирманский Союз"
+        },
+        {
+          "from": 1988,
+          "to": 1988,
+          "labelRu": "Бирманский Союз (военный переворот и смена названия с 18 сентября)"
+        },
+        {
+          "from": 1989,
+          "to": 1989,
+          "labelRu": "Бирманский Союз → Союз Мьянма (смена английского названия 18 июня)"
+        }
+      ]
+    }
+  ],
+  "targets": [
+    {
+      "year": 1948,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (независимость с 4 января)"
+    },
+    {
+      "year": 1949,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (республика по Конституции 1947 г.)"
+    },
+    {
+      "year": 1950,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (республика по Конституции 1947 г.)"
+    },
+    {
+      "year": 1951,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (республика по Конституции 1947 г.)"
+    },
+    {
+      "year": 1952,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (республика по Конституции 1947 г.)"
+    },
+    {
+      "year": 1953,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (республика по Конституции 1947 г.)"
+    },
+    {
+      "year": 1954,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (республика по Конституции 1947 г.)"
+    },
+    {
+      "year": 1955,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (республика по Конституции 1947 г.)"
+    },
+    {
+      "year": 1956,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (республика по Конституции 1947 г.)"
+    },
+    {
+      "year": 1957,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (республика по Конституции 1947 г.)"
+    },
+    {
+      "year": 1958,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (временное правительство Не Вина с октября)"
+    },
+    {
+      "year": 1959,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (временное правительство Не Вина)"
+    },
+    {
+      "year": 1960,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (возвращение избранного правительства после февральских выборов)"
+    },
+    {
+      "year": 1961,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (республика по Конституции 1947 г.)"
+    },
+    {
+      "year": 1962,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (военный переворот 2 марта; Революционный совет)"
+    },
+    {
+      "year": 1963,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (военное управление Революционного совета)"
+    },
+    {
+      "year": 1964,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (военное управление Революционного совета)"
+    },
+    {
+      "year": 1965,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (военное управление Революционного совета)"
+    },
+    {
+      "year": 1966,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (военное управление Революционного совета)"
+    },
+    {
+      "year": 1967,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (военное управление Революционного совета)"
+    },
+    {
+      "year": 1968,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (военное управление Революционного совета)"
+    },
+    {
+      "year": 1969,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (военное управление Революционного совета)"
+    },
+    {
+      "year": 1970,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (военное управление Революционного совета)"
+    },
+    {
+      "year": 1971,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (военное управление Революционного совета)"
+    },
+    {
+      "year": 1972,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (военное управление Революционного совета)"
+    },
+    {
+      "year": 1973,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Бирманский Союз (военное управление Революционного совета)"
+    },
+    {
+      "year": 1974,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Социалистическая Республика Бирманский Союз (Конституция 3 января)"
+    },
+    {
+      "year": 1975,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Социалистическая Республика Бирманский Союз"
+    },
+    {
+      "year": 1976,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Социалистическая Республика Бирманский Союз"
+    },
+    {
+      "year": 1977,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Социалистическая Республика Бирманский Союз"
+    },
+    {
+      "year": 1978,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Социалистическая Республика Бирманский Союз"
+    },
+    {
+      "year": 1979,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Социалистическая Республика Бирманский Союз"
+    },
+    {
+      "year": 1980,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Социалистическая Республика Бирманский Союз"
+    },
+    {
+      "year": 1981,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Социалистическая Республика Бирманский Союз"
+    },
+    {
+      "year": 1982,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Социалистическая Республика Бирманский Союз"
+    },
+    {
+      "year": 1983,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Социалистическая Республика Бирманский Союз"
+    },
+    {
+      "year": 1984,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Социалистическая Республика Бирманский Союз"
+    },
+    {
+      "year": 1985,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Социалистическая Республика Бирманский Союз"
+    },
+    {
+      "year": 1986,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "labelRu": "Социалистическая Республика Бирманский Союз"
+    },
+    {
+      "year": 1987,
+      "sourceIndex": 13449,
+      "revisionId": "465f4512b913f10dec132d0653d5037cf856d3657641c3b71ef013d1b195f26f",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "9648fcca84b4b5e7f8e978ca9e3e909a16a92bc8e6df74710cd3a01cafbc5c8d",
+      "labelRu": "Социалистическая Республика Бирманский Союз"
+    },
+    {
+      "year": 1988,
+      "sourceIndex": 13449,
+      "revisionId": "465f4512b913f10dec132d0653d5037cf856d3657641c3b71ef013d1b195f26f",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "9648fcca84b4b5e7f8e978ca9e3e909a16a92bc8e6df74710cd3a01cafbc5c8d",
+      "labelRu": "Бирманский Союз (военный переворот и смена названия с 18 сентября)"
+    },
+    {
+      "year": 1989,
+      "sourceIndex": 13449,
+      "revisionId": "465f4512b913f10dec132d0653d5037cf856d3657641c3b71ef013d1b195f26f",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "9648fcca84b4b5e7f8e978ca9e3e909a16a92bc8e6df74710cd3a01cafbc5c8d",
+      "labelRu": "Бирманский Союз → Союз Мьянма (смена английского названия 18 июня)"
+    }
+  ],
+  "controlYears": [
+    {
+      "year": 1990,
+      "sourceIndex": 13473,
+      "revisionId": "c5ef0acb95d6cc0770e9631438e4779bca7598ce3721401a162a6a75ffecc475",
+      "entityId": "42ca8077db07e307bd2b30a4b9bae3fbf07bbfce966f5f978b622555d581b1e1",
+      "geometryId": "9648fcca84b4b5e7f8e978ca9e3e909a16a92bc8e6df74710cd3a01cafbc5c8d",
+      "name": "Union of Myanmar"
+    },
+    {
+      "year": 1991,
+      "sourceIndex": 13473,
+      "revisionId": "c5ef0acb95d6cc0770e9631438e4779bca7598ce3721401a162a6a75ffecc475",
+      "entityId": "42ca8077db07e307bd2b30a4b9bae3fbf07bbfce966f5f978b622555d581b1e1",
+      "geometryId": "9648fcca84b4b5e7f8e978ca9e3e909a16a92bc8e6df74710cd3a01cafbc5c8d",
+      "name": "Union of Myanmar"
+    }
+  ],
+  "preIndependenceControls": [
+    {
+      "year": 1946,
+      "separateBurmaRecord": false,
+      "rangoonPointSourceWitnesses": [
+        {
+          "sourceIndex": 12998,
+          "id": "127bae0e07c84f5bb1ca4fd422c39fb6b721eac44d3135743f417af047f64027",
+          "sourceName": "(British Empire)",
+          "name": "(British Empire)",
+          "role": "composite",
+          "entityId": "2f84ea3d8d7c6fb31ef78b732b47f39f67876fe6d647ca47a606276b99a020a6",
+          "geometryId": "728db46430131f4f7417eaf58aa012a69fc4d577321b6a8a0b20aaad42433706"
+        },
+        {
+          "sourceIndex": 13008,
+          "id": "ae2e96991cc1d8b313f4b59c0e30aadfd0ed503b13471dc3abf110791c116aa6",
+          "sourceName": "British Raj",
+          "name": "British Raj",
+          "role": "polity",
+          "entityId": "c8ac24fc21c6960d956608ea0d2c8c17b5ab6dbdee6692aa456355e3bf662255",
+          "geometryId": "97a7febc68483936257659f6aeb524fd713d3bf5154789e7682b65950ed9c673"
+        }
+      ]
+    },
+    {
+      "year": 1947,
+      "separateBurmaRecord": false,
+      "rangoonPointSourceWitnesses": [
+        {
+          "sourceIndex": 13023,
+          "id": "bebfdf4ac19b16c8020d6a4750e08a76e7e2797189863803a8ea555ae72bba2c",
+          "sourceName": "(British Empire)",
+          "name": "(British Empire)",
+          "role": "composite",
+          "entityId": "2f84ea3d8d7c6fb31ef78b732b47f39f67876fe6d647ca47a606276b99a020a6",
+          "geometryId": "761d7385c7eff971fffea33ef2738c3802a8c88bdf80f85390c4ac024c0ea8f6"
+        },
+        {
+          "sourceIndex": 13041,
+          "id": "ed6b4b2e5e20280ba7f94434498d612d689f66a62b1ce1411a74fdec20218659",
+          "sourceName": "British Raj",
+          "name": "British Raj",
+          "role": "polity",
+          "entityId": "c8ac24fc21c6960d956608ea0d2c8c17b5ab6dbdee6692aa456355e3bf662255",
+          "geometryId": "e1fc7861646c0c2f8e5390cdf782e6c0dc9f7613f2cc62ac012125be33f43c47"
+        }
+      ]
+    }
+  ],
+  "stateEntityId": "42ca8077db07e307bd2b30a4b9bae3fbf07bbfce966f5f978b622555d581b1e1",
+  "oldSourceEntityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+  "identityWitness": "existing Q836 source-polity Union of Myanmar 1990–2023; no new id, same 1989–90 geometry; 1986–87 distinct geometry hashes but GEOS topologically equal",
+  "geometrySamples": [
+    {
+      "year": 1948,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "geosAreaDegreeSquared": 58.873555118992954,
+      "polygonComponents": 4,
+      "rangoonPointCovered": true,
+      "positiveAreaOverlaps": []
+    },
+    {
+      "year": 1962,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "geosAreaDegreeSquared": 58.873555118992954,
+      "polygonComponents": 4,
+      "rangoonPointCovered": true,
+      "positiveAreaOverlaps": []
+    },
+    {
+      "year": 1974,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "geosAreaDegreeSquared": 58.873555118992954,
+      "polygonComponents": 4,
+      "rangoonPointCovered": true,
+      "positiveAreaOverlaps": []
+    },
+    {
+      "year": 1986,
+      "sourceIndex": 13076,
+      "revisionId": "32a122fe0ae4c338c4debf107e8fc8dd3c099c8037f8035830926084dc354767",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "590ea018938e1189c47daa86bbee9726578e3726482bef02cecd9d49b4c0d38d",
+      "geosAreaDegreeSquared": 58.873555118992954,
+      "polygonComponents": 4,
+      "rangoonPointCovered": true,
+      "positiveAreaOverlaps": []
+    },
+    {
+      "year": 1987,
+      "sourceIndex": 13449,
+      "revisionId": "465f4512b913f10dec132d0653d5037cf856d3657641c3b71ef013d1b195f26f",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "9648fcca84b4b5e7f8e978ca9e3e909a16a92bc8e6df74710cd3a01cafbc5c8d",
+      "geosAreaDegreeSquared": 58.873555118992954,
+      "polygonComponents": 4,
+      "rangoonPointCovered": true,
+      "positiveAreaOverlaps": []
+    },
+    {
+      "year": 1988,
+      "sourceIndex": 13449,
+      "revisionId": "465f4512b913f10dec132d0653d5037cf856d3657641c3b71ef013d1b195f26f",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "9648fcca84b4b5e7f8e978ca9e3e909a16a92bc8e6df74710cd3a01cafbc5c8d",
+      "geosAreaDegreeSquared": 58.873555118992954,
+      "polygonComponents": 4,
+      "rangoonPointCovered": true,
+      "positiveAreaOverlaps": []
+    },
+    {
+      "year": 1989,
+      "sourceIndex": 13449,
+      "revisionId": "465f4512b913f10dec132d0653d5037cf856d3657641c3b71ef013d1b195f26f",
+      "entityId": "b5242e9670c60ab7f50868ed1e30b40da760291b857b283c37ca0e42e15e1703",
+      "geometryId": "9648fcca84b4b5e7f8e978ca9e3e909a16a92bc8e6df74710cd3a01cafbc5c8d",
+      "geosAreaDegreeSquared": 58.873555118992954,
+      "polygonComponents": 4,
+      "rangoonPointCovered": true,
+      "positiveAreaOverlaps": []
+    },
+    {
+      "year": 1990,
+      "sourceIndex": 13473,
+      "revisionId": "c5ef0acb95d6cc0770e9631438e4779bca7598ce3721401a162a6a75ffecc475",
+      "entityId": "42ca8077db07e307bd2b30a4b9bae3fbf07bbfce966f5f978b622555d581b1e1",
+      "geometryId": "9648fcca84b4b5e7f8e978ca9e3e909a16a92bc8e6df74710cd3a01cafbc5c8d",
+      "geosAreaDegreeSquared": 58.873555118992954,
+      "polygonComponents": 4,
+      "rangoonPointCovered": true,
+      "positiveAreaOverlaps": []
+    },
+    {
+      "year": 1991,
+      "sourceIndex": 13473,
+      "revisionId": "c5ef0acb95d6cc0770e9631438e4779bca7598ce3721401a162a6a75ffecc475",
+      "entityId": "42ca8077db07e307bd2b30a4b9bae3fbf07bbfce966f5f978b622555d581b1e1",
+      "geometryId": "9648fcca84b4b5e7f8e978ca9e3e909a16a92bc8e6df74710cd3a01cafbc5c8d",
+      "geosAreaDegreeSquared": 58.873555118992954,
+      "polygonComponents": 4,
+      "rangoonPointCovered": true,
+      "positiveAreaOverlaps": []
+    }
+  ],
+  "sampleMethod": "GEOS 2D exact intersection/covers (EPSG:4326 degrees squared), nine sampled years only; no positive area overlaps detected there, no precise historical boundary claim",
+  "baselineBlocks": [
+    {
+      "from": 1946,
+      "to": 1950,
+      "file": "packs/a28da7461a38469b490e0959050158ef57d2cf2a8a2190cdca916d39d058aeb5.json",
+      "sha256": "a28da7461a38469b490e0959050158ef57d2cf2a8a2190cdca916d39d058aeb5"
+    },
+    {
+      "from": 1951,
+      "to": 1960,
+      "file": "packs/e9d8d0fa43aa7b7ccf9ae1a03303f325f94cfdb4223fb1924825d4aa45cc846d.json",
+      "sha256": "e9d8d0fa43aa7b7ccf9ae1a03303f325f94cfdb4223fb1924825d4aa45cc846d"
+    },
+    {
+      "from": 1961,
+      "to": 1970,
+      "file": "packs/8b22003dd40c3ccfe88e4db6d542c308697a0f9c5f165a901befcdfeb7e32f4f.json",
+      "sha256": "8b22003dd40c3ccfe88e4db6d542c308697a0f9c5f165a901befcdfeb7e32f4f"
+    },
+    {
+      "from": 1971,
+      "to": 1980,
+      "file": "packs/c9679abfabc17c1f76be6e6f11bd2c319621449aa2053151415cbcf8d8f837a4.json",
+      "sha256": "c9679abfabc17c1f76be6e6f11bd2c319621449aa2053151415cbcf8d8f837a4"
+    },
+    {
+      "from": 1981,
+      "to": 1990,
+      "file": "packs/e868c710386122eded6f10fdde9f01d1985c492d02471cd7b08f34d99c62e765.json",
+      "sha256": "e868c710386122eded6f10fdde9f01d1985c492d02471cd7b08f34d99c62e765"
+    },
+    {
+      "from": 1991,
+      "to": 2000,
+      "file": "packs/e70709960323f8306b597ccb785c7e1b9d662ee00750bdc80b6a1cb9091b595d.json",
+      "sha256": "e70709960323f8306b597ccb785c7e1b9d662ee00750bdc80b6a1cb9091b595d"
+    }
+  ],
+  "limitations": [
+    "1946–47 source still embeds Rangoon in British Raj/British Empire aggregates, while UN treaty history says Burma was administratively separated from India on 1 April 1937; those aggregate records cannot be relabelled wholesale. No separate Burma source record and no geography reconstruction.",
+    "No link references to old Burma/Union of Myanmar names or collisions with existing target identity in 1948–89. Older same-name precolonial rows unaffected.",
+    "Changing government, constitution and English name is political chronology, not recognition or proof of local authority; polygon remains candidate."
+  ],
+  "references": [
+    {
+      "url": "https://www.legislation.gov.uk/ukpga/Geo6/11-12/3/pdfs/ukpga_19470003_en.pdf",
+      "supports": "Burma Independence Act 1947 section 1(2): appointed day 4 January 1948."
+    },
+    {
+      "url": "https://www.myanmar-law-library.org/IMG/pdf/constitution_de_1947.pdf",
+      "supports": "1947 Constitution, original government printing 1948, preamble and arts 1–8."
+    },
+    {
+      "url": "https://history.state.gov/historicaldocuments/frus1961-63v23/d49",
+      "supports": "Contemporaneous 1962 military coup and first 1958 caretaker arrangement."
+    },
+    {
+      "url": "https://www.ohchr.org/Documents/HRBodies/HRCouncil/FFM-Myanmar/A_HRC_39_CRP.2.pdf",
+      "supports": "UN fact-finding report paras 72–74 on constitutional suspension and successive military regimes."
+    },
+    {
+      "url": "https://www.monrec.gov.mm/sites/default/files/Book_PDF/Constitution1974.pdf",
+      "supports": "1974 constitution arts 1,11,196 and adoption."
+    },
+    {
+      "url": "https://www.burmalibrary.org/sites/burmalibrary.org/files/obl/docs15/1988-SLORC_Law1988-08-Adaptation_of_Expressions_Law-en.pdf",
+      "supports": "Law8/88, dated 19 October, effective 18 Sept; institutional substitutions and removal of socialist title."
+    },
+    {
+      "url": "https://dma.gov.mm/wp-content/uploads/2017/08/msa-amendments.pdf",
+      "supports": "Official Law15/89, 18 June 1989, English legal name substitutions."
+    },
+    {
+      "url": "https://treaties.un.org/pages/HistoricalInfo.aspx",
+      "supports": "UN treaty collection Myanmar note 1: Burma until 17 June 1989, existing treaty identity, administrative separation from India 1937."
+    }
+  ]
+}
