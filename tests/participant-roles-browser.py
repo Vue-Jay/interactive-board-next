@@ -2546,9 +2546,15 @@ def check_undo_reconnect_sync(browser):
                 other.patch(url,json={"expected_version":row["version"],"delta":{"items":{"remove":[chart["id"]]}}}).raise_for_status()
             both(chart["id"],False)
             editor.locator(".primary").click()
-            teacher.wait_for_timeout(1000)
+            # The conflict UI deliberately keeps the draft open, rather than
+            # silently throwing away the teacher's work after peer deletion.
+            expect(editor.get_by_role("alert")).to_contain_text("Диаграмма измен",timeout=15000)
+            expect(editor.locator('input[placeholder="Название диаграммы"]')).to_have_value("Must not reappear")
+            expect(editor.get_by_role("button",name="Скачать черновик диаграммы",exact=True)).to_be_visible()
             assert not any(i["id"]==chart["id"] for i in read()["items"]),"Deleted chart resurrected on Save"
-            print("Detached subject editor save-after-delete denied in real browser.")
+            editor.get_by_role("button",name="Отмена",exact=True).click()
+            expect(editor).to_have_count(0,timeout=15000)
+            print("Detached subject editor save-after-delete denied; recoverable draft preserved and explicitly closed.")
 
             # Real teacher-side creation, peer display, student answers and
             # teacher deletion, rather than just sending a JSON fixture.
