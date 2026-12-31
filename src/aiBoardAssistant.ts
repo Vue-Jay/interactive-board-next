@@ -40,35 +40,83 @@ export type BoardAssistantCommand =
   | { kind: "create-connector"; text: string }
   | { kind: "create-ink"; tool: "pen" | "marker"; direction: "horizontal" | "vertical" | "diagonal" }
   | { kind: "pick-media"; mediaType: "image" | "pdf" }
-  | { kind: "unknown" };
+  | { kind: "unknown"; reason?: string };
 
 const commandPrefix = /^(?:пожалуйста\s+)?(?:создай|добавь|размести|нарисуй|напиши|вставь)\s+/i;
 const shapeNames: [RegExp, ShapeType][] = [
-  [/прямоугольн[а-яё]*\s+треугольник[а-яё]*/i, "rightTriangle"], [/скругл[её]нн[а-яё]*\s+прямоугольник[а-яё]*/i, "rounded"],
-  [/параллелограмм/i, "parallelogram"], [/трапец/i, "trapezoid"], [/пятиугольник/i, "pentagon"], [/шестиугольник/i, "hexagon"],
-  [/круг|окружност/i, "circle"], [/эллипс/i, "ellipse"], [/квадрат/i, "square"],
-  [/прямоугольник/i, "rectangle"], [/треугольник/i, "triangle"], [/ромб/i, "diamond"],
-  [/звезд/i, "star"], [/стрелк/i, "arrow"],
+  [/прямоугольн(?:ый|ого|ому|ым|ом)\s+треугольник(?:а|у|ом|и)?/iu, "rightTriangle"],
+  [/скругл[её]нн(?:ый|ого|ому|ым|ом)\s+прямоугольник(?:а|у|ом|и)?/iu, "rounded"],
+  [/параллелограмм(?:а|у|ом|ы)?/iu, "parallelogram"], [/трапец(?:ия|ию|ии|ией|ий)/iu, "trapezoid"],
+  [/пятиугольник(?:а|у|ом|и)?/iu, "pentagon"], [/шестиугольник(?:а|у|ом|и)?/iu, "hexagon"],
+  [/круг(?:а|у|ом|и)?|окружност(?:ь|и|ью)/iu, "circle"], [/эллипс(?:а|у|ом|ы)?/iu, "ellipse"],
+  [/квадрат(?:а|у|ом|ы)?/iu, "square"], [/прямоугольник(?:а|у|ом|и)?/iu, "rectangle"],
+  [/треугольник(?:а|у|ом|и)?/iu, "triangle"], [/ромб(?:а|у|ом|ы)?/iu, "diamond"],
+  [/зв[её]зд(?:а|у|ы|ой|е)/iu, "star"], [/стрелк(?:а|у|и|ой|е)/iu, "arrow"],
 ];
 
+// A command and its text payload are different grammatical scopes. A colon
+// after an explicit object descriptor introduces literal content; words such
+// as "отмени", "история" or "круг" in that content are never board actions.
+const clarification = (reason: string): BoardAssistantCommand => ({ kind: "unknown", reason });
+const multiActionReason = "В запросе несколько действий. Укажи одну команду за раз, чтобы я не изменил не тот объект.";
+const explicitIntentReason = "Не уверен, что ты просишь изменить доску. Сформулируй одно действие прямо; пока ничего не меняю.";
+const actionVerbs = "создай|добавь|размести|нарисуй|напиши|вставь|загрузи|прикрепи|удали|удалить|удалять|убери|отмени|отменить|отменять|повтори(?:\\s+последнее)?\\s+действие|перемести|сдвинь|переименуй|измени|скопируй|дублируй|увеличь|уменьши|расширь|сузь|поверни|сбрось|обнули|заблокируй|разблокируй|скрой|спрячь|покажи|восстанови|отобрази|сгруппируй|разгруппируй|разъедини|объедини|выровняй|распредели|сделай|найди|отыщи|сохрани|очисти|очистить|сотри|стереть|верни|undo|redo";
+const nextAction = new RegExp(`(?:[;,\\n.!?]\\s*|(?:^|\\s)(?:и\\s+(?:затем\\s+|потом\\s+)?|а\\s+(?:затем\\s+|потом\\s+)?|затем\\s+|потом\\s+|после\\s+этого\\s+|одновременно\\s+))(?:(?:пожалуйста)\\s*,?\\s+)?(?:не\\s+)?(?:${actionVerbs})(?=$|[\\s,;.!?])`, "iu");
+const anyAction = new RegExp(`(?:^|[\\s,;.!?])(?:${actionVerbs})(?=$|[\\s,;.!?])`, "iu");
+const unsafeAction = /(?:^|[\s,;.!?])(?:удали|удалить|удалять|убери|убрать|отмени|отменить|отменять|повтори(?:\s+последнее)?\s+действие|верни|undo|redo|перемести|переместить|сдвинь|переименуй|переименовать|скопируй|скопировать|дублируй|дублировать|увеличь|уменьши|расширь|сузь|поверни|заблокируй|разблокируй|скрой|спрячь|восстанови|сгруппируй|разгруппируй|выровняй|распредели|очисти|очистить|сотри|стереть)(?=$|[\s,;.!?])/iu;
+function commandScope(value: string): { text: string; balanced: boolean } {
+  const pairs: Record<string, string> = { "«": "»", '"': '"', "'": "'", "“": "”", "‘": "’" };
+  let end = "", escaped = false, result = "";
+  for (const char of value) {
+    if (end) {
+      result += " ";
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === end) end = "";
+      continue;
+    }
+    if (pairs[char]) { end = pairs[char]; result += " "; }
+    else result += char;
+  }
+  return { text: result, balanced: !end };
+}
 function cleanPayload(input: string): string {
-  return input
-    .replace(commandPrefix, "")
-    .replace(/^(?:заметку|стикер|записку|текст|надпись|фигуру|формул[а-яё]*|форму|список|таблиц[а-яё]*|фрейм[а-яё]*)\s*/i, "")
-    .replace(/^[:—–-]\s*/, "")
-    .replace(/^([«"'])(.*)\1$/, "$2")
-    .trim();
+  const payload = input.replace(/^\s*:\s*|^\s*[—–]\s*|^\s+-\s+/, "").trim();
+  const pairs: Record<string, string> = { "«": "»", '"': '"', "'": "'", "“": "”", "‘": "’" };
+  return payload.length >= 2 && pairs[payload[0]] === payload.at(-1) ? payload.slice(1, -1) : payload;
+}
+function literalObjectPayload(value: string): boolean {
+  return /^(?:создай|добавь|размести|нарисуй|напиши|вставь)\s+(?:заметк[а-яё]*|стикер[а-яё]*|записк[а-яё]*|текст[а-яё]*|надпис[а-яё]*|формул[а-яё]*|таблиц[а-яё]*|фрейм[а-яё]*|рамк[а-яё]*|спис[а-яё]*|чек.?лист[а-яё]*|(?:фигур[а-яё]*\s+)?(?:прямоугольн[а-яё]*\s+треугольник[а-яё]*|скругл[её]нн[а-яё]*\s+прямоугольник[а-яё]*|круг[а-яё]*|окружност[а-яё]*|эллипс[а-яё]*|квадрат[а-яё]*|прямоугольник[а-яё]*|треугольник[а-яё]*|ромб[а-яё]*|параллелограмм[а-яё]*|трапец[а-яё]*|пятиугольник[а-яё]*|шестиугольник[а-яё]*|звезд[а-яё]*|стрелк[а-яё]*)|викторин[а-яё]*|вопрос\s+с\s+вариантами|карточк[а-яё]*(?:\s+(?:для\s+повторения|вопрос-ответ))?|комментарий|медиа|видео|аудио|ссылку|график(?:\s+функции)?|функцию|связь|соединитель|(?:(?:столбчатую|круговую|линейную)\s+)?диаграмму(?:\s+[^:—–-]+)?|(?:(?:круговую|ленточную)\s+)?дроб(?:ь|ную\s+модель))\s*[:—–-]/iu.test(value);
 }
 
 export function parseBoardAssistantCommand(input: string): BoardAssistantCommand {
-  const value = input.trim();
+  const value = input.trim().replace(/^пожалуйста\s*,?\s+/iu, "");
   if (!value) return { kind: "unknown" };
   if (/^(?:помощь|что ты умеешь|команды|help)\??$/i.test(value)) return { kind: "help" };
-  if (/(?:отмени|отменить|шаг назад|undo)/i.test(value)) return { kind: "undo" };
-  if (/(?:повтори действие|верни последнее действие|шаг вперед|шаг впер[её]д|redo)/i.test(value)) return { kind: "redo" };
-  if (/истори|последн(?:ие|их) изменения|что менялось|кто менял|журнал изменений/i.test(value)) return { kind: "history" };
-  const showHidden = value.match(/^(?:покажи|восстанови|отобрази)\s+(?:скрыт(?:ый|ую|ое|ые)\s+)?(.+)$/iu);
-  if (showHidden && /скрыт|восстанови|отобрази/i.test(value)) return { kind: "show", query: showHidden[1].trim() };
+  const scope = commandScope(value), literal = literalObjectPayload(value);
+  if (/^(?:не(?:\s+надо|\s+нужно|\s+хочу)?|давай\s+не)\s+/iu.test(value) && anyAction.test(scope.text)) return clarification(explicitIntentReason);
+  if (!literal && !scope.balanced && anyAction.test(scope.text)) return clarification("Закрой кавычки вокруг названия объекта или текста, чтобы не выбрать другой объект.");
+  // An explicitly quoted payload may be followed by a separate action. An
+  // unquoted colon payload is literal prose/data by contract, not executable.
+  const quotedPayload = literal && /[:—–-]\s*[«"'“‘]/u.test(value);
+  const payloadBoundary = literal ? value.search(/[:—–]|\s-\s/u) : -1;
+  if (payloadBoundary >= 0 && nextAction.test(scope.text.slice(0, payloadBoundary))) return clarification(multiActionReason);
+  // In a subject-task request, content imperatives such as "найди" or
+  // "покажи" are often part of the exercise. Only a separate mutation verb
+  // makes that request unsafe to pass through as a normal curriculum prompt.
+  const curriculum = !literal && /^(?:создай|добавь|сделай|подготовь|составь|напиши)\s+(?:\d+\s+)?(?:(?:олимпиадн[а-яё]*|сложн[а-яё]*|прост[а-яё]*|учебн[а-яё]*|практическ[а-яё]*)\s+)*(?:задач[а-яё]*|упражнен[а-яё]*|задан[а-яё]*|тест[а-яё]*|карточ[а-яё]*|викторин[а-яё]*)(?=$|[\s:—–-])/iu.test(value);
+  if ((!literal || quotedPayload) && nextAction.test(scope.text) && (!curriculum || unsafeAction.test(scope.text))) return clarification(multiActionReason);
+  // Fuzzy search cannot implement Boolean selection. Never reinterpret an
+  // exclusion, alternative, or negative constraint as part of a mutation
+  // target; quoted literal titles still work.
+  const mutationPrefix = /^(?:удали|удалить|убери|скрой|спрячь|покажи\s+скрыт[а-яё]*|восстанови|отобрази\s+скрыт[а-яё]*|заблокируй|разблокируй|сбрось|обнули|поверни|перемести|подними|опусти|сдвинь|выровняй|распредели|сделай|разгруппируй|разъедини|сгруппируй|объедини|переименуй|измени|дублируй|дублировать|скопируй|увеличь|уменьши|расширь|сузь)(?=\s|$)/iu;
+  if (!literal && !curriculum && mutationPrefix.test(scope.text) && /(?:^|[\s,;.!?])(?:кроме|за\s+исключением|или|либо|не\s+(?:трогай|изменяй|удаляй|переименовывай|скрывай|перемещай|затрагивай|надо|нужно))(?=$|[\s,;.!?])/iu.test(scope.text))
+    return clarification("Я не умею надёжно выбирать объекты по исключению или альтернативе. Назови один конкретный объект или его точное название в кавычках; пока ничего не меняю.");
+  if (/^(?:(?:отмени|отменить)(?:\s+(?:последн(?:ее\s+действие|ий\s+шаг)|действие))?|шаг\s+назад|undo)[.!]?$/iu.test(value)) return { kind: "undo" };
+  if (/^(?:повтори\s+(?:последнее\s+)?действие|верни\s+последнее\s+действие|шаг\s+впер[её]д|redo)[.!]?$/iu.test(value)) return { kind: "redo" };
+  if (/^(?:(?:покажи\s+)?(?:истори(?:ю|я)(?:\s+(?:изменений|доски))?|журнал\s+изменений|последние\s+изменения)|что\s+менялось(?:\s+на\s+доске)?|кто\s+менял(?:\s+доску|\s+элементы)?)[?!.,]*$/iu.test(value)) return { kind: "history" };
+  const showHidden = value.match(/^(?:покажи|восстанови|отобрази)\s+скрыт(?:ый|ую|ое|ые)\s+(.+)$/iu);
+  if (showHidden) return { kind: "show", query: showHidden[1].trim() };
   const hide = value.match(/^(?:скрой|спрячь)\s+(.+)$/iu);
   if (hide) return { kind: "hide", query: hide[1].trim() };
   const lock = value.match(/^(заблокируй|разблокируй)\s+(.+)$/iu);
@@ -77,7 +125,7 @@ export function parseBoardAssistantCommand(input: string): BoardAssistantCommand
   if (resetRotation) return { kind: "reset-rotation", query: resetRotation[1].trim() };
   const rotate = value.match(/^поверни\s+(.+?)\s+(?:(?:на\s+)?(\d{1,3})\s*(?:градус(?:а|ов)?|°)?\s*)?(вправо|по\s+часовой|влево|против\s+часовой)?$/iu);
   if (rotate) return { kind: "rotate", query: rotate[1].trim(), degrees: Math.max(1, Math.min(360, Number(rotate[2] ?? 90))) * (/влево|против\s+часовой/iu.test(rotate[3] ?? "") ? -1 : 1) };
-  const layer = value.match(/^(?:перемести|подними|опусти)\s+(.+?)\s+(?:на\s+)?(передний|задний|слой\s+впер[её]д|слой\s+назад)\s+план(?:\s|$)|^(?:перемести|подними|опусти)\s+(.+?)\s+на\s+слой\s+(впер[её]д|назад)$/iu);
+  const layer = value.match(/^(?:перемести|подними|опусти)\s+(.+?)\s+(?:на\s+)?(передний|задний)\s+план$|^(?:перемести|подними|опусти)\s+(.+?)\s+на\s+слой\s+(впер[её]д|назад)$/iu);
   if (layer) {
     const query = (layer[1] ?? layer[3]).trim();
     const direction = /передний/iu.test(layer[2] ?? "") ? "front" : /задний/iu.test(layer[2] ?? "") ? "back" : /впер[её]д/iu.test(layer[2] ?? layer[4] ?? "") ? "forward" : "backward";
@@ -120,8 +168,13 @@ export function parseBoardAssistantCommand(input: string): BoardAssistantCommand
     return { kind: "move", query: move[1].trim(), direction };
   }
   const remove = value.match(/^(?:удали|удалить|убери)\s+(.+)$/i);
-  if (remove) return { kind: "delete", query: remove[1].trim() };
-  if (/найди|найти|отыщи|поиск|где (?:написано|находится)|покажи .*объект/i.test(value)) {
+  if (remove) {
+    const query = remove[1].trim();
+    if (/^(?:вс[её](?:\s+(?:элементы|объекты))?|доск[ау])(?:\s+на\s+(?:этой\s+)?доске)?[.!?]*$/iu.test(query))
+      return clarification("Назови конкретные объекты или группу для удаления. Я не очищаю всю доску по общей фразе.");
+    return { kind: "delete", query };
+  }
+  if (/^(?:найди|найти|отыщи|поиск|где (?:написано|находится)|покажи(?:\s+.*)?\s+объект)(?:\s+|$)/iu.test(value)) {
     const query = value
       .replace(/^(?:пожалуйста\s+)?(?:найди|найти|отыщи|поиск|покажи|где (?:написано|находится))\s*/i, "")
       .replace(/(?:на доске|на этой доске|объект|объекты)/gi, " ")
@@ -130,7 +183,7 @@ export function parseBoardAssistantCommand(input: string): BoardAssistantCommand
       .replace(/[?!.,]+$/g, "").trim();
     return query ? { kind: "find", query } : { kind: "analyze" };
   }
-  if (/(?:проанализируй|анализ|сводка|обзор|содержимое|что есть на доске|что на доске|все элементы|перечисли элементы|покажи все элементы)/i.test(value)) return { kind: "analyze" };
+  if (/^(?:(?:проанализируй|анализ|сводка|обзор|содержимое)(?:\s+(?:доски|доску|все\s+элементы|элементов))?|что(?:\s+есть)?\s+на\s+доске|(?:перечисли|покажи)\s+(?:все\s+)?элементы|все\s+элементы)[?!.,]*$/iu.test(value)) return { kind: "analyze" };
 
   const mediaPick = value.match(/^(?:пожалуйста\s+)?(?:создай|добавь|вставь|загрузи|прикрепи)\s+(?:на доску\s+)?(изображение|картинк[а-яё]*|фото|снимок|pdf|документ)(?:\s+на доску)?\s*$/i);
   if (mediaPick) return { kind: "pick-media", mediaType: /^(?:pdf|документ)$/i.test(mediaPick[1]) ? "pdf" : "image" };
@@ -195,15 +248,36 @@ export function parseBoardAssistantCommand(input: string): BoardAssistantCommand
       title: chart[2]?.trim() || "Диаграмма",
       text: chart[3].trim(),
     };
-    if (/формул/i.test(value)) return { kind: "create-formula", text: cleanPayload(value) };
-    if (/таблиц/i.test(value)) return { kind: "create-table", text: cleanPayload(value) };
-    if (/фрейм|рамк/i.test(value)) return { kind: "create-frame", text: cleanPayload(value) };
-    const shape = shapeNames.find(([pattern]) => pattern.test(value));
-    if (shape) return { kind: "create-shape", shape: shape[1], text: cleanPayload(value).replace(shape[0], "").replace(/^[:—–-]\s*/, "").trim() };
-    if (/заметк|стикер|записк/i.test(value)) return { kind: "create-sticky", text: cleanPayload(value) };
-    if (/список|чек.?лист/i.test(value)) return { kind: "create-checklist", text: cleanPayload(value) };
-    if (/текст|надпис/i.test(value)) return { kind: "create-text", text: cleanPayload(value) };
+    const descriptor = value.replace(commandPrefix, "");
+    // Missing chart/graph/fraction data is not a request for a similarly
+    // named shape or a generated exercise. Ask for the missing content.
+    if (/^(?:(?:столбчатую|круговую|линейную)\s+)?диаграмм[а-яё]*(?=$|[\s:—–-])/iu.test(descriptor))
+      return clarification("Укажи данные диаграммы, например: «создай круговую диаграмму: А | 3; Б | 7».");
+    if (/^(?:график(?:\s+функции)?|функцию)(?=$|[\s:—–-])/iu.test(descriptor))
+      return clarification("Укажи выражение графика, например: «создай график функции: y = x^2».");
+    if (/^(?:(?:круговую|ленточную)\s+)?дроб(?:ь|ную\s+модель)(?=$|[\s:—–-])/iu.test(descriptor))
+      return clarification("Укажи числитель и знаменатель, например: «создай круговую дробь: 3/4».");
+    const objectKinds = [
+      [/^(?:формул[а-яё]*)(?=$|[\s:—–-])/iu, "create-formula"],
+      [/^(?:таблиц[а-яё]*)(?=$|[\s:—–-])/iu, "create-table"],
+      [/^(?:фрейм[а-яё]*|рамк[а-яё]*)(?=$|[\s:—–-])/iu, "create-frame"],
+      [/^(?:заметк[а-яё]*|стикер[а-яё]*|записк[а-яё]*)(?=$|[\s:—–-])/iu, "create-sticky"],
+      [/^(?:список|списк[а-яё]*|чек.?лист[а-яё]*)(?=$|[\s:—–-])/iu, "create-checklist"],
+      [/^(?:текст[а-яё]*|надпис[а-яё]*)(?=$|[\s:—–-])/iu, "create-text"],
+    ] as const;
+    for (const [pattern, kind] of objectKinds) {
+      const head = descriptor.match(pattern);
+      if (head) return { kind, text: cleanPayload(descriptor.slice(head[0].length)) };
+    }
+    const shapeDescriptor = descriptor.replace(/^фигур[а-яё]*\s+/iu, "");
+    for (const [pattern, shape] of shapeNames) {
+      const head = shapeDescriptor.match(new RegExp(`^(?:${pattern.source})(?=$|[\\s:—–-])`, "iu"));
+      if (head) return { kind: "create-shape", shape, text: cleanPayload(shapeDescriptor.slice(head[0].length)) };
+    }
   }
+  // A non-command mentioning a destructive verb must not fall through to
+  // generation or accidentally execute the first guessed operation.
+  if (!commandPrefix.test(value) && unsafeAction.test(scope.text)) return clarification(explicitIntentReason);
   return { kind: "unknown" };
 }
 
@@ -295,9 +369,16 @@ export type BoardAssistantMutationResult = {
 export function applyBoardAssistantMutation(
   items: Item[],
   command: BoardAssistantMutationCommand,
-  options: { confirmed?: boolean; center?: Point; createId?: () => string } = {},
+  options: { confirmed?: boolean; center?: Point; createId?: () => string; targetIds?: readonly string[] } = {},
 ): BoardAssistantMutationResult {
-  const foundMatches = findBoardItems(items.filter(item => command.kind === "show" ? item.hidden : !item.hidden), command.query);
+  const visibleCandidates = items.filter(item => command.kind === "show" ? item.hidden : !item.hidden);
+  // When the caller has already resolved a role-safe/confirmed selection,
+  // never rerun fuzzy text matching against a changed board. Exact IDs are
+  // still subject to current hidden and lock invariants below.
+  const targetIds = options.targetIds === undefined ? undefined : new Set(options.targetIds);
+  const foundMatches = targetIds === undefined
+    ? findBoardItems(visibleCandidates, command.query)
+    : visibleCandidates.filter(item => targetIds.has(item.id));
   const matches = foundMatches.filter(item =>
     (command.kind === "unlock" || !item.locked)
     && (!(command.kind === "rotate" || command.kind === "reset-rotation") || item.kind !== "connector"),
@@ -324,7 +405,12 @@ export function applyBoardAssistantMutation(
   } else if (command.kind === "ungroup") {
     const groupIds = new Set(matches.map(item => item.groupId).filter((id): id is string => !!id));
     if (!groupIds.size) return { status: "unsupported", items, matches, selectedIds, bounds: boardItemBounds(matches) };
-    const affected = new Set(items.filter(item => item.groupId && groupIds.has(item.groupId)).map(item => item.id));
+    const groupMembers = items.filter(item => item.groupId && groupIds.has(item.groupId));
+    // Never implicitly change a hidden/locked member or leave a caller's
+    // exact role-safe selection. The UI may explicitly resolve the full group.
+    if(groupMembers.some(item=>item.hidden||item.locked||(targetIds&&!targetIds.has(item.id))))
+      return { status:"unsupported", items, matches, selectedIds:[], bounds:boardItemBounds(matches) };
+    const affected = new Set(groupMembers.map(item => item.id));
     nextItems = items.map(item => affected.has(item.id) ? { ...item, groupId: undefined } : item);
   } else if (command.kind === "align" || command.kind === "distribute" || command.kind === "equalize") {
     const minimum = command.kind === "distribute" ? 3 : 2;
@@ -384,12 +470,28 @@ export function applyBoardAssistantMutation(
   } else if (command.kind === "duplicate") {
     const createId = options.createId ?? (() => globalThis.crypto?.randomUUID?.()
       ?? `ai-copy-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
-    const clones = matches.map((item, index) => ({
-      ...structuredClone(item),
-      id: createId(),
-      x: item.x + 40 + (index % 4) * 12,
-      y: item.y + 40 + (index % 4) * 12,
-    }));
+    // A copy must not retain an original object's group, retained-ink lineage
+    // or a connector binding into the original board. Match ordinary cloneItems.
+    const occupied=new Set(items.map(item=>item.id));
+    const allocated=()=>{const id=createId();if(!id||occupied.has(id))throw Error("Не удалось выделить новый ID копии");occupied.add(id);return id;};
+    const copyIds=new Map(matches.map(item=>[item.id,allocated()] as const));
+    const groups=new Map<string,string>();
+    const remapBinding=(binding:Item['connectorStartBinding'])=>binding&&copyIds.has(binding.itemId)?{...binding,itemId:copyIds.get(binding.itemId)!}:undefined;
+    // The full frame-copy UI expands spatial contents. Don't silently create a
+    // partial frame with objects left behind; explicit complete targets work.
+    if(matches.some(frame=>frame.kind==="frame"&&items.some(other=>other.id!==frame.id&&!ids.has(other.id)&&other.x>=frame.x&&other.y>=frame.y&&other.x+other.width<=frame.x+frame.width&&other.y+other.height<=frame.y+frame.height)))
+      return {status:"unsupported",items,matches,selectedIds:[],bounds:boardItemBounds(matches)};
+    const clones = matches.map((item, index) => {
+      const clone={...structuredClone(item),id:copyIds.get(item.id)!,x:item.x+40+(index%4)*12,y:item.y+40+(index%4)*12};
+      if(item.groupId){if(!groups.has(item.groupId))groups.set(item.groupId,allocated());clone.groupId=groups.get(item.groupId);}
+      if(item.connectorStartBinding)clone.connectorStartBinding=remapBinding(item.connectorStartBinding);
+      if(item.connectorEndBinding)clone.connectorEndBinding=remapBinding(item.connectorEndBinding);
+      if(item.commentTargetId)clone.commentTargetId=copyIds.get(item.commentTargetId);
+      if(item.inkRoot)clone.inkRoot=undefined;
+      if(item.inkTrace)clone.inkTrace=undefined;
+      if(item.kind==="frame"&&item.presentationOrder!==undefined)clone.presentationOrder=undefined;
+      return clone;
+    });
     nextItems = [...items, ...clones];
     const bounds = boardItemBounds(clones);
     return { status: "changed", items: nextItems, matches, selectedIds: clones.map(item => item.id), bounds };

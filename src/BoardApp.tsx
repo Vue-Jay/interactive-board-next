@@ -106,9 +106,14 @@ import LectrisToolbarSettings from "./LectrisToolbarSettings";
 import LectrisPanelSettings from "./LectrisPanelSettings";
 import { defaultLectrisPanelLayout, normalizeLectrisPanelLayout, readLectrisPanelLayout, type LectrisPanelLayout } from "./lectrisPanelLayout";
 import { clearAiBoardTransfer, peekAiBoardTransfer, recordLocalAiGeneration } from "./aiLocalStore";
-import { createAiBoardItems, measureAiChecklist } from "./aiBoardTransfer";
+import { createAiBoardItems } from "./aiBoardTransfer";
+import { assistantContextItems, boardItemsForAiDraft, isCurriculumCreationRequest, prepareBoardAiDraft, type BoardAiPreparedDraft } from "./aiBoardDraftFlow";
+import BoardAiDraftPreview from "./BoardAiDraftPreview";
 import { applyBoardAssistantMutation, boardItemBounds, createBoardAssistantObject, findBoardItems, parseBoardAssistantCommand, summarizeBoard, summarizeBoardActivity } from "./aiBoardAssistant";
-import { aiTopicPlaceholder, generateCurriculumAi, parseCurriculumRequest, type CurriculumAiLevel } from "./aiCurriculumGenerator";
+import { resolveBoardTutorTurn, type TutorDialogue } from "./aiBoardTutor";
+import { parseBoardAgentPlan } from "./aiBoardAgentPlan";
+import { prepareBoardAgentPlan, validateBoardAgentBaseline, verifyBoardAgentReadback, type BoardAgentReady } from "./aiBoardAgentExecution";
+import { aiTopicPlaceholder, type CurriculumAiLevel, type CurriculumAiTool } from "./aiCurriculumGenerator";
 import { loadCurriculumSubjectModel } from "./aiSubjectIntentClassifier";
 import { type AccountRole } from "./accountRoleStore";
 import { materialBlob, markMaterialUsed, type Material } from "./materialsStore";
@@ -2291,10 +2296,35 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [boardAiLevel,setBoardAiLevel]=useState<CurriculumAiLevel>("medium");
   const [boardAiCount,setBoardAiCount]=useState(6);
   const [boardAiTopic,setBoardAiTopic]=useState("");
-  const [boardAiWithAnswers,setBoardAiWithAnswers]=useState(false);
-  const [boardAiDetected,setBoardAiDetected]=useState("");
-  const [boardAiPreview,setBoardAiPreview]=useState<string[]>([]);
+  const [boardAiTool,setBoardAiTool]=useState<CurriculumAiTool>("assignment");
+  const [boardAiDraft,setBoardAiDraft]=useState<BoardAiPreparedDraft|null>(null);
+  const [boardAiError,setBoardAiError]=useState("");
   const [boardAiGenerating,setBoardAiGenerating]=useState(false);
+  const aiScope=JSON.stringify([authUser.id,boardSummary.id,membershipRenderEpoch,rolePreview,canEdit,canCreateAssignments]);
+  const aiScopeRef=useRef(aiScope);aiScopeRef.current=aiScope;
+  const aiDraftScope=useRef("");
+  const aiGeneration=useRef(0);
+  const aiAssistantRun=useRef(0);
+  const aiTutorDialogue=useRef<TutorDialogue|null>(null);
+  const pendingBoardAgentPlan=useRef<{prepared:BoardAgentReady;scope:string;permissions:string;view:string;expires:number}|null>(null);
+  const aiAssistantInFlight=useRef(false);
+  const aiGenerationInFlight=useRef(false);
+  const discardAiDraft=()=>{
+    ++aiGeneration.current;aiGenerationInFlight.current=false;
+    aiDraftScope.current="";setBoardAiDraft(null);setBoardAiError("");setBoardAiGenerating(false);
+  };
+  const closeBoardAi=()=>{
+    ++aiAssistantRun.current;aiAssistantInFlight.current=false;aiTutorDialogue.current=null;pendingBoardAgentPlan.current=null;setBoardAssistantBusy(false);
+    discardAiDraft();setBoardAiOpen(false);
+  };
+  const aiRenderedScope=useRef(aiScope);
+  useLayoutEffect(()=>{
+    // Clear private assistant state synchronously before paint, and never
+    // render the previous scope's panel while this cleanup is pending.
+    aiRenderedScope.current=aiScope;
+    closeBoardAi();setBoardAssistantInput("");setBoardAssistantMessages([]);
+    setBoardAiTopic("");setBoardAiSubject("");setBoardAiLevel("medium");setBoardAiCount(6);setBoardAiTool("assignment");
+  },[aiScope]);
 
   const publicPresentation = !canEdit && new URLSearchParams(window.location.search).get("present")==="1";
   const [sharing, setSharing] = useState(false);
@@ -2387,7 +2417,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(next!=="guest")onGlobalRolePreviewChange?.(next);
     // Do not carry a privileged active tool/editor into a restricted preview.
     setSelected([]);setTool("select");setSpace(false);setSharing(false);
-    setBoardAiOpen(false);setImageCropEditorId(null);
+    closeBoardAi();setImageCropEditorId(null);
     setGraphEditorId(null);setGraphDraft(null);setSchoolEditorItem(null);
     setBoardGeometryMode(null);setPendingMathItem(null);
     setChecklistEditorId(null);setQuizEditorId(null);setFlashcardEditorId(null);
@@ -3126,6 +3156,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const pendingObjectTransform=useRef<Pick<PE<HTMLElement>,
     "pointerId"|"clientX"|"clientY"|"altKey"|"shiftKey">|null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const agentSelectionRef=useRef(selected);agentSelectionRef.current=selected;
   const [lectrisInspectorOpen,setLectrisInspectorOpen]=useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const objectEditorOpen = Boolean(
@@ -4621,8 +4652,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }finally{setImportBusy(false)}
   };
   const commit = (next: Item[], options?:{labSimulation?:boolean;immediatePaint?:boolean;previousItems?:Item[];objectBaseline?:Item[];historyBaseline?:Item[];publishLiveEdits?:boolean}) => {
-    if (!canEdit || !membershipCanSend()) { setNotice("У вас доступ только для просмотра"); return; }
-    if(boardResumePendingRef.current){setNotice("Сверяем изменения с сервером. Повторите действие после подключения.");return;}
+    if (!canEdit || !membershipCanSend()) { setNotice("У вас доступ только для просмотра"); return false; }
+    if(boardResumePendingRef.current){setNotice("Сверяем изменения с сервером. Повторите действие после подключения.");return false;}
     if(!options?.previousItems){lastInkGesture.current=null;lastInkCursor.current=null;}
     const current=options?.previousItems??options?.objectBaseline??itemsRef.current;
     // Central destructive-action gate covers keyboard, toolbar, eraser,
@@ -4630,17 +4661,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const blocked=blockedBoardItemRemovals(current,next,authUser.id,isStudent,isBoardOwner);
     if(blocked.length){
       setNotice("Нельзя удалить чужую работу или задание преподавателя");
-      return;
+      return false;
     }
     if(blockedBoardImageCrops(current,next,authUser.id,isStudent,isBoardOwner).length){
-      setNotice("Нельзя обрезать чужое изображение");return;
+      setNotice("Нельзя обрезать чужое изображение");return false;
     }
     // Native connector geometry is derived at read time. Never turn a
     // target's edit or deletion into an implicit write to another object.
     const normalized = stampNewBoardItemAuthors(current,(syncBoundConnectors(next)),authUser.id);
     if(isStudent&&!isBoardOwner&&blockedStudentObjectEdits(current,normalized,authUser.id).length){
       if(options?.objectBaseline)display(current,true);
-      setNotice("Это изменение защищено преподавателем");return;
+      setNotice("Это изменение защищено преподавателем");return false;
     }
 
     // Most drawing gestures only add/remove strokes. Compare identities first,
@@ -4649,11 +4680,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const unchanged=baseline?.length === normalized.length &&
         normalized.every((item, pos) => item === baseline[pos] ||
           JSON.stringify(item) === JSON.stringify(baseline[pos]));
-    if(unchanged&&!options?.historyBaseline)return;
+    if(unchanged&&!options?.historyBaseline)return false;
     const isLabSimulation=options?.labSimulation===true;
     if(usePersonalUndo&&!isLabSimulation){
       const own=options?.historyBaseline?personalBoardEdit(options.historyBaseline,normalized):personalBoardEdit(current,normalized);
-      if(unchanged&&!own)return;
+      if(unchanged&&!own)return false;
       if(own){
         if(options?.previousItems&&lastInkGesture.current?.startsWith("erase:")){
           own.inkGesture=lastInkGesture.current;
@@ -4703,6 +4734,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         }
       }
     }
+    return true;
   };
   // Paint the actual document item, not a second canvas that expires.
   // Local paint follows animation frames; network checkpoints are coalesced
@@ -4925,34 +4957,52 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     x: (p.x - view.x) / view.zoom,
     y: (p.y - view.y) / view.zoom,
   });
-  const generateBoardAi=async()=>{
-    if(!canCreateAssignments){setNotice("Создавать задания может только преподаватель с правом редактирования");return}
-    setBoardAiGenerating(true);
+  const prepareAiMaterial=async(prompt:string,fromAssistant=false):Promise<BoardAiPreparedDraft|null>=>{
+    if(!canCreateAssignments||!canEdit||!membershipCanSend())throw new Error("Создавать задания может только преподаватель с правом редактирования");
+    if(aiGenerationInFlight.current)return null;
+    const generation=++aiGeneration.current,scope=aiScopeRef.current;
+    aiGenerationInFlight.current=true;setBoardAiGenerating(true);setBoardAiError("");
+    aiDraftScope.current="";setBoardAiDraft(null);
+    const current=()=>boardMounted.current&&aiGeneration.current===generation&&aiScopeRef.current===scope&&membershipCanSend();
     try{
       await loadCurriculumSubjectModel();
-      const result=generateCurriculumAi("assignment",boardAiTopic,boardAiLevel,boardAiCount,boardAiSubject);
-      setBoardAiDetected(result.detected);
-      setBoardAiPreview(boardAiWithAnswers&&result.answers.length?result.items.map((x,i)=>`${x}  •  Ответ: ${result.answers[i]}`):result.items);
+      if(!current())return null;
+      const draft=prepareBoardAiDraft(prompt,boardAiSubject,boardAiCount,boardAiLevel,fromAssistant?"assignment":boardAiTool);
+      if(!current())return null;
+      aiDraftScope.current=scope;setBoardAiDraft(draft);
+      // Preserve the original natural prompt, including class and level hints.
+      setBoardAiTopic(prompt);setBoardAiSubject(draft.subject);setBoardAiCount(draft.request.count);
+      setBoardAiLevel(draft.request.level);setBoardAiTool(draft.request.tool);
+      if(fromAssistant)setBoardAiMode("assignment");
+      return draft;
     }catch(error){
-      setNotice(error instanceof Error?error.message:"Не удалось создать задания");
-    }finally{setBoardAiGenerating(false)}
+      if(!current())return null;
+      const message=error instanceof Error?error.message:"Не удалось создать материал";
+      setBoardAiError(message);throw new Error(message);
+    }finally{
+      if(aiGeneration.current===generation){aiGenerationInFlight.current=false;if(boardMounted.current)setBoardAiGenerating(false);}
+    }
   };
-  const insertBoardAi=async()=>{
-    if(!canCreateAssignments){setNotice("Создавать задания может только преподаватель с правом редактирования");return}
-    if(!canEdit||!boardAiPreview.length)return;
-    const rect=board.current?.getBoundingClientRect();if(!rect)return;
-    const center=world({x:rect.width/2,y:rect.height/2});
-    const title=boardAiDetected||"Задания";
-    const size=measureAiChecklist(title,boardAiPreview,16);
-    const item:Item={
-      id:createId(),kind:"checklist",x:center.x-size.width/2,y:center.y-size.height/2,...size,
-      text:title,checklistItems:boardAiPreview,checklistDone:Array(boardAiPreview.length).fill(false),
-      fontSize:16,color:"#5355c9"
-    };
-    commit([...itemsRef.current,item]);
-    fitToBounds(boardItemBounds([item]),120);
-    setSelected([item.id]);setTool("select");setBoardAiOpen(false);setBoardAiPreview([]);
-    setNotice(`AI добавил задания на доску · ${boardAiPreview.length}`);
+  const generateBoardAi=async()=>{
+    try{await prepareAiMaterial(boardAiTopic)}catch{/* Inline error remains visible in the preparation form. */}
+  };
+  const editAiDraft=(field:"items"|"answers",index:number,value:string)=>{
+    setBoardAiError("");setBoardAiDraft(draft=>draft?{...draft,[field]:draft[field].map((old,i)=>i===index?value:old)}:null);
+  };
+  const insertBoardAi=()=>{
+    const draft=boardAiDraft;
+    if(!draft||aiGenerationInFlight.current||aiAssistantInFlight.current)return;
+    try{
+      if(!boardMounted.current||!canCreateAssignments||!canEdit||!membershipCanSend()||aiDraftScope.current!==aiScopeRef.current)throw new Error("Права изменились. Подготовьте новый черновик.");
+      if(saveBlocked||boardResumePendingRef.current)throw new Error("Доска пока не готова к сохранению. Черновик сохранён в окне; повторите после восстановления.");
+      const rect=board.current?.getBoundingClientRect();if(!rect)throw new Error("Не удалось определить область доски");
+      const center=world({x:rect.width/2,y:rect.height/2});
+      const created=boardItemsForAiDraft(draft,center,createId);
+      if(!commit([...itemsRef.current,...created]))throw new Error("Материал не применён. Проверьте права и состояние доски; черновик не утрачен.");
+      try{recordLocalAiGeneration()}catch{/* A local usage counter cannot invalidate a committed edit. */}
+      setSelected(created.map(item=>item.id));setTool("select");fitToBounds(boardItemBounds(created),120);
+      closeBoardAi();setNotice(`Материал добавлен на доску · ${draft.items.length}. Сохранение выполняется обычным способом.`);
+    }catch(error){setBoardAiError(error instanceof Error?error.message:"Не удалось добавить материал")}
   };
 
   const aiTransferHandledRef = useRef<string|null>(null);
@@ -4967,7 +5017,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const center=world({x:rect.width/2,y:rect.height/2});
     const created=createAiBoardItems(transfer.draft,center,createId);
     if(!created.length){aiTransferHandledRef.current=null;setNotice("Не удалось разобрать AI-черновик");return}
-    commit([...itemsRef.current,...created]);
+    if(!commit([...itemsRef.current,...created])){aiTransferHandledRef.current=null;return;}
     // Never consume a rejected draft or a newer transfer from another tab.
 
     const complete=()=>{
@@ -4994,35 +5044,137 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     });
   };
 
-  const fitToBounds = (bounds: Bounds | null, padding = 90) => {
+  const viewForBounds = (bounds: Bounds | null, padding = 90):View|null => {
     const surface=board.current;
-    if (!surface || !bounds) return;
+    if (!surface || !bounds) return null;
     const rect=surface.getBoundingClientRect();
     const sidePanels=Array.from(surface.closest(".workspace")?.querySelectorAll<HTMLElement>(
       ".toolbar.compact-toolbar,.layers-panel,.search-panel,.lectris-object-inspector")??[])
       .filter(panel=>getComputedStyle(panel).visibility!=="hidden")
       .map(panel=>{const r=panel.getBoundingClientRect();return {x:r.left-rect.left,y:r.top-rect.top,width:r.width,height:r.height};});
-    setView(fitBoardCamera(bounds,rect,padding,sidePanels));
+    return fitBoardCamera(bounds,rect,padding,sidePanels);
+  };
+  const fitToBounds = (bounds: Bounds | null, padding = 90) => {
+    const target=viewForBounds(bounds,padding);if(target)setView(target);
   };
 
   const runBoardAssistant = async (rawPrompt: string) => {
     const prompt=rawPrompt.trim();
-    if(!prompt||boardAssistantBusy)return;
+    if(!prompt||aiAssistantInFlight.current||aiGenerationInFlight.current||!canEdit||!membershipCanSend())return;
+    const run=++aiAssistantRun.current,scope=aiScopeRef.current;
+    aiAssistantInFlight.current=true;
+    const current=()=>boardMounted.current&&aiAssistantRun.current===run&&aiScopeRef.current===scope&&membershipCanSend();
     setBoardAssistantInput("");
-    setBoardAssistantMessages(current=>[...current,{id:createId(),role:"user" as const,text:prompt}].slice(-30));
+    setBoardAssistantMessages(messages=>[...messages,{id:createId(),role:"user" as const,text:prompt}].slice(-30));
     setBoardAssistantBusy(true);
-    const respond=(text:string)=>setBoardAssistantMessages(current=>[...current,{id:createId(),role:"assistant" as const,text}].slice(-30));
-    async function applyItems(next:Item[]){
-      if(!boardMounted.current)throw Error("Доска закрыта.");
-      const saved=commit(next);
-
-      await saved;
+    const respond=(text:string)=>{if(current())setBoardAssistantMessages(messages=>[...messages,{id:createId(),role:"assistant" as const,text}].slice(-30));};
+    function applyItems(next:Item[]){
+      if(!current()||saveBlocked||boardResumePendingRef.current)throw Error("Доска пока не готова к изменению. Повторите после восстановления.");
+      if(!commit(next))throw Error("Команда не изменила доску: проверьте права, синхронизацию или состояние объектов.");
     }
+    function mutate(command:Parameters<typeof applyBoardAssistantMutation>[1],options:Parameters<typeof applyBoardAssistantMutation>[2]={}){
+      // Search only approved fields in the current role, but mutate untouched
+      // actual objects by exact IDs. Never reconstruct actual items from a projection.
+      const context=command.kind==="show"&&!isStudent?itemsRef.current.filter(item=>item.hidden):assistantContextItems(itemsRef.current,isStudent);
+      let targets=findBoardItems(context,command.query);
+      if(command.kind==="ungroup"){
+        const groups=new Set(targets.map(item=>itemsRef.current.find(actual=>actual.id===item.id)?.groupId).filter(Boolean));
+        targets=context.filter(item=>groups.has(itemsRef.current.find(actual=>actual.id===item.id)?.groupId));
+      }
+      const targetIds=targets.map(item=>item.id);
+      return applyBoardAssistantMutation(itemsRef.current,command,{...options,targetIds});
+    }
+    const planPermissions=()=>JSON.stringify([roleCapabilities,canEdit,canChangeObjectLocks,isStudent,isBoardOwner]);
+    const executePlan=async(prepared:BoardAgentReady,confirmed:boolean)=>{
+      if(!current()||!canEdit||gesture.current||editing||!validateBoardAgentBaseline(prepared,itemsRef.current,agentSelectionRef.current,confirmed)){
+        respond("Состояние доски, выделение или права изменились. Подготовьте новый план; ничего не применено.");return;
+      }
+      if(prepared.changed&&(saveBlocked||boardResumePendingRef.current)){
+        respond("Доска пока не готова к изменению. План не применён.");return;
+      }
+      const rect=board.current?.getBoundingClientRect();
+      let expectedView:View|undefined;
+      if(prepared.camera){
+        if(!rect||rect.width<=0||rect.height<=0){respond("Камера доски недоступна. План не применён.");return;}
+        const camera=prepared.camera;
+        if(camera==="reset")expectedView={x:0,y:0,zoom:1};
+        else if(camera==="zoom-in"||camera==="zoom-out"){
+          const before=viewRef.current,p={x:rect.width/2,y:rect.height/2};
+          const zoom=Math.max(.1,Math.min(8,before.zoom*(camera==="zoom-in"?1.25:.8)));
+          expectedView={zoom,x:p.x-(p.x-before.x)/before.zoom*zoom,y:p.y-(p.y-before.y)/before.zoom*zoom};
+        }else{
+          const visible=assistantContextItems(prepared.nextItems,true);
+          const targets=camera==="fit-selected"?visible.filter(item=>prepared.selectedIds.includes(item.id)):visible;
+          const fitted=viewForBounds(boardItemBounds(targets),110);
+          if(!fitted){respond("Не удалось определить область камеры. План не применён.");return;}
+          expectedView=fitted;
+        }
+      }
+      // All edits were staged without modifying the board. The ordinary commit
+      // is the final authoritative write gate; never bypass it or partially retry.
+      if(prepared.changed&&!commit(prepared.nextItems,{immediatePaint:true})){
+        respond("Редактор отклонил изменение. План не выполнен; проверьте права и синхронизацию.");return;
+      }
+      if(!verifyBoardAgentReadback(prepared,itemsRef.current)){
+        respond("Не удалось подтвердить точный результат по локальной модели. Проверьте доску; повтор автоматически не выполняется.");return;
+      }
+      const expectedTool=prepared.tool??(prepared.selectedIds.length?"select":undefined);
+      setSelected(prepared.selectedIds);
+      if(expectedTool){if(expectedTool==="eraser")setSpace(false);setTool(expectedTool);}
+      if(expectedView)setView(expectedView);
+      // Verify actual rendered local selection/tool/camera, separately from the
+      // synchronous shared document model. A pending server save is not success.
+      await new Promise<void>(resolve=>window.setTimeout(resolve,100));
+      if(!current())return;
+      const selectionOk=JSON.stringify(agentSelectionRef.current)===JSON.stringify(prepared.selectedIds);
+      const toolOk=!expectedTool||viewerToolRef.current===expectedTool;
+      const cameraOk=!expectedView||["x","y","zoom"].every(key=>Math.abs(viewRef.current[key as keyof View]-expectedView![key as keyof View])<.001);
+      const documentOk=verifyBoardAgentReadback(prepared,itemsRef.current);
+      if(!selectionOk||!toolOk||!cameraOk||!documentOk){respond("Часть локального результата не подтверждена. Проверьте доску; повторять план автоматически не буду.");return;}
+      respond(`План выполнен. Локальный результат проверен.\n${prepared.receipt.join("\n")}${prepared.changed?"\nИзменения переданы штатному сохранению; серверное подтверждение отдельно.":"\nДокумент не изменялся."}`);
+    };
     try{
+      if(/^(?:выполни|подтверди)\s+план[.!]?$/iu.test(prompt)){
+        const pending=pendingBoardAgentPlan.current;pendingBoardAgentPlan.current=null;aiTutorDialogue.current=null;
+        if(!pending){respond("Нет подготовленного плана. Сначала опишите действия.");return;}
+        if(pending.scope!==scope||pending.permissions!==planPermissions()||pending.view!==JSON.stringify(viewRef.current)||Date.now()>pending.expires){respond("План устарел или изменились права/вид доски. Подготовьте новый план; ничего не изменено.");return;}
+        await executePlan(pending.prepared,true);return;
+      }
+      if(/^(?:отмени|отменить)\s+план[.!]?$/iu.test(prompt)){
+        const hadPlan=!!pendingBoardAgentPlan.current;pendingBoardAgentPlan.current=null;aiTutorDialogue.current=null;
+        respond(hadPlan?"План отменён. Ничего не изменено.":"Нет подготовленного плана.");return;
+      }
+      // A new unrelated request invalidates an older prepared plan.
+      pendingBoardAgentPlan.current=null;
       const command=parseBoardAssistantCommand(prompt);
-      const assistantItems=itemsRef.current.filter(item=>!item.hidden);
+      const assistantItems=assistantContextItems(itemsRef.current,isStudent);
+      // Educational dialogue is read-only and receives no hidden answer keys.
+      // A non-tutor command ends the preceding solution's follow-up scope.
+      // Tutoring uses the most conservative visible projection even for teachers;
+      // the general object command path retains its existing role semantics.
+      const tutor=resolveBoardTutorTurn(prompt,command,assistantContextItems(itemsRef.current,true),selected,aiTutorDialogue.current);
+      if(current())aiTutorDialogue.current=tutor?.next??null;
+      if(tutor){respond(tutor.text);return;}
+      const agentPlan=parseBoardAgentPlan(prompt);
+      if(agentPlan?.kind==="clarify"){respond(agentPlan.message);return;}
+      if(agentPlan?.kind==="plan"){
+        const rect=board.current?.getBoundingClientRect();
+        if(!current()||gesture.current||editing||!rect){respond("Завершите активное действие на доске и повторите запрос.");return;}
+        const plan={...agentPlan.plan,needsConfirmation:agentPlan.plan.needsConfirmation||agentPlan.plan.actions.length>1};
+        const prepared=prepareBoardAgentPlan(plan,{items:itemsRef.current,visibleItems:items=>assistantContextItems(items,true),selectedIds:agentSelectionRef.current,center:world({x:rect.width/2,y:rect.height/2}),createId,canEdit,isStudent,canChangeObjectLocks,actorId:authUser.id,isBoardOwner,canCreateKind:kind=>canUseBoardCreationTool(kind,roleCapabilities),canUseTool:toolAllowedForRole});
+        if(prepared.status==="blocked"){respond(prepared.message);return;}
+        if(prepared.needsConfirmation){
+          pendingBoardAgentPlan.current={prepared,scope,permissions:planPermissions(),view:JSON.stringify(viewRef.current),expires:Date.now()+120000};
+          respond(`План подготовлен. Ещё ничего не изменено.\n${prepared.receipt.join("\n")}${prepared.removedIds.length?`\nБудет удалено объектов: ${prepared.removedIds.length}.`:""}\nПодтвердите «Выполни план» или «Отмени план»; срок 2 минуты.`);return;
+        }
+        await executePlan(prepared,false);return;
+      }
+      if(command.kind==="unknown"&&command.reason){respond(command.reason);return;}
+      if(isStudent&&(command.kind==="show"||command.kind==="hide"||command.kind==="lock"||command.kind==="unlock")){
+        respond("Управление скрытием и блокировкой объектов доступно преподавателю.");return;
+      }
       if(command.kind==="help"){
-        respond("Я могу искать и анализировать элементы и историю; создавать все основные типы объектов; загружать изображения и PDF; редактировать найденные элементы: переименовывать, двигать, менять размер, поворачивать, блокировать, скрывать, копировать, удалять с подтверждением, менять порядок слоёв, группировать, выравнивать и распределять. Также можно отменять и повторять действия и готовить задания. Примеры: «создай график функции: y = x^2 - 4x + 3», «найди формулу плотности», «поверни треугольник на 45° вправо», «сгруппируй все заметки про Пифагора», «выровняй заметки по левому краю», «скрой старую схему», «покажи скрытую схему», «перемести формулу на передний план», «добавь изображение», «создай дробь: 3/4».");
+        respond("Я могу искать и анализировать элементы и историю; создавать все основные типы объектов; загружать изображения и PDF; редактировать найденные элементы: переименовывать, двигать, менять размер, поворачивать, блокировать, скрывать, копировать, удалять с подтверждением, менять порядок слоёв, группировать, выравнивать и распределять. Также можно отменять и повторять действия и готовить задания. Новые команды: «выдели все объекты», «сними выделение», «выбери карандаш», «приблизь доску», «перемести выделенное вправо». Для составного запроса используйте «выполни по шагам: …; затем …», проверьте план и подтвердите. Учебные вопросы: «реши 2x + 3 = 11», «объясни правило -тся и -ться», «реши выделенное», «реши задание 2» (из выделенного списка), «поясни шаг 1», «подскажи задание 2», «мой ответ: 4». Я решаю только поддерживаемые виды задач локально. Примеры: «создай график функции: y = x^2 - 4x + 3», «найди формулу плотности», «поверни треугольник на 45° вправо», «сгруппируй все заметки про Пифагора», «выровняй заметки по левому краю», «скрой старую схему», «покажи скрытую схему», «перемести формулу на передний план», «добавь изображение», «создай дробь: 3/4».");
       }else if(command.kind==="analyze"){
         respond(summarizeBoard(assistantItems));
       }else if(command.kind==="find"){
@@ -5035,7 +5187,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           respond(`Нашёл ${matches.length} ${russianCountWord(matches.length,"элемент","элемента","элементов")} и выделил на доске:\n${descriptions.join("\n")}${matches.length>8?"\n…": ""}`);
         }
       }else if(command.kind==="rotate"||command.kind==="reset-rotation"||command.kind==="layer"||command.kind==="lock"||command.kind==="unlock"||command.kind==="hide"||command.kind==="show"||command.kind==="group"||command.kind==="ungroup"||command.kind==="align"||command.kind==="distribute"||command.kind==="equalize"){
-        const mutation=applyBoardAssistantMutation(itemsRef.current,command,{createId});
+        const mutation=mutate(command,{createId});
         if(mutation.status==="not-found")respond(command.kind==="show"?`Не нашёл скрытый объект «${command.query}».`:`Не нашёл объект «${command.query}».`);
         else if(mutation.status==="needs-more")respond(command.kind==="distribute"?"Для равномерного распределения нужно найти не менее трёх элементов.":"Для этой операции нужно найти не менее двух элементов.");
         else if(mutation.status==="unsupported")respond(mutation.matches.length?"Эти объекты нельзя изменить: они заблокированы или для них это действие недоступно.":"Для этих элементов действие недоступно.");
@@ -5043,7 +5195,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         else if((command.kind==="lock"||command.kind==="unlock")&&!canChangeObjectLocks)respond("Блокировка объектов доступна преподавателю.");
         else if(isStudent&&mutation.matches.some(item=>structurallyLockedForStudent(item)))respond("Ученик может выполнять задание, но не изменять его конструкцию.");
         else{
-          await applyItems(mutation.items);
+          applyItems(mutation.items);
           setSelected(mutation.selectedIds);
           if(command.kind!=="hide")fitToBounds(mutation.bounds,110);
           const messages:Partial<Record<typeof command.kind,string>>={
@@ -5059,27 +5211,28 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           respond(layerMessage??messages[command.kind]??"Готово.");
         }
       }else if(command.kind==="rename"){
-        const mutation=applyBoardAssistantMutation(itemsRef.current,command);
+        const mutation=mutate(command);
         if(mutation.status==="not-found")respond(`Не нашёл объект «${command.query}».`);
         else if(mutation.status==="unsupported")respond("Объект заблокирован или не поддерживает это изменение. Сначала разблокируйте его.");
         else{
-          await applyItems(mutation.items);
+          applyItems(mutation.items);
           setSelected(mutation.selectedIds);respond(`Обновил название или текст у ${mutation.matches.length} ${mutation.matches.length===1?"объекта":"объектов"}.`);
         }
       }else if(command.kind==="duplicate"){
-        const mutation=applyBoardAssistantMutation(itemsRef.current,command,{createId});
+        const mutation=mutate(command,{createId});
         if(mutation.status==="not-found")respond(`Не нашёл объект «${command.query}».`);
         else if(mutation.status==="unsupported")respond("Объект заблокирован и не может быть скопирован. Сначала разблокируйте его.");
         else{
-          await applyItems(mutation.items);setSelected(mutation.selectedIds);fitToBounds(mutation.bounds,110);
+          if(mutation.matches.some(item=>!canUseBoardCreationTool(item.kind,roleCapabilities))){respond("Копирование этого типа объектов доступно преподавателю.");return;}
+          applyItems(mutation.items);setSelected(mutation.selectedIds);fitToBounds(mutation.bounds,110);
           respond(`Создал ${mutation.selectedIds.length} ${russianCountWord(mutation.selectedIds.length,"копию","копии","копий")} найденных объектов и выделил их. Исходное содержимое и тип объектов сохранены.`);
         }
       }else if(command.kind==="resize"){
-        const mutation=applyBoardAssistantMutation(itemsRef.current,command);
+        const mutation=mutate(command);
         if(mutation.status==="not-found")respond(`Не нашёл объект «${command.query}».`);
         else if(mutation.status==="unsupported")respond("Объект заблокирован и не может изменить размер. Сначала разблокируйте его.");
         else{
-          await applyItems(mutation.items);setSelected(mutation.selectedIds);fitToBounds(mutation.bounds,110);
+          applyItems(mutation.items);setSelected(mutation.selectedIds);fitToBounds(mutation.bounds,110);
           const label={larger:"больше",smaller:"меньше",wider:"шире",narrower:"уже",taller:"выше",shorter:"ниже"}[command.direction];
           respond(`Изменил размер у ${mutation.matches.length} ${mutation.matches.length===1?"объекта":"объектов"}: ${label} на ${command.percent}%. Центр объекта сохранён.`);
         }
@@ -5087,22 +5240,25 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const rect=board.current?.getBoundingClientRect();
         if(command.direction==="center"&&!rect)throw new Error("Не удалось определить область доски");
         const center=command.direction==="center"&&rect?world({x:rect.width/2,y:rect.height/2}):undefined;
-        const mutation=applyBoardAssistantMutation(itemsRef.current,command,{center});
+        const mutation=mutate(command,{center});
         if(mutation.status==="not-found")respond(`Не нашёл объект «${command.query}».`);
         else if(mutation.status==="unsupported")respond("Объект заблокирован и не может быть перемещён. Сначала разблокируйте его.");
         else{
-          await applyItems(mutation.items);setSelected(mutation.selectedIds);fitToBounds(mutation.bounds,110);
+          applyItems(mutation.items);setSelected(mutation.selectedIds);fitToBounds(mutation.bounds,110);
           respond(`Переместил ${mutation.matches.length} ${mutation.matches.length===1?"объект":"объекта"} ${command.direction==="left"?"влево":command.direction==="right"?"вправо":command.direction==="up"?"вверх":command.direction==="down"?"вниз":"в центр доски"}.`);
         }
       }else if(command.kind==="delete"){
-        const requested=applyBoardAssistantMutation(itemsRef.current,command);
+        const requested=mutate(command);
         if(requested.status==="not-found")respond(`Не нашёл объект «${command.query}».`);
         else if(requested.status==="unsupported")respond("Объект заблокирован и не может быть удалён. Сначала разблокируйте его.");
         else if(!window.confirm(`Удалить найденные элементы (${requested.matches.length})? Их можно будет восстановить через отмену, пока история этого сеанса доступна.`))respond("Удаление отменено.");
         else{
-          const mutation=applyBoardAssistantMutation(itemsRef.current,command,{confirmed:true});
-          if(mutation.status==="unsupported")respond("Объект заблокирован и не может быть удалён. Сначала разблокируйте его.");
-          else{await applyItems(mutation.items);setSelected([]);respond(`Удалил ${mutation.matches.length} ${mutation.matches.length===1?"элемент":"элементов"}.`);}
+          const fresh=mutate(command);
+          const unchanged=fresh.status==="confirmation-required"&&fresh.matches.length===requested.matches.length&&requested.matches.every(item=>fresh.matches.some(other=>other.id===item.id&&JSON.stringify(other)===JSON.stringify(item)));
+          if(!unchanged){respond("Найденные объекты изменились. Повторите команду, чтобы проверить удаление заново.");return;}
+          const mutation=applyBoardAssistantMutation(itemsRef.current,command,{confirmed:true,targetIds:requested.matches.map(item=>item.id)});
+          if(mutation.status!=="changed")respond("Объекты больше недоступны для удаления.");
+          else{applyItems(mutation.items);setSelected([]);respond(`Удалил ${mutation.matches.length} ${mutation.matches.length===1?"элемент":"элементов"}.`);}
         }
       }else if(command.kind==="history"){
         if(remoteEnabled){
@@ -5123,9 +5279,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         }
       }else if(command.kind==="undo"||command.kind==="redo"){
 
-        const before=usePersonalUndo?personalHistory.current.cursor:index.current;
+        const before=itemsRef.current;
         undo(command.kind==="undo"?-1:1);
-        respond((usePersonalUndo?personalHistory.current.cursor:index.current)===before?"Дальше в этом направлении действий нет.":command.kind==="undo"?"Последнее действие отменено.":"Действие повторено.");
+        respond(itemsRef.current===before?"Доска не изменилась. Дальше в этом направлении действий нет или они недоступны.":command.kind==="undo"?"Последнее действие отменено.":"Действие повторено.");
       }else if(command.kind==="pick-media"){
         const input=mediaInput.current;
         if(!input)respond("Не удалось открыть выбор файла. Используйте кнопку загрузки фото или PDF на панели инструментов.");
@@ -5143,30 +5299,20 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const created=createBoardAssistantObject(command.kind==="create-sticky"?{kind:"create-text",text:command.text}:command,center,createId);
         if(!created)respond(command.kind==="create-chart"?"Не получилось разобрать данные диаграммы. Запишите пары через точку с запятой: «создай столбчатую диаграмму Продажи: Январь | 12; Февраль | 18».":command.kind==="create-quiz"?"Не получилось собрать викторину. Укажите вопрос, от двух до шести вариантов и правильный ответ, например: «создай викторину: Сколько будет 2 + 2?; 3; 4; ответ: 2».":command.kind==="create-flashcard"?"Укажите обе стороны карточки через вертикальную черту: «создай карточку для повторения: Вопрос | Ответ».":command.kind==="create-fraction"?"Укажите дробь с числителем не больше знаменателя, например: «создай дробь: 3/4».":command.kind==="create-linkmedia"?"Нужна корректная ссылка http/https. Например: «добавь видео: Название | https://example.com/урок».":"Напишите содержание нового объекта после двоеточия. Например: «создай заметку: повторить урок».");
         else{
+          if(!canUseBoardCreationTool(created.kind,roleCapabilities)){respond("Создание этого типа объектов доступно преподавателю.");return;}
           if(created.kind==="frame")created.presentationOrder=Math.max(-1,...itemsRef.current.filter(item=>item.kind==="frame").map((item,indexValue)=>item.presentationOrder??indexValue))+1;
-          await applyItems([...itemsRef.current,created]);setSelected([created.id]);setTool("select");
+          applyItems([...itemsRef.current,created]);setSelected([created.id]);setTool("select");
           respond(`Создал ${created.graphFigureId==="lektrus-chart"?"диаграмму":created.kind==="sticky"?"заметку":created.kind==="shape"?"фигуру":created.kind==="checklist"?"список":created.kind==="formula"?"формулу":created.kind==="table"?"таблицу":created.kind==="quiz"?"викторину":created.kind==="flashcard"?"карточку для повторения":created.kind==="comment"?"комментарий":created.kind==="fraction"?"дробную модель":created.kind==="linkmedia"?"медиа-ссылку":created.kind==="frame"?"фрейм":created.kind==="graph"?"график функции":created.kind==="instrument"?"измерительный инструмент":created.kind==="cover"?"шторку":created.kind==="connector"?"стрелку":created.kind==="pen"?"линию карандашом":created.kind==="marker"?"линию маркером":"текстовый объект"} и выделил его.`);
         }
-      }else if(/задач|упражнен|задани|тест|карточ/i.test(prompt)){
-        if(!canCreateAssignments){respond("Генерировать учебные материалы может только преподаватель с правом создавать задания.");return}
-        const request=parseCurriculumRequest(prompt,boardAiSubject,boardAiCount,boardAiLevel,"assignment");
-        if(!request.subject){respond("Не понял, по какому предмету создать материал. Уточните предмет или назовите тему точнее.");return}
-        setBoardAssistantBusy(true);
-        await loadCurriculumSubjectModel();
-        const generated=generateCurriculumAi(request.tool,prompt,request.level,request.count,request.subject);
-        const rect=board.current?.getBoundingClientRect();
-        if(!rect)throw new Error("Не удалось определить область доски");
-        const center=world({x:rect.width/2,y:rect.height/2});
-        const created=createAiBoardItems({id:createId(),tool:request.tool,topic:request.topic,subject:generated.subject,title:generated.title,body:generated.items.join("\n\n"),answers:generated.answers,createdAt:new Date().toISOString()},center,createId);
-        if(!created.length)throw new Error("Не удалось перенести материал на доску");
-        await applyItems([...itemsRef.current,...created]);recordLocalAiGeneration();setSelected(created.map(item=>item.id));setTool("select");
-        fitToBounds(boardItemBounds(created),120);
-        respond(`Создал на доске ${request.count} ${request.tool==="flashcards"?"карточек":request.tool==="quiz"?"заданий для теста":"заданий"} по теме «${request.topic}» (${generated.subject}).`);
+      }else if(isCurriculumCreationRequest(prompt)){
+        if(!canCreateAssignments){respond("Генерировать учебные материалы может только преподаватель с правом создавать задания.");return;}
+        const draft=await prepareAiMaterial(prompt,true);
+        if(draft&&current())respond(`Подготовил черновик по теме «${draft.request.topic}» (${draft.subject}) · ${draft.items.length}. Проверьте вопросы и ключ, затем добавьте материал на доску.`);
       }else{
         respond("Пока не распознал запрос. Напишите «помощь», чтобы увидеть примеры команд. Я работаю локально и выполняю поддерживаемые действия на доске без внешнего ИИ-сервиса.");
       }
     }catch(error){respond(error instanceof Error?error.message:"Не удалось выполнить команду")}
-    finally{setBoardAssistantBusy(false)}
+    finally{if(aiAssistantRun.current===run){aiAssistantInFlight.current=false;if(boardMounted.current)setBoardAssistantBusy(false);}}
   };
 
   const familyIdsFor = (item: Item): string[] =>
@@ -5844,7 +5990,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         }
         end(true);settleEraserRemote();
         textEditSession.current=null;setEditing(null);setSelected([]);setSpace(false);
-        setBoardAiOpen(false);setImageCropEditorId(null);setGraphEditorId(null);setGraphDraft(null);
+        closeBoardAi();setImageCropEditorId(null);setGraphEditorId(null);setGraphDraft(null);
         setSchoolEditorItem(null);setBoardGeometryMode(null);setPendingMathItem(null);
         setChecklistEditorId(null);setQuizEditorId(null);setFlashcardEditorId(null);
         setTableEditorId(null);setFormulaEditorId(null);setFractionEditorId(null);setFrameNotesEditorId(null);
@@ -11679,7 +11825,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <button type="button" className={`mobile-tools-more ${mobileToolsOpen?"active":""}`} aria-label="Все инструменты" title="Все инструменты" aria-expanded={mobileToolsOpen} onClick={()=>setMobileToolsOpen(v=>!v)}><Icon name={mobileToolsOpen?"chevron-left":"plus"} size={20}/></button>
         </nav>}
         {canEdit&&mobileToolsOpen&&<section className="mobile-tools-sheet" aria-label="Все инструменты">
-          <div className="mobile-tools-sheet-head"><strong>Инструменты</strong><div className="mobile-tools-sheet-head-actions"><button type="button" title="Настроить основные инструменты" aria-label="Настроить основные инструменты" onClick={()=>{setMobileToolsOpen(false);setLectrisCustomizeOpen(true)}}><Icon name="settings" size={18}/></button>{showBoardAi&&<button type="button" onClick={()=>{setMobileToolsOpen(false);setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode(("assistant"));setBoardAiOpen(true);setBoardAiPreview([]);setBoardAiDetected("")}} aria-label="AI-помощник" title="AI-помощник"><Icon name="robot" size={18}/></button>}<button type="button" className="mobile-command-search" onClick={()=>{setMobileToolsOpen(false);setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}} aria-label="Найти инструмент" title="Найти инструмент"><Icon name="search" size={18}/></button><button type="button" onClick={()=>setMobileToolsOpen(false)} aria-label="Закрыть">×</button></div></div>
+          <div className="mobile-tools-sheet-head"><strong>Инструменты</strong><div className="mobile-tools-sheet-head-actions"><button type="button" title="Настроить основные инструменты" aria-label="Настроить основные инструменты" onClick={()=>{setMobileToolsOpen(false);setLectrisCustomizeOpen(true)}}><Icon name="settings" size={18}/></button>{showBoardAi&&<button type="button" onClick={()=>{setMobileToolsOpen(false);setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode(("assistant"));discardAiDraft();setBoardAiOpen(true)}} aria-label="AI-помощник" title="AI-помощник"><Icon name="robot" size={18}/></button>}<button type="button" className="mobile-command-search" onClick={()=>{setMobileToolsOpen(false);setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}} aria-label="Найти инструмент" title="Найти инструмент"><Icon name="search" size={18}/></button><button type="button" onClick={()=>setMobileToolsOpen(false)} aria-label="Закрыть">×</button></div></div>
           <div className="mobile-tools-groups">
             {mobileToolGroups.map(group=>({...group,label:!realBoardUI&&group.tools.includes("linkmedia")?"Фото / PDF":group.label,tools:group.tools.filter(id=>id!=="formula"&&toolAllowedForRole(id))})).filter(group=>group.tools.length>0).map(group=><div className="mobile-tools-group" key={group.label}><span>{group.label}</span>{["Текст","Фигуры","Таблицы и диаграммы"].includes(group.label)?<div className="lektrus-mobile-elements-catalogue"><LektrusElementsCatalogue {...elementCatalogueProps} mode={group.label==="Текст"?"text":group.label==="Фигуры"?"shapes":"data"}/></div>:<div>{group.tools.map(id=>{const t=tools.find(x=>x.id===id)!;return <button key={id} type="button" className={tool===id?"active":""} title={id==="linkmedia"?"Видео прикрепляется по ссылке":t.label} aria-label={id==="linkmedia"?"Видео":t.label} onClick={()=>{finishEdit();if(id==="eraser")setSpace(false);setTool(id);setMobileToolsOpen(false)}}><Icon name={t.icon} size={19}/><small>{toolShortLabel[id]}</small></button>})}</div>}</div>)}
           </div>
@@ -11703,7 +11849,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <button type="button" className="toolbar-more" aria-label={desktopToolsExpanded?"Закрыть меню инструментов":"Открыть все инструменты"} title={desktopToolsExpanded?"Закрыть меню инструментов":"Ещё инструменты"} aria-controls="lektrus-tool-overflow" aria-haspopup="dialog" onClick={()=>setDesktopToolsExpanded(v=>!v)} aria-expanded={desktopToolsExpanded}>
             <Icon name={desktopToolsExpanded?"chevron-left":"plus"} size={16}/><span className="tool-tooltip">{desktopToolsExpanded?"Свернуть":"Ещё инструменты"}</span>
           </button>
-          {showBoardAi&&<button type="button" className="toolbar-ai-button" title="AI-помощник по доске" aria-label="AI-помощник по доске" onClick={()=>{finishEdit();setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode(("assistant"));setBoardAiOpen(true);setBoardAiPreview([]);setBoardAiDetected("")}}>
+          {showBoardAi&&<button type="button" className="toolbar-ai-button" title="AI-помощник по доске" aria-label="AI-помощник по доске" onClick={()=>{finishEdit();setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode(("assistant"));discardAiDraft();setBoardAiOpen(true)}}>
             <Icon name="robot" size={18}/><span className="tool-tooltip">AI-помощник</span>
           </button>}
           <button type="button" className="toolbar-command-search" title="Найти инструмент · Ctrl+K" aria-label="Найти инструмент" onClick={()=>{setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}}>
@@ -11833,36 +11979,39 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <div><Icon name="media" size={17}/><span><b>На согласовании</b><small>{pendingAttachmentRequests.length===1?pendingAttachmentRequests[0].name:`Вложений: ${pendingAttachmentRequests.length}`}</small></span></div>
           <button onClick={()=>{for(const request of pendingAttachmentRequests)sendAttachmentRequest(request);setNotice("Запрос повторно отправлен преподавателю")}}>Отправить снова</button>
         </aside>}
-        {showBoardAi&&boardAiOpen&&<div className="board-ai-overlay" onPointerDown={e=>{if(e.target===e.currentTarget)setBoardAiOpen(false)}}>
+        {showBoardAi&&boardAiOpen&&aiRenderedScope.current===aiScope&&<div className="board-ai-overlay" onPointerDown={e=>{if(e.target===e.currentTarget)closeBoardAi()}}>
           <section className={`board-ai-panel ${boardAiMode==="assistant"?"has-assistant":""}`} role="dialog" aria-modal="true" aria-label="AI-помощник по доске">
-            <header><div className="board-ai-title"><Icon name="robot" size={22}/><div><strong>AI-помощник по доске</strong><span>Команды, поиск, анализ и учебные материалы</span></div></div><button type="button" onClick={()=>setBoardAiOpen(false)} aria-label="Закрыть">×</button></header>
+            <header><div className="board-ai-title"><Icon name="robot" size={22}/><div><strong>AI-помощник по доске</strong><span>Команды, решения задач и учебные материалы</span></div></div><button type="button" onClick={closeBoardAi} aria-label="Закрыть">×</button></header>
             <nav className="board-ai-mode-tabs" aria-label="Режим помощника">
-              <button type="button" className={boardAiMode==="assistant"?"active":""} onClick={()=>setBoardAiMode("assistant")}>Работа с доской</button>
-              <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments} onClick={()=>setBoardAiMode("assignment")}>Подготовить задание</button>
+              <button type="button" className={boardAiMode==="assistant"?"active":""} disabled={boardAiGenerating} onClick={()=>setBoardAiMode("assistant")}>Работа с доской</button>
+              <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments||boardAssistantBusy} onClick={()=>{pendingBoardAgentPlan.current=null;aiTutorDialogue.current=null;setBoardAiMode("assignment")}}>Подготовить задание</button>
             </nav>
             {boardAiMode==="assistant"?<div className="board-ai-assistant">
               <div className="board-ai-chat-log" role="log" aria-live="polite">
-                {!boardAssistantMessages.length&&<div className="board-ai-chat-intro"><b>Что сделать на доске?</b><span>Найдите или переместите объект, попросите сводку, создайте заметку, формулу, таблицу, фрейм, фигуру или учебный материал.</span></div>}
+                {!boardAssistantMessages.length&&<div className="board-ai-chat-intro"><b>Чем помочь?</b><span>Задайте учебный вопрос, попросите пошаговое решение или выделите формулу с условием или список и укажите номер задания. Можно также управлять объектами и готовить задания.</span></div>}
                 {boardAssistantMessages.map(message=><div key={message.id} className={`board-ai-chat-message ${message.role}`}><small>{message.role==="user"?"Вы":"Помощник"}</small><p>{message.text}</p></div>)}
                 {boardAssistantBusy&&<div className="board-ai-chat-pending" role="status">Помощник выполняет запрос…</div>}
               </div>
               {!boardAssistantMessages.length&&<div className="board-ai-suggestions">
-                {["Сводка доски","Покажи историю изменений","Найди формулу на доске","Создай формулу: F = ma","Создай таблицу: Величина | Обозначение; Сила | F","Создай фрейм: План урока"].map(prompt=><button type="button" key={prompt} onClick={()=>void runBoardAssistant(prompt)}>{prompt}</button>)}
+                {["Реши 2x + 3 = 11","Объясни правило -тся и -ться","Реши выделенное","Подскажи, как решить 2x + 3 = 11","Сводка доски","Покажи историю изменений","Найди формулу на доске","Создай формулу: F = ma","Создай таблицу: Величина | Обозначение; Сила | F","Создай фрейм: План урока",...(canCreateAssignments?["Подготовь 3 задания по математике на дроби"]:[])].map(prompt=><button type="button" key={prompt} onClick={()=>void runBoardAssistant(prompt)}>{prompt}</button>)}
               </div>}
+              {pendingBoardAgentPlan.current&&<div className="board-ai-plan-actions" role="group" aria-label="Подтверждение плана"><button type="button" className="secondary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Отмени план")}>Отменить план</button><button type="button" className="primary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Выполни план")}>Выполнить план</button></div>}
               <form className="board-ai-chat-compose" onSubmit={event=>{event.preventDefault();void runBoardAssistant(boardAssistantInput)}}>
-                <input value={boardAssistantInput} onChange={event=>setBoardAssistantInput(event.target.value)} placeholder="Напишите, что сделать или найти…" aria-label="Команда для помощника"/>
-                <button type="submit" className="primary" disabled={!boardAssistantInput.trim()||boardAssistantBusy}>{boardAssistantBusy?"…":"Отправить"}</button>
+                <input value={boardAssistantInput} onChange={event=>setBoardAssistantInput(event.target.value)} placeholder="Задача, вопрос или команда…" aria-label="Команда для помощника"/>
+                <button type="submit" className="primary" disabled={!boardAssistantInput.trim()||boardAssistantBusy||boardAiGenerating}>{boardAssistantBusy?"…":"Отправить"}</button>
               </form>
-              <small className="board-ai-local-note">Работает локально. Изменения можно отменить; помощник пока понимает поддерживаемые команды, а не произвольный разговор.</small>
+              <small className="board-ai-local-note">Работает локально. Поддерживает отдельные виды учебных задач и уточнения по шагам; непроверенные ответы не выдумывает. Команды могут менять доску.</small>
             </div>:<>
             {(canCreateAssignments)&&<>
-            <label className="board-ai-field"><span>Предмет</span><select value={boardAiSubject} onChange={e=>{setBoardAiSubject(e.target.value);setBoardAiPreview([]);setBoardAiDetected("")}}><option value="">Определить по теме</option>{LEKTRUS_SCHOOL_SUBJECTS.map(name=><option key={name} value={name}>{name}</option>)}</select></label>
-            <label className="board-ai-field"><span>Тема</span><input value={boardAiTopic} onChange={e=>{setBoardAiTopic(e.target.value);setBoardAiPreview([]);setBoardAiDetected("")}} placeholder={aiTopicPlaceholder(boardAiSubject)}/></label>
-            <div className="board-ai-options"><label><span>Уровень</span><select value={boardAiLevel} onChange={e=>{setBoardAiLevel(e.target.value as CurriculumAiLevel);setBoardAiPreview([])}}><option value="easy">Базовый</option><option value="medium">Средний</option><option value="hard">Углублённый</option></select></label><label><span>Количество</span><select value={boardAiCount} onChange={e=>{setBoardAiCount(Number(e.target.value));setBoardAiPreview([])}}><option value={3}>3</option><option value={5}>5</option><option value={6}>6</option><option value={8}>8</option><option value={10}>10</option><option value={15}>15</option></select></label></div>
-            {(boardAiSubject===""||boardAiSubject==="Математика")&&<label className="board-ai-answer-toggle"><input type="checkbox" checked={boardAiWithAnswers} onChange={e=>{setBoardAiWithAnswers(e.target.checked);setBoardAiPreview([])}}/><span>Показывать ответы</span></label>}
-            {boardAiDetected&&<div className="board-ai-detected">Распознано: <b>{boardAiDetected}</b></div>}
-            {!boardAiPreview.length?<div className="board-ai-empty"><Icon name="robot" size={30}/><b>Что подготовить?</b><span>Выберите тип материала и нажмите «Сгенерировать».</span></div>:<div className="board-ai-preview"><strong>Предпросмотр</strong><ol>{boardAiPreview.map((x,i)=><li key={`${i}-${x}`}>{x}</li>)}</ol></div>}
-            <footer><button className="secondary" disabled={boardAiTopic.trim().length<2||boardAiGenerating} onClick={generateBoardAi}>{boardAiGenerating?"Проверяем…":boardAiPreview.length?"Сгенерировать заново":"Сгенерировать"}</button><button className="primary" disabled={!boardAiPreview.length||!canEdit||boardAiGenerating} onClick={insertBoardAi}>Добавить на доску</button></footer>
+            <div className="board-ai-types" aria-label="Формат учебного материала">
+              {([["assignment","Задание"],["quiz","Проверочная"],["flashcards","Карточки"]] as const).map(([kind,label])=><button type="button" key={kind} aria-pressed={boardAiTool===kind} className={boardAiTool===kind?"active":""} onClick={()=>{discardAiDraft();setBoardAiTool(kind)}}>{label}</button>)}
+            </div>
+            <label className="board-ai-field"><span>Предмет</span><select value={boardAiSubject} onChange={e=>{discardAiDraft();setBoardAiSubject(e.target.value)}}><option value="">Определить по теме</option>{LEKTRUS_SCHOOL_SUBJECTS.map(name=><option key={name} value={name}>{name}</option>)}</select></label>
+            <label className="board-ai-field"><span>Тема или запрос</span><input value={boardAiTopic} onChange={e=>{discardAiDraft();setBoardAiTopic(e.target.value)}} placeholder={aiTopicPlaceholder(boardAiSubject)}/><small>Параметры, явно указанные в запросе (класс, предмет, формат, количество), имеют приоритет.</small></label>
+            <div className="board-ai-options"><label><span>Уровень</span><select value={boardAiLevel} onChange={e=>{discardAiDraft();setBoardAiLevel(e.target.value as CurriculumAiLevel)}}><option value="easy">Базовый</option><option value="medium">Средний</option><option value="hard">Углублённый</option></select></label><label><span>Количество</span><select value={boardAiCount} onChange={e=>{discardAiDraft();setBoardAiCount(Number(e.target.value))}}>{Array.from({length:15},(_,index)=>index+1).map(count=><option key={count} value={count}>{count}</option>)}</select></label></div>
+            {boardAiError&&!boardAiDraft&&<p role="alert" className="board-ai-draft-warning">{boardAiError}</p>}
+            {boardAiGenerating?<div className="board-ai-empty" role="status"><Icon name="robot" size={30}/><b>Готовим черновик…</b><span>Генерация выполняется на устройстве.</span><button type="button" onClick={discardAiDraft}>Отменить</button></div>:boardAiDraft?<BoardAiDraftPreview draft={boardAiDraft} error={boardAiError} onEditItem={(index,value)=>editAiDraft("items",index,value)} onEditAnswer={(index,value)=>editAiDraft("answers",index,value)} onToggleAnswers={includeAnswers=>{setBoardAiError("");setBoardAiDraft(draft=>draft?{...draft,includeAnswers}:null)}} onInsert={insertBoardAi} onDiscard={discardAiDraft} disabled={!canEdit||!canCreateAssignments||boardAssistantBusy}/>:<div className="board-ai-empty"><Icon name="robot" size={30}/><b>Что подготовить?</b><span>Укажите тему, выберите формат и создайте черновик.</span></div>}
+            <footer><button className="secondary" disabled={boardAiTopic.trim().length<2||boardAiGenerating||boardAssistantBusy} onClick={()=>void generateBoardAi()}>{boardAiDraft?"Сгенерировать заново":"Сгенерировать"}</button></footer>
             </>}
             </>}
           </section>

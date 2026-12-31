@@ -7628,6 +7628,37 @@ option{background:#fff;color:#343741}
 .board-ai-local-note{color:var(--lt-muted,#72819a);font-size:10px;line-height:1.4}
 @media(max-width:620px){.board-ai-panel.has-assistant{max-height:84dvh}.board-ai-assistant{min-height:280px}.board-ai-chat-log{min-height:180px;max-height:42dvh}.board-ai-chat-compose button{padding:0 10px}}
 
+/* Keep the real assistant usable in a small viewport, including the on-screen
+   keyboard. The entire dialog scrolls instead of clipping the form below a
+   fixed-height log; desktop retains its compact centered presentation. */
+.board-ai-overlay{box-sizing:border-box;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));overflow:hidden}
+.board-ai-panel,.board-ai-panel.has-assistant{box-sizing:border-box;max-width:100%;min-width:0;max-height:100%;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;scroll-padding:12px}
+.board-ai-panel.has-assistant{flex:0 1 auto}
+.board-ai-panel>*{min-width:0;flex-shrink:0}
+.board-ai-panel>header>button{flex:0 0 44px;width:44px;height:44px}
+.board-ai-title{min-width:0;overflow-wrap:anywhere}
+.board-ai-title>svg{flex-shrink:0}
+.board-ai-mode-tabs button{min-height:44px;min-width:0;padding:5px 6px;overflow-wrap:anywhere}
+.board-ai-assistant{min-height:0;min-width:0;display:grid;gap:10px}
+.board-ai-chat-log{min-height:120px;max-height:min(42dvh,420px);min-width:0;overscroll-behavior:contain}
+.board-ai-chat-message{box-sizing:border-box;min-width:0}
+.board-ai-chat-compose input,.board-ai-field :is(input,select),.board-ai-options select{min-height:44px;font-size:16px}
+.board-ai-chat-compose button,.board-ai-suggestions button,.board-ai-panel>footer button{min-height:44px}
+.board-ai-types button{height:auto;min-height:44px;padding:5px;overflow-wrap:anywhere;min-width:0}
+.board-ai-suggestions button{text-align:start;white-space:normal;overflow-wrap:anywhere;max-width:100%;font-size:12px}
+.board-ai-local-note{font-size:12px}
+.board-ai-panel>footer{flex-wrap:wrap}
+.board-ai-panel>footer button{height:auto;max-width:100%;overflow-wrap:anywhere}
+.board-ai-panel :is(textarea,summary):focus-visible{outline:2px solid var(--lt-focus,#6582ed);outline-offset:2px}
+@media(max-width:620px){
+  .board-ai-panel,.board-ai-panel.has-assistant{width:100%;max-height:100%;padding:12px}
+  .board-ai-chat-log{min-height:100px;max-height:min(40dvh,300px)}
+}
+@media(max-height:460px){
+  .board-ai-overlay{align-items:center}
+  .board-ai-chat-log{min-height:84px;max-height:180px}
+}
+
 /* Keep selection controls out of the assistant's modal chat while it is active. */
 .workspace.board-ai-open :is(.selection-toolbar-screen,.lectris-quick-properties,.lectris-object-inspector){display:none!important}
 
@@ -8815,3 +8846,4 @@ html body .app.viewer-mode .workspace .board-controls{left:calc(12px + var(--lek
 .topbar-more-popover .legacy-draft-action [data-legacy-retained-recovery]{display:grid;gap:6px;overflow-wrap:anywhere;padding:8px;font-size:13px}
 
 [data-board-authority="vnext"] .offline-banner{position:fixed;top:60px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;pointer-events:none;border-radius:10px}
+.board-ai-plan-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding:6px 0}.board-ai-plan-actions button{min-height:36px;flex:0 1 auto}
