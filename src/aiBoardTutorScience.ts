@@ -112,6 +112,11 @@ const equations: Equation[] = [
   [[['CaCO3',1,{Ca:1,C:1,O:3}],['HCl',2,{H:1,Cl:1}]],[['CaCl2',1,{Ca:1,Cl:2}],['CO2',1,{C:1,O:2}],['H2O',1,{H:2,O:1}]]],
   [[['Na2CO3',1,{Na:2,C:1,O:3}],['CaCl2',1,{Ca:1,Cl:2}]],[['CaCO3',1,{Ca:1,C:1,O:3}],['NaCl',2,{Na:1,Cl:1}]]],
   [[['KOH',1,{K:1,O:1,H:1}],['HCl',1,{H:1,Cl:1}]],[['KCl',1,{K:1,Cl:1}],['H2O',1,{H:2,O:1}]]],
+  [[['Mg(OH)2',1,{Mg:1,O:2,H:2}],['HCl',2,{H:1,Cl:1}]],[['MgCl2',1,{Mg:1,Cl:2}],['H2O',2,{H:2,O:1}]]],
+  [[['Ca(OH)2',1,{Ca:1,O:2,H:2}],['CO2',1,{C:1,O:2}]],[['CaCO3',1,{Ca:1,C:1,O:3}],['H2O',1,{H:2,O:1}]]],
+  [[['Na2CO3',1,{Na:2,C:1,O:3}],['HCl',2,{H:1,Cl:1}]],[['NaCl',2,{Na:1,Cl:1}],['CO2',1,{C:1,O:2}],['H2O',1,{H:2,O:1}]]],
+  [[['NaHCO3',1,{Na:1,H:1,C:1,O:3}],['CH3COOH',1,{C:2,H:4,O:2}]],[['CH3COONa',1,{C:2,H:3,O:2,Na:1}],['CO2',1,{C:1,O:2}],['H2O',1,{H:2,O:1}]]],
+  [[['CaCl2',1,{Ca:1,Cl:2}],['K2CO3',1,{K:2,C:1,O:3}]],[['CaCO3',1,{Ca:1,C:1,O:3}],['KCl',2,{K:1,Cl:1}]]],
 ];
 const subscript = '₀₁₂₃₄₅₆₇₈₉';
 function total(species: Species[], atom: string) { return species.reduce((sum,[,n,atoms]) => sum+n*(atoms[atom] || 0),0); }
@@ -263,8 +268,113 @@ function solveNormalGas(prompt:string): TutorSolution|null {
   return null;
 }
 
+const gravity=q('ускорение свободного падения','g',['g'],'м/с²',{'м/с²':1,'Н/кг':1},true);
+const specificHeat=q('удельная теплоёмкость','c',[],'Дж/(кг·°C)',{
+  'Дж/(кг·°C)':1,'Дж/(кг·°С)':1,'Дж/(кг·К)':1,'кДж/(кг·°C)':1000,'кДж/(кг·°С)':1000,'кДж/(кг·К)':1000,
+},true);
+const temperatureChange=q('изменение температуры','ΔT',[],'°C',{'°C':1,'°С':1,'К':1});
+const displacedVolume=q('объём вытесненной жидкости','V',[],'м³',volume.units);
+const initialSpeed=q('начальная скорость','v₀',[],'м/с',speed.units);
+const depth=q('глубина','h',[],'м',distance.units);
+const height=q('высота','h',[],'м',distance.units);
+const answerBound=(v:number)=>Number.isFinite(v)&&v>=0&&v<=1e12&&(v===0||v>=1e-12);
+type Calculation = {pattern:RegExp; title:string; variables:Quantity[]; expression:string; law:string; output:string; unit:string; calculate:(...values:number[])=>number};
+// Closed sentence forms: the assumptions in each formula (fully submerged,
+// hydrostatic gauge pressure, constant co-directed acceleration) are in the text.
+const extendedPhysics: Calculation[] = [
+  {pattern:/^Нагревают (.+?) воды \(удельная тепло[её]мкость c = (.+?)\) на (.+?)\. Найди количество теплоты$/iu,
+    title:'Количество теплоты при нагревании',variables:[mass,specificHeat,temperatureChange],expression:'Q = mcΔT',law:'Для нагревания без фазового перехода при заданной удельной теплоёмкости умножаем массу на теплоёмкость и изменение температуры. Это школьная формула для сообщённого воде тепла, без учёта потерь.',output:'Q',unit:'Дж',calculate:(m,c,dt)=>m*c*dt},
+  {pattern:/^Найди количество теплоты при нагревании без фазового перехода: масса (.+?); удельная тепло[её]мкость (.+?); изменение температуры (.+?)$/iu,
+    title:'Количество теплоты при нагревании',variables:[mass,specificHeat,temperatureChange],expression:'Q = mcΔT',law:'В отсутствие фазового перехода определяем теплоту через массу, заданную удельную теплоёмкость и повышение температуры.',output:'Q',unit:'Дж',calculate:(m,c,dt)=>m*c*dt},
+  {pattern:/^Найди количество выделившейся теплоты при охлаждении без фазового перехода: масса (.+?); удельная тепло[её]мкость (.+?); понижение температуры на (.+?)$/iu,
+    title:'Количество теплоты при охлаждении',variables:[mass,specificHeat,temperatureChange],expression:'Q = mc|ΔT|',law:'Вычисляем положительный модуль теплоты, отданной телом при понижении температуры; фазовый переход исключён условием.',output:'Q',unit:'Дж',calculate:(m,c,dt)=>m*c*dt},
+  {pattern:/^Тело полностью погружено в (?:воду|жидкость) \(ρ = (.+?)\), его объ[её]м (.+?)\. Прими g = (.+?)\. Найди выталкивающую силу$/iu,
+    title:'Закон Архимеда',variables:[density,displacedVolume,gravity],expression:'Fₐ = ρVg',law:'При полном погружении вытесненный объём равен объёму тела. В жидкости заданной плотности выталкивающая сила равна весу вытесненной жидкости.',output:'Fₐ',unit:'Н',calculate:(rho,V,g)=>rho*V*g},
+  {pattern:/^Найди силу Архимеда: плотность жидкости (.+?); объ[её]м вытесненной жидкости (.+?); g = (.+?)$/iu,
+    title:'Закон Архимеда',variables:[density,displacedVolume,gravity],expression:'Fₐ = ρVg',law:'Выталкивающая сила равна весу вытесненной жидкости; используем указанный именно вытесненный объём и плотность.',output:'Fₐ',unit:'Н',calculate:(rho,V,g)=>rho*V*g},
+  {pattern:/^Найди гидростатическое давление: плотность покоящейся однородной жидкости (.+?); глубина (.+?); g = (.+?)$/iu,
+    title:'Гидростатическое давление',variables:[density,depth,gravity],expression:'p = ρhg',law:'В покоящейся однородной жидкости давление столба относительно свободной поверхности равно произведению плотности, глубины и ускорения свободного падения. Внешнее давление не прибавляем.',output:'p',unit:'Па',calculate:(rho,h,g)=>rho*h*g},
+  {pattern:/^Каково гидростатическое давление (?:воды|жидкости) на глубине (.+?), если (?:е[её] )?плотность (.+?), g = (.+?)$/iu,
+    title:'Гидростатическое давление',variables:[depth,density,gravity],expression:'p = hρg',law:'Гидростатическое давление столба жидкости определяется глубиной, плотностью жидкости и ускорением свободного падения. Ищем добавочное давление столба, не абсолютное.',output:'p',unit:'Па',calculate:(h,rho,g)=>h*rho*g},
+  {pattern:/^Тело начинает движение из состояния покоя и движется прямолинейно с постоянным ускорением (.+?) в течение (.+?)\. Какой путь оно пройд[её]т$/iu,
+    title:'Равноускоренное движение из покоя',variables:[acceleration,time],expression:'s = at²/2',law:'Из условия начальная скорость нулевая. При движении из покоя с постоянным ускорением путь равен произведению ускорения и квадрата времени, делённому на два.',output:'s',unit:'м',calculate:(a,t)=>a*t*t/2},
+  {pattern:/^Найди конечную скорость при прямолинейном равноускоренном движении: начальная скорость (.+?); ускорение по направлению движения (.+?); время (.+?)$/iu,
+    title:'Конечная скорость',variables:[initialSpeed,acceleration,time],expression:'v = v₀ + at',law:'Ускорение постоянно и направлено по начальной скорости; прибавляем изменение скорости at к начальной скорости.',output:'v',unit:'м/с',calculate:(v,a,t)=>v+a*t},
+  {pattern:/^Найди путь при прямолинейном равноускоренном движении: начальная скорость (.+?); ускорение по направлению движения (.+?); время (.+?)$/iu,
+    title:'Путь при равноускоренном движении',variables:[initialSpeed,acceleration,time],expression:'s = v₀t + at²/2',law:'Начальная скорость и постоянное ускорение сонаправлены; разворота нет, поэтому путь равен перемещению по направлению движения.',output:'s',unit:'м',calculate:(v,a,t)=>v*t+a*t*t/2},
+  {pattern:/^Тело массой (.+?) движется со скоростью (.+?)\. Найди его кинетическую энергию$/iu,
+    title:'Кинетическая энергия',variables:[mass,speed],expression:'Eₖ = mv²/2',law:'Кинетическая энергия тела в классической нерелятивистской механике пропорциональна массе и квадрату скорости. Используем только обычные школьные скорости.',output:'Eₖ',unit:'Дж',calculate:(m,v)=>v<=10000?m*v*v/2:NaN},
+  {pattern:/^Тело массой (.+?) подняли на высоту (.+?)\. Прими g = (.+?)\. Найди его потенциальную энергию относительно выбранного нулевого уровня$/iu,
+    title:'Потенциальная энергия',variables:[mass,height,gravity],expression:'Eₚ = mhg',law:'В приближении постоянного g около поверхности Земли энергия относительно выбранного нулевого уровня равна произведению массы, высоты и g.',output:'Eₚ',unit:'Дж',calculate:(m,h,g)=>m*h*g},
+];
+function solveExtendedPhysics(prompt:string):TutorSolution|null {
+  for(const entry of extendedPhysics){
+    const match=prompt.match(entry.pattern);
+    if(!match)continue;
+    const inputs=entry.variables.map((spec,i)=>reading(match[i+1],spec));
+    if(inputs.some(r=>r===null))return null;
+    const values=inputs.map(r=>r!.value);
+    const answer=entry.calculate(...values);
+    if(!answerBound(answer))return null;
+    let substitution=entry.expression.split(' = ')[1];
+    for (const [i,spec] of entry.variables.entries()) substitution=substitution.replaceAll(spec.symbol,`(${numberText(values[i])})`);
+    const steps=[{text:entry.expression,why:entry.law}, ...entry.variables.map((spec,i)=>({text:`${spec.symbol} ${approximate(values[i])} ${numberText(values[i])} ${spec.unit}`,why:`В подстановке используем ${spec.name} в согласованных единицах.`})),
+      {text:`${entry.output} = ${substitution} ${approximate(answer)} ${numberText(answer)} ${entry.unit}`,why:'Подставляем указанные величины в формулу и выполняем арифметические действия.'}];
+    return {subject:'Физика',title:entry.title,steps,answer:`${entry.output} ${approximate(answer)} ${numberText(answer)} ${entry.unit}`};
+  }
+  return null;
+}
+
+function solveSubstanceAmount(prompt:string):TutorSolution|null {
+  const match=prompt.match(/^(?:Найди|Вычисли|Определи)(?:те)? количество вещества ([A-Za-z0-9₀-₉()]+) массой (.+?)$/iu);
+  if(!match)return null;
+  const substance=formulaMass(match[1]),m=reading(match[2],chemMass);
+  if(!substance||!m)return null;
+  const n=m.value/substance.mass;
+  if(!answerBound(n))return null;
+  return {subject:'Химия',title:'Количество вещества по формуле',steps:[
+    {text:substance.reference,why:'Используем округлённые школьные относительные атомные массы элементов.'},
+    {text:`M(${substance.formula}) = ${substance.summands} ≈ ${numberText(substance.mass)} г/моль`,why:'Складываем произведения атомных масс на числа атомов.'},
+    {text:`n = m / M ≈ ${numberText(m.value)} / ${numberText(substance.mass)} ≈ ${numberText(n)} моль`,why:'Разделим массу вещества в граммах на молярную массу в граммах на моль.'},
+  ],answer:`n ≈ ${numberText(n)} моль`};
+}
+const solutionVolume=q('объём раствора','V',[],'л',gasVolume.units,true);
+function solveConcentration(prompt:string):TutorSolution|null {
+  const labelled=prompt.match(/^Найди(?:те)? молярную концентрацию раствора (NaCl|KCl|C6H12O6|C₆H₁₂O₆|C12H22O11|C₁₂H₂₂O₁₁): количество раствор[её]нного вещества (.+?); объ[её]м раствора (.+?)$/u);
+  const sentence=prompt.match(/^В (.+?) раствора содержится (.+?) (поваренной соли|хлорида натрия|хлорида калия|глюкозы|сахарозы)\. Найди(?:те)? молярную концентрацию (соли|раствор[её]нного вещества|глюкозы|сахарозы|хлорида натрия|хлорида калия)$/iu);
+  if(!labelled&&!sentence)return null;
+  if(sentence){
+    const source=sentence[3].toLowerCase(), target=sentence[4].toLowerCase().replace(/ё/g,'е');
+    const sourceCompound=source==='поваренной соли'?'хлорида натрия':source;
+    if(target!=='растворенного вещества' && target!==sourceCompound && !(target==='соли' && ['хлорида натрия','хлорида калия'].includes(sourceCompound)))return null;
+  }
+  const n=reading(labelled?labelled[2]:sentence![2],amount),V=reading(labelled?labelled[3]:sentence![1],solutionVolume);
+  if(!n||!V)return null;
+  const c=n.value/V.value;
+  if(!answerBound(c))return null;
+  return {subject:'Химия',title:'Молярная концентрация',steps:[
+    {text:'c = n / V',why:'Молярная концентрация равна количеству растворённого вещества на единицу объёма именно готового раствора, не растворителя.'},
+    {text:`n = ${numberText(n.value)} моль; V = ${numberText(V.value)} л`,why:'Выражаем количество вещества в молях, а объём готового раствора в литрах.'},
+    {text:`c = ${numberText(n.value)} / ${numberText(V.value)} ${approximate(c)} ${numberText(c)} моль/л`,why:'Выполняем деление на ненулевой объём раствора.'},
+  ],answer:`c ${approximate(c)} ${numberText(c)} моль/л`};
+}
+function solveParticleCount(prompt:string):TutorSolution|null {
+  const match=prompt.match(/^Сколько структурных частиц содержится в (.+?) вещества\? Используй N(?:ₐ|_A) = (6[,.]02(?:2(?:14076)?)?)\s*[·×]\s*10²³ моль⁻¹$/u);
+  if(!match)return null;
+  const n=reading(match[1],amount);
+  if(!n)return null;
+  const givenConstant=Number(match[2].replace(',','.'));
+  const factor=givenConstant*n.value;
+  if(!Number.isFinite(factor)||factor>1e10||(factor!==0&&factor<1e-10))return null;
+  return {subject:'Химия',title:'Число структурных частиц',steps:[
+    {text:'N = nNₐ',why:'По определению количества вещества число структурных частиц равно количеству вещества, умноженному на постоянную Авогадро.'},
+    {text:`Nₐ = ${numberText(givenConstant)}·10²³ моль⁻¹; n = ${numberText(n.value)} моль`,why:'Используем именно указанное в условии значение постоянной, количество в молях.'},
+    {text:`N ≈ ${numberText(factor)}·10²³ частиц`,why:'Умножаем числовые коэффициенты; множитель 10²³ сохраняется. Ответ дан в школьном приближении.'},
+  ],answer:`N ≈ ${numberText(factor)}·10²³ частиц`};
+}
+
 export function solveScienceTutor(prompt: string): TutorSolution | null {
   if (typeof prompt !== 'string' || prompt.length > 320 || /[\r\n\x00-\x1f]/u.test(prompt)) return null;
   const normalized = prompt.trim().replace(/^(?:реши|решите)\s*:\s*/iu,'').replace(/[.?]$/u,'').trim();
-  return solveRelation(rewriteWordProblem(normalized)) ?? solveSaltFraction(normalized) ?? solveFormulaMass(normalized) ?? solveNormalGas(normalized) ?? solveEquation(normalized);
+  return solveRelation(rewriteWordProblem(normalized)) ?? solveExtendedPhysics(normalized) ?? solveSaltFraction(normalized) ?? solveFormulaMass(normalized) ?? solveSubstanceAmount(normalized) ?? solveConcentration(normalized) ?? solveParticleCount(normalized) ?? solveNormalGas(normalized) ?? solveEquation(normalized);
 }

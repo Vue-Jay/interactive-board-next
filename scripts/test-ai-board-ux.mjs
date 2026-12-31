@@ -83,6 +83,8 @@ try{
     const studyBefore=await evalJs("document.querySelectorAll('.board-object').length");
     await send("Реши 2x + 3 = 11","x = 4");
     await send("Поясни шаг 1","Почему:");
+    await send("Подскажи, как решить 2x + 3 = 11","Подсказка (без ответа)");
+    await send("Мой ответ: 4","Верно!");
     await send("Объясни правило -тся и -ться","учится");
     await send("Найди силу тока: напряжение 12 В, сопротивление 4 Ом.","I = 3 А");
     await send("Вычисли молярную массу NaCl","58,5 г/моль");

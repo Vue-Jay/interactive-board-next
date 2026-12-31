@@ -23,7 +23,25 @@ const words: Record<string,{word:string;rule:string;check:string}> = {
   'ч_шка':{word:'чашка',rule:'ЧА–ЩА',check:'Сочетание ча пишется с а.'},
   'щ_ка':{word:'щука',rule:'ЧУ–ЩУ',check:'Сочетание щу пишется с у.'},
 };
+// Examples from the local exercise bank (plus finite school examples).
+// Match the complete sentence, never infer arbitrary syntactic roles by regex.
+const sentenceBank: Record<string,{bases:string; explanation:string; kind:string}> = {
+ 'вечером тихо светились окна':{bases:'окна светились',explanation:'Окна — подлежащее (что?), светились — сказуемое (что делали?); вечером и тихо — обстоятельства.',kind:'Простое двусоставное предложение.'},
+ 'юный исследователь записал наблюдение':{bases:'исследователь записал',explanation:'Исследователь — подлежащее (кто?), записал — сказуемое (что сделал?). Юный — определение, наблюдение — дополнение.',kind:'Простое двусоставное предложение.'},
+ 'после уроков ребята быстро вернулись домой':{bases:'ребята вернулись',explanation:'Ребята — подлежащее, вернулись — сказуемое. После уроков, быстро, домой — обстоятельства.',kind:'Простое двусоставное предложение.'},
+ 'солнце скрылось за тучами, и начался дождь':{bases:'солнце скрылось; дождь начался',explanation:'Солнце и дождь — подлежащие, скрылось и начался — сказуемые.',kind:'Сложносочинённое предложение; между частями ставится запятая.'},
+ 'мы вернулись домой, потому что началась гроза':{bases:'мы вернулись; гроза началась',explanation:'Мы и гроза — подлежащие, вернулись и началась — сказуемые.',kind:'Сложноподчинённое предложение с придаточным причины.'},
+ 'когда рассвело, мы вышли из дома':{bases:'рассвело; мы вышли',explanation:'В первой части рассвело — главный член односоставного безличного предложения. Во второй мы — подлежащее, вышли — сказуемое.',kind:'Сложноподчинённое предложение с придаточным времени.'},
+ 'мальчик читает книгу':{bases:'мальчик читает',explanation:'Мальчик — подлежащее, читает — сказуемое, книгу — дополнение.',kind:'Простое двусоставное предложение.'},
+ 'дети играют во дворе':{bases:'дети играют',explanation:'Дети — подлежащее, играют — сказуемое, во дворе — обстоятельство места.',kind:'Простое двусоставное предложение.'},
+};
+function sentenceSolution(prompt:string):TutorSolution|null {
+ const match=prompt.match(/^(?:найди(?:те)? (?:грамматическ[а-яё]* основ[а-яё]*|главные члены)|определи(?:те)? подлежащее и сказуемое|разбери(?:те)? предложение по членам)(?: в предложении)?\s*[: ]+\s*[«"]?(.+?)[»"]?(?:, определи, простое ли оно и двусоставное ли)?[.!?]?$/iu);
+ if(!match)return null;const sentence=match[1].replace(/[»".!?]+$/u,'').trim().toLowerCase().replace(/\s+/gu,' ');const data=sentenceBank[sentence];if(!Object.hasOwn(sentenceBank,sentence)||!data)return null;
+ return {subject:'Русский язык',title:'Грамматическая основа предложения',steps:[{text:data.explanation,why:'Найди главные члены по смыслу и грамматической связи, а не только по порядку слов.'},{text:data.kind,why:'Количество грамматических основ и виды связи определяют тип предложения.'}],answer:data.bases};
+}
 export function solveRussianTutor(prompt: string): TutorSolution | null {
+  const parsedSentence=sentenceSolution(prompt.trim().replace(/^пожалуйста[,\s]+/iu,''));if(parsedSentence)return parsedSentence;
   const normalized=prompt.trim().replace(/^пожалуйста[,\s]+/iu,'').replace(/[.!?]+$/u,'').trim();
   const topic=normalized.replace(/^(?:объясни(?:те)?(?:\s+правило)?|что такое|расскажи о|поясни(?:те)?|правило|чем отличаются|как правильно)\s*[: ]+\s*/iu,'');
   for(const rule of rules){if(rule.aliases.test(topic)) return {subject:'Русский язык',title:rule.title,steps:rule.steps,answer:rule.answer};}

@@ -230,11 +230,128 @@ function geometry(s:string):TutorSolution|null {
   return null;
 }
 
+
+/** A deliberately narrow linear-system grammar, without evaluating JavaScript
+ * or trying to infer missing equations. All coefficient operations are exact. */
+function linearSide(source:string):[Fraction,Fraction,Fraction] {
+  if(/\d\s+\d/.test(source)) throw Error('adjacent numbers');
+  const compact=source.replace(/\s+/g,'').replace(/х/g,'x').replace(/у/g,'y').replace(/[×·]/g,'*');
+  const pattern=/([+-]?)(?:(\d{1,12}(?:[.,]\d{1,12})?(?:\/\d{1,12}(?:[.,]\d{1,12})?)?)(\*)?([xy])?|([xy]))/y;
+  let i=0;
+  const terms:[Fraction,Fraction,Fraction]=[zero,zero,zero];
+  while(i<compact.length) {
+    pattern.lastIndex=i;
+    const m=pattern.exec(compact);
+    if(!m||i>0&&!m[1]) throw Error('linear system term');
+    const variable=m[4]||m[5];
+    if(m[3]&&!variable||variable&&m[2]?.includes('/')&&!m[3]) throw Error('ambiguous linear coefficient');
+    const [n,d]=m[2]?.split('/')||['1'];
+    let coefficient=d?div(number(n),number(d)):number(n);
+    if(m[1]==='-')coefficient=neg(coefficient);
+    const index=variable==='x'?1:variable==='y'?2:0;
+    terms[index]=add(terms[index],coefficient);
+    i=pattern.lastIndex;
+  }
+  if(!i) throw Error('empty side');
+  return terms;
+}
+function system(s:string):TutorSolution|null {
+  const match=s.match(/^(?:реши(?:те)? (?:систему(?: уравнений)?|систему линейных уравнений)|решение системы(?: уравнений)?)\s*:?\s+([^;{}\n]+)[;\n]\s*([^;{}\n]+)$/);
+  if(!match)return null;
+  const row=(text:string):[Fraction,Fraction,Fraction]=>{
+    const sides=text.split('=');
+    if(sides.length!==2)throw Error('system equality');
+    const l=linearSide(sides[0]),r=linearSide(sides[1]);
+    return [sub(l[1],r[1]),sub(l[2],r[2]),sub(r[0],l[0])];
+  };
+  if(!/[xх]/.test(match[1]+match[2])||!/[yу]/.test(match[1]+match[2]))throw Error('two variables expected');
+  const [a,b,c]=row(match[1]),[d,e,f]=row(match[2]);
+  const det=sub(mul(a,e),mul(b,d)),dx=sub(mul(c,e),mul(b,f)),dy=sub(mul(a,f),mul(c,d));
+  const canonical=(u:Fraction,v:Fraction,w:Fraction)=>'('+fmt(u)+')x + ('+fmt(v)+')y = '+fmt(w);
+  const steps=[step(canonical(a,b,c)+'; '+canonical(d,e,f),'Приводим два уравнения к виду ax + by = c и dx + ey = f.'),
+    step('Δ = ('+fmt(a)+') · ('+fmt(e)+') − ('+fmt(b)+') · ('+fmt(d)+') = '+fmt(det),'Находим определитель системы: Δ = ae − bd.'),
+    step('Δx = ce − bf = '+fmt(dx)+'; Δy = af − cd = '+fmt(dy),'Заменяем соответствующий столбец коэффициентов столбцом свободных членов.')];
+  if(det.n===0n){
+    const impossible=(a.n===0n&&b.n===0n&&c.n!==0n)||(d.n===0n&&e.n===0n&&f.n!==0n)||dx.n!==0n||dy.n!==0n;
+    const answer=impossible?'Нет решений':'Бесконечно много решений';
+    return solution('Система линейных уравнений',[...steps,step(answer,impossible?'Получили противоречие: либо нулевое равенство с ненулевой правой частью, либо несовместимые уравнения.':'Определитель равен нулю, а уравнения совместны и не определяют единственную пару (x, y).')],answer);
+  }
+  const x=div(dx,det),y=div(dy,det),answer='x = '+fmt(x)+'; y = '+fmt(y);
+  return solution('Система линейных уравнений',[...steps,step(answer,'Делим определители Δx и Δy на ненулевой Δ (правило Крамера).'),step(fmt(add(mul(a,x),mul(b,y)))+' = '+fmt(c)+'; '+fmt(add(mul(d,x),mul(e,y)))+' = '+fmt(f),'Подставляем найденные значения в обе приведённые строки системы: оба равенства выполняются.')],answer);
+}
+function proportion(s:string):TutorSolution|null {
+  const numberPattern='(?:-?\\d{1,12}(?:[.,]\\d{1,12})?|[xх])';
+  const m=s.match(new RegExp('^(?:реши(?:те)? пропорцию|найди(?:те)? неизвестный член пропорции)\\s*:?\\s+('+numberPattern+')\\s*[:/]\\s*('+numberPattern+')\\s*=\\s*('+numberPattern+')\\s*[:/]\\s*('+numberPattern+')$'));
+  if(!m)return null;
+  const terms=m.slice(1).map(v=>/^[xх]$/.test(v)?null:signedNumber(v));
+  const index=terms.findIndex(v=>v===null);
+  if(index<0||terms.filter(v=>v===null).length!==1||terms.some(v=>v!==null&&v.n===0n))return null;
+  const pairs=[3,2,1,0];
+  const known=terms[pairs[index]]!;
+  const opposite=index===0||index===3?[terms[1]!,terms[2]!]:[terms[0]!,terms[3]!];
+  const product=mul(...opposite as [Fraction,Fraction]),x=div(product,known);
+  return solution('Пропорция',[step(m[1]+' · '+m[4]+' = '+m[2]+' · '+m[3],'В верной пропорции произведение крайних членов равно произведению средних. Знаменатели должны быть ненулевыми.'),step('('+fmt(known)+')x = '+fmt(product),'Вычисляем произведение известных членов.'),step('x = ('+fmt(product)+') / ('+fmt(known)+') = '+fmt(x),'Делим на ненулевой множитель при неизвестном; найденное значение ненулевое.')],'x = '+fmt(x));
+}
+function wordProblem(s:string):TutorSolution|null {
+  const num='(\\d{1,12}(?:[.,]\\d{1,12})?)';
+  const integer='(\\d{1,12})';
+  const rub='(?:руб(?:\\.|лей|ля|ль)?|₽)';
+  const item='(?:тетрад(?:ь|и|ей)|карандаш(?:а|ей)?|руч(?:ка|ки|ек)|книг(?:а|и)?|яблок(?:о|а)?)';
+  const valueOf=(m:RegExpMatchArray,i:number)=>number(m[i]);
+  let m=s.match(new RegExp('^(?:найди(?:те)?|вычисли(?:те)?|сколько составляет)\\s+'+integer+'\\s*/\\s*'+integer+'\\s+от\\s+'+num+'$'));
+  if(m){
+    const fraction=frac(BigInt(m[1]),BigInt(m[2])),whole=valueOf(m,3),part=mul(fraction,whole);
+    return solution('Дробь от числа',[step('Доля = '+fmt(fraction),'Обыкновенная дробь показывает, сколько равных долей берём из целого.'),step(fmt(whole)+' · ('+fmt(fraction)+') = '+fmt(part),'Чтобы найти дробь от числа, умножаем целое на дробь.')],fmt(part));
+  }
+  m=s.match(new RegExp('^найди(?:те)? число,?\\s+'+num+'\\s*% которого (?:равны|составляют)\\s+'+num+'$'));
+  if(m){
+    const ratio=div(valueOf(m,1),frac(100n)),part=valueOf(m,2);
+    if(ratio.n===0n)return null;
+    const result=div(part,ratio);
+    return solution('Число по его проценту',[step(m[1]+'% = '+fmt(ratio),'Переводим проценты в обыкновенную дробь.'),step('x · ('+fmt(ratio)+') = '+fmt(part),'Обозначаем исходное число через x.'),step('x = '+fmt(part)+' / ('+fmt(ratio)+') = '+fmt(result),'Делим известную часть на её долю.')],fmt(result));
+  }
+  m=s.match(new RegExp('^в классе\\s+'+integer+'\\s+учеников[,.]\\s*'+integer+'\\s*/\\s*'+integer+'\\s+из них\\s+(девочки|мальчики)[.]\\s*сколько\\s+(девочек|мальчиков)(?:\\s+в классе)?$'));
+  if(m){
+    if((m[4]==='девочки')!==(m[5]==='девочек'))return null;
+    const whole=valueOf(m,1),portion=frac(BigInt(m[2]),BigInt(m[3])),part=mul(whole,portion);
+    if(portion.n>portion.d||whole.n<=0n||part.d!==1n)return null;
+    return solution('Доля от количества',[step('Всего '+fmt(whole)+' учеников; доля — '+fmt(portion),'Известны целое и доля нужной группы.'),step(fmt(whole)+' · ('+fmt(portion)+') = '+fmt(part),'Умножаем общее количество на долю. Количество людей должно быть целым.')],fmt(part));
+  }
+  m=s.match(new RegExp('^(?:купили|покупатель купил)\\s+'+integer+'\\s+'+item+'\\s+по\\s+'+num+'\\s*'+rub+'(?:\\s+(?:за штуку|каждая|каждый))?\\.\\s*сколько заплатили$'));
+  if(m){
+    const count=valueOf(m,1),price=valueOf(m,2),total=mul(count,price);
+    if(count.n<=0n||mul(price,frac(100n)).d!==1n)return null;
+    return solution('Стоимость покупки',[step('Стоимость = количество · цена за единицу','Все купленные предметы стоят одинаково.'),step(fmt(count)+' · ('+fmt(price)+') = '+fmt(total)+' руб.','Умножаем количество предметов на цену одного.')],fmt(total)+' руб.');
+  }
+  m=s.match(new RegExp('^(?:товар стоил|цена товара)\\s+'+num+'\\s*'+rub+'\\.\\s*(?:скидка|на товар сделали скидку)\\s+'+num+'\\s*%\\.\\s*сколько стоит товар(?:\\s+(?:теперь|со скидкой))?$'));
+  if(m){
+    const price=valueOf(m,1),ratio=div(valueOf(m,2),frac(100n));
+    if(ratio.n>ratio.d||mul(price,frac(100n)).d!==1n)return null;
+    const discount=mul(price,ratio),result=sub(price,discount);
+    if(mul(result,frac(100n)).d!==1n)return null;
+    return solution('Цена со скидкой',[step('Скидка = '+fmt(price)+' · ('+fmt(ratio)+') = '+fmt(discount)+' руб.','Процент скидки — доля первоначальной цены.'),step(fmt(price)+' − '+fmt(discount)+' = '+fmt(result)+' руб.','Вычитаем скидку из первоначальной цены.')],fmt(result)+' руб.');
+  }
+  // Two simultaneous participants are mathematical word problems; one-body kinematics
+  // is deliberately handled by the science module.
+  m=s.match(new RegExp('^из двух городов навстречу друг другу одновременно выехали два автомобиля со скоростями\\s+'+num+'\\s*км/ч\\s+и\\s+'+num+'\\s*км/ч\\.\\s*расстояние между городами\\s+'+num+'\\s*км\\.\\s*через сколько часов они встретятся$'));
+  if(m){
+    const v1=valueOf(m,1),v2=valueOf(m,2),distance=valueOf(m,3),relative=add(v1,v2);
+    if(v1.n<=0n||v2.n<=0n||distance.n<=0n)return null;
+    const time=div(distance,relative);
+    return solution('Встречное движение',[step('v₁ + v₂ = '+fmt(v1)+' + '+fmt(v2)+' = '+fmt(relative)+' км/ч','Движутся одновременно навстречу друг другу; расстояние между ними уменьшается с суммой скоростей.'),step('t = s / (v₁ + v₂) = '+fmt(distance)+' / ('+fmt(relative)+') = '+fmt(time)+' ч','Делим первоначальное расстояние на скорость сближения.')],fmt(time)+' ч');
+  }
+  return null;
+}
+
 /** Deliberately finite exact solver. Unsupported or ambiguous prompts fall through, never guessed. */
 export function solveMathTutor(prompt:string):TutorSolution|null {
-  if(prompt.length>300 || /[\r\n]/.test(prompt)) return null;
+  if(prompt.length>300 || /\r/.test(prompt)) return null;
   try {
     let s=prompt.trim().toLowerCase().replace(/[−–]/g,'-').replace(/[?.!]$/,'').trim();
+    const sys=system(s); if(sys) return sys;
+    if(/\n/.test(s)) return null;
+    const prop=proportion(s); if(prop) return prop;
+    const word=wordProblem(s); if(word) return word;
     const geometric=geometry(s); if(geometric) return geometric;
     // Strictly anchored whole requests; no command or unit may be ignored.
     const num='(-?\\d+(?:[.,]\\d+)?)';
