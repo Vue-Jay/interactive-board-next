@@ -1,3 +1,5 @@
+import BoardNativeDraftAssistant from "./BoardNativeDraftAssistant";
+import {applyNativeDraftCommand,type NativeDraft} from "./aiBoardNativeDraft";
 import {captureTouchTapClock,touchTapWithin,type TouchTapClock} from "./touchTapTiming";
 import {useBoardMotion} from "./useBoardMotion";
 import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector} from "./boardConnectorProjection";
@@ -3073,6 +3075,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const remoteLiveBases=useRef(new Map<string,{item:Item;serialized:string}>());
   const pendingEditorBases=useRef(new Map<string,Item>());
   const modalEditorBase=useRef<Item|null>(null);
+  const aiNativeDraftFence=useRef<{base:Item;epoch:number;id:string}|null>(null);
   const mergeModalPatch=(latest:Item,patch:Partial<Item>)=>{
     if(!canEdit||latest.locked||structurallyLockedForStudent(latest))return latest;
     const base=modalEditorBase.current;
@@ -8369,7 +8372,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if (!canEdit || structurallyLockedForStudent(item)) return;
     if (item.kind !== "formula" || item.locked) return;
     if (editing) finishEdit();
-    modalEditorBase.current=item;
+    aiNativeDraftFence.current=null;modalEditorBase.current=item;
     setScalarModalError(null);
     setSelected(pendingMathItem?.id===item.id?[]:[item.id]);
     setTool("select");
@@ -8404,8 +8407,25 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       return failScalarModal(id,"Изменение не принято локально.");
     return "applied" as const;
   };
+  const nativeDraftTargetCurrent=(id:string,kind:NativeDraft["kind"],base:Item|null)=>{
+    const latest=itemsRef.current.find(item=>item.id===id);
+    const pending=pendingMathItem?.id===id?pendingMathItem:pendingStudyItem?.id===id?pendingStudyItem:null;
+    const rendered=renderedObjectResponseTarget(committedDisplayItems,remoteLiveItems,remoteObjectPoses,id);
+    return !!(canEdit&&!isStudent&&roleCapabilities.canUseTeacherTools&&!demoMode&&membershipCanSend()&&!saveBlocked&&!boardResumePendingRef.current&&!layoutEditing&&!presentation&&
+      !tableSaveInFlight.current&&!checklistSaving.current&&agentEditorEvidence.current.includes(id)&&agentEditorEvidence.current.length===1&&base&&base.id===id&&base.kind===kind&&!base.locked&&
+      (latest?latest.kind===kind&&!latest.locked&&!latest.hidden&&!structurallyLockedForStudent(latest)&&!remoteEditorFor(id)&&!!rendered&&!rendered.locked&&!rendered.hidden&&JSON.stringify(latest)===JSON.stringify(base)&&JSON.stringify(rendered)===JSON.stringify(latest)&&agentSelectionRef.current.length===1&&agentSelectionRef.current[0]===id:
+      !!pending&&pending.kind===kind&&pending===base));
+  };
+  const aiNativeSaveAllowed=(id:string,kind:NativeDraft["kind"])=>{
+    const fence=aiNativeDraftFence.current;
+    if(!fence)return true;
+    if(fence.base===modalEditorBase.current&&fence.id===id&&fence.epoch===membershipWrite.current.epoch&&nativeDraftTargetCurrent(id,kind,fence.base))return true;
+    setNotice("Объект или права изменились после команды помощника. Черновик оставлен открытым.");
+    return false;
+  };
   const submitLegacyFormulaDraft=()=>{
     if(!formulaEditorId||!formulaDraft)return "unchanged" as const;
+    if(!aiNativeSaveAllowed(formulaEditorId,"formula"))return false as const;
     const base=modalEditorBase.current;
     const pending=pendingMathItem?.kind==="formula"&&pendingMathItem.id===formulaEditorId?pendingMathItem:undefined;
     if(!base||base.id!==formulaEditorId||base.kind!=="formula")
@@ -8499,7 +8519,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const committed=itemsRef.current.find(candidate=>candidate.id===item.id);
     if(legacyTableIdentity&&(!committed||committed.kind!=="table"||committed.locked))return;
     if(committed)item=committed;
-    modalEditorBase.current=item;
+    aiNativeDraftFence.current=null;modalEditorBase.current=item;
     const grid=readTableGrid(item);
     if(!grid)return;
     const {tableRows:rows,tableCols:cols,tableCells:cells}=grid;
@@ -8579,6 +8599,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       tableAlign:draft.align,tableStripe:draft.stripe,tableCompact:draft.compact};
   };
   const saveTableEditor = () => {
+    if(tableEditorId&&!aiNativeSaveAllowed(tableEditorId,"table"))return;
     // The role-transition capture owns an open form once its epoch closes.
     // Do not save/close it through a stale event handler before the capture.
     if(!membershipCanSend())return;
@@ -8605,11 +8626,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         "Таблица удалена или заблокирована другим участником. Черновик оставлен открытым."});
       return;
     }
-    commit(itemsRef.current.map(item=>item.id===tableEditorId?mergeModalPatch(item,patch):item));
+    const expected=mergeModalPatch(latest,patch);
+    if(!commit(itemsRef.current.map(item=>item.id===tableEditorId?expected:item))&&JSON.stringify(latest)!==JSON.stringify(expected)){
+      setNotice("Изменение не принято локально. Черновик оставлен открытым.");return;
+    }
+    const applied=itemsRef.current.find(item=>item.id===tableEditorId);
+    if(!applied||Object.keys(patch).some(key=>JSON.stringify(applied[key as keyof Item])!==JSON.stringify(expected[key as keyof Item]))){setNotice("Не удалось подтвердить таблицу локально. Черновик оставлен открытым.");return;}
     setTableModalConflict(null);
     setTableEditorId(null);
     setTableDraft(null);
-    setNotice("Изменения таблицы приняты локально");
+    setNotice(JSON.stringify(latest)===JSON.stringify(expected)?"Таблица не изменена":"Изменения таблицы приняты локально");
   };
 
   const studyDurableItem=(item:Item)=>{
@@ -8663,7 +8689,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!canEdit||!membershipCanSend()||structurallyLockedForStudent(item))return;
     if(item.kind!=="checklist"||item.locked||!canEditChecklist||checklistSaving.current)return;
     {const durable=studyDurableItem(item);if(!durable)return;item=durable;}
-    modalEditorBase.current=item;setStudyModalConflict(null);
+    aiNativeDraftFence.current=null;modalEditorBase.current=item;setStudyModalConflict(null);
     const entries = item.checklistItems?.length ? [...item.checklistItems] : ["Новый пункт"];
     const done = entries.map((_, index) => item.checklistDone?.[index] === true);
     setSelected([item.id]);
@@ -8673,6 +8699,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const saveChecklistEditor = () => {
+    if(checklistEditorId&&!aiNativeSaveAllowed(checklistEditorId,"checklist"))return;
     if(!membershipCanSend())return;
     if(!canEditChecklist){setNotice("Изменять структуру задания может преподаватель");return;}
     if(checklistSaving.current)return;
@@ -8695,11 +8722,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const patch=checklistPatch(checklistDraft,cleanItems,cleanDone,cleanIds);
     if(!original&&!studyModalCanSave(checklistEditorId,patch))return;
     const source=original?[...itemsRef.current,original]:itemsRef.current;
-    commit(source.map(item=>item.id===checklistEditorId?original?{...item,...patch}:mergeModalPatch(item,patch):item));
+    const target=source.find(item=>item.id===checklistEditorId);
+    if(!target)return;
+    const expected=original?{...target,...patch}:mergeModalPatch(target,patch);
+    if(!commit(source.map(item=>item.id===checklistEditorId?expected:item))&&(original||JSON.stringify(target)!==JSON.stringify(expected))){setNotice("Изменение не принято локально. Черновик оставлен открытым.");return;}
+    const applied=itemsRef.current.find(item=>item.id===checklistEditorId);
+    if(!applied||Object.keys(patch).some(key=>JSON.stringify(applied[key as keyof Item])!==JSON.stringify(expected[key as keyof Item]))){setNotice("Изменение не подтверждено локально. Черновик оставлен открытым.");return;}
     if(original){setSelected([original.id]);setPendingStudyItem(null)}
     setChecklistEditorId(null);
     setChecklistDraft(null);
-    setNotice("Чек-лист сохранён");
+    setNotice(!original&&JSON.stringify(target)===JSON.stringify(expected)?"Чек-лист без изменений":"Изменения чек-листа приняты локально");
   };
 
   const addChecklistRow=()=>setChecklistDraft(current=>current&&current.items.length<40?
@@ -8720,7 +8752,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!canEdit||!membershipCanSend()||structurallyLockedForStudent(item))return;
     if(item.kind!=="quiz"||item.locked||!canEditChecklist||checklistSaving.current)return;
     {const durable=studyDurableItem(item);if(!durable)return;item=durable;}
-    modalEditorBase.current=item;setStudyModalConflict(null);
+    aiNativeDraftFence.current=null;modalEditorBase.current=item;setStudyModalConflict(null);
     const options = item.quizOptions?.length ? [...item.quizOptions] : ["Вариант 1", "Вариант 2"];
     setSelected([item.id]);
     setQuizEditorId(item.id);
@@ -8735,6 +8767,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const saveQuizEditor = () => {
+    if(quizEditorId&&!aiNativeSaveAllowed(quizEditorId,"quiz"))return;
     if(!membershipCanSend())return;
     if(checklistSaving.current)return;
     if(!canEditChecklist){setNotice("Изменять структуру задания может преподаватель");return;}
@@ -8748,11 +8781,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const patch=quizPatch(quizDraft);
     if(!original&&!studyModalCanSave(quizEditorId,patch))return;
     const source=original?[...itemsRef.current,original]:itemsRef.current;
-    commit(source.map(item=>item.id===quizEditorId?original?{...item,...patch}:mergeModalPatch(item,patch):item));
+    const target=source.find(item=>item.id===quizEditorId);
+    if(!target)return;
+    const expected=original?{...target,...patch}:mergeModalPatch(target,patch);
+    if(!commit(source.map(item=>item.id===quizEditorId?expected:item))&&(original||JSON.stringify(target)!==JSON.stringify(expected))){setNotice("Изменение не принято локально. Черновик оставлен открытым.");return;}
+    const applied=itemsRef.current.find(item=>item.id===quizEditorId);
+    if(!applied||Object.keys(patch).some(key=>JSON.stringify(applied[key as keyof Item])!==JSON.stringify(expected[key as keyof Item]))){setNotice("Изменение не подтверждено локально. Черновик оставлен открытым.");return;}
     if(original){setSelected([original.id]);setPendingStudyItem(null)}
     setQuizEditorId(null);
     setQuizDraft(null);
-    setNotice("Мини-тест сохранён");
+    setNotice(!original&&JSON.stringify(target)===JSON.stringify(expected)?"Мини-тест без изменений":"Изменения мини-теста приняты локально");
   };
 
   const addQuizOption = () => setQuizDraft((current) => current && current.options.length < 8 ? { ...current, options: [...current.options, ""] } : current);
@@ -8788,13 +8826,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!canEdit||!membershipCanSend()||structurallyLockedForStudent(item))return;
     if(item.kind!=="flashcard"||item.locked||!canEditChecklist||checklistSaving.current)return;
     {const durable=studyDurableItem(item);if(!durable)return;item=durable;}
-    modalEditorBase.current=item;setStudyModalConflict(null);
+    aiNativeDraftFence.current=null;modalEditorBase.current=item;setStudyModalConflict(null);
     setSelected([item.id]);
     setFlashcardEditorId(item.id);
     setFlashcardDraft({ front: item.text || "Вопрос", back: item.flashcardBack ?? "Ответ", fontSize: item.fontSize ?? 18, color: item.color ?? "#5355c9" });
   };
 
   const saveFlashcardEditor = () => {
+    if(flashcardEditorId&&!aiNativeSaveAllowed(flashcardEditorId,"flashcard"))return;
     if(!membershipCanSend())return;
     if(checklistSaving.current)return;
     if(!canEditChecklist){setNotice("Изменять структуру задания может преподаватель");return;}
@@ -8807,9 +8846,36 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const patch=flashcardPatch(flashcardDraft);
     if(!original&&!studyModalCanSave(flashcardEditorId,patch))return;
     const source=original?[...itemsRef.current,original]:itemsRef.current;
-    commit(source.map(item=>item.id===flashcardEditorId?original?{...item,...patch}:mergeModalPatch(item,patch):item));
+    const target=source.find(item=>item.id===flashcardEditorId);
+    if(!target)return;
+    const expected=original?{...target,...patch}:mergeModalPatch(target,patch);
+    if(!commit(source.map(item=>item.id===flashcardEditorId?expected:item))&&(original||JSON.stringify(target)!==JSON.stringify(expected))){setNotice("Изменение не принято локально. Черновик оставлен открытым.");return;}
+    const applied=itemsRef.current.find(item=>item.id===flashcardEditorId);
+    if(!applied||Object.keys(patch).some(key=>JSON.stringify(applied[key as keyof Item])!==JSON.stringify(expected[key as keyof Item]))){setNotice("Изменение не подтверждено локально. Черновик оставлен открытым.");return;}
     if(original){setSelected([original.id]);setPendingStudyItem(null)}
-    setFlashcardEditorId(null); setFlashcardDraft(null); setNotice("Карточка сохранена");
+    setFlashcardEditorId(null); setFlashcardDraft(null); setNotice(!original&&JSON.stringify(target)===JSON.stringify(expected)?"Карточка без изменений":"Изменения карточки приняты локально");
+  };
+
+  const nativeDraftAssistant=(id:string,draft:NativeDraft)=>{
+    if(!canEdit||isStudent||!roleCapabilities.canUseTeacherTools||demoMode)return null;
+    return <BoardNativeDraftAssistant key={id} kind={draft.kind} apply={command=>{
+      const base=modalEditorBase.current;
+      if(!nativeDraftTargetCurrent(id,draft.kind,base))
+        return "Объект изменился, скрыт или недоступен. Черновик не изменён.";
+      const result=applyNativeDraftCommand(draft,command,createId);
+      if(!result.ok)return result.message;
+      if(JSON.stringify(result.draft)===JSON.stringify(draft))return "Черновик уже содержит это значение.";
+      aiNativeDraftFence.current={base:base!,epoch:membershipWrite.current.epoch,id};
+      const next=result.draft;
+      switch(next.kind){
+        case "formula":{const {kind,...fields}=next;setFormulaDraft(fields);break;}
+        case "table":{const {kind,...fields}=next;setTableDraft(fields);break;}
+        case "checklist":{const {kind,...fields}=next;setChecklistDraft(fields);break;}
+        case "quiz":{const {kind,...fields}=next;setQuizDraft(fields);break;}
+        case "flashcard":{const {kind,...fields}=next;setFlashcardDraft(fields);break;}
+      }
+      return "Изменён черновик текущего редактора. Нажмите «Сохранить» для штатного применения.";
+    }}/>;
   };
 
   const lastModalLiveDraft=useRef<Item|null>(null);
@@ -8837,6 +8903,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }else if(flashcardEditorId&&flashcardDraft&&canCreateAssignments){
       id=flashcardEditorId;patch=flashcardPatch(flashcardDraft);
     }
+    // Assistant-authored definitions remain local draft data until explicit
+    // native save. If ordinary edits were already previewed, restore just
+    // their touched fields via the same native rollback below.
+    if(id&&aiNativeDraftFence.current?.id===id){id=null;patch=null;}
     const previous=lastModalLiveDraft.current;
     const latest=id?getCurrentItemIndex(itemsRef.current).get(id):undefined;
     if(previous&&(!latest||previous.id!==latest.id)){
@@ -8872,6 +8942,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!refresh.length||JSON.stringify(refresh).length>16000||!boardRealtimeAwake)return;
     const timer=setInterval(()=>{
       if(document.hidden||!boardMounted.current||!membershipCanSend())return;
+      if(aiNativeDraftFence.current?.id===latest.id)return;
       const stored=itemsRef.current.find(item=>item.id===latest.id);
       if(!stored||stored.locked)return;
       const retry=boardModalDraftOps(stored,undefined,mergeModalPatch(stored,patch),fields,[...lastModalLiveTouched.current]);
@@ -8925,7 +8996,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       id:createId(),kind,x:point.x-size.width/2,y:point.y-size.height/2,
       ...size,text:"",fontSize:kind==="flashcard"?18:15,color:"#5355c9"
     };
-    setPendingStudyItem(item);setSelected([]);setTool("select");
+    aiNativeDraftFence.current=null;modalEditorBase.current=item;setPendingStudyItem(item);setSelected([]);setTool("select");
     if(kind==="checklist"){
       setChecklistEditorId(item.id);
       setChecklistDraft({title:"",items:[""],done:[false],...(legacyStudyIdentity?{entryIds:[createId()]}:{}),fontSize:15,color:"#5355c9"});
@@ -11673,7 +11744,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 </aside>
               </div>
 
-              <div className="formula-editor-footer">
+              {nativeDraftAssistant(formulaEditorId,{kind:"formula",...formulaDraft})}<div className="formula-editor-footer">
                 <span>{formulaDraft.text.length} / 10000</span>
                 <div>
                   <button className="secondary" onClick={() => void pasteFormulaSource()}>Вставить из буфера</button><button className="secondary" onClick={() => void copyFormulaSource()}><Icon name="copy" size={15}/> Копировать запись</button>
@@ -11712,7 +11783,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <button className="checklist-add-row" disabled={checklistDraft.items.length >= 40} onClick={addChecklistRow}><Icon name="plus" size={15}/> Добавить пункт</button>
               </div>
               </div>
-              <div className="checklist-editor-footer"><span>Ctrl+Enter — сохранить · Esc — закрыть</span><div className="checklist-editor-bulk"><button className="secondary" onClick={() => setChecklistDraft((current) => current ? { ...current, done: current.done.map(() => false) } : current)}>Сбросить отметки</button><button className="secondary" onClick={() => setChecklistDraft((current) => current ? { ...current, done: current.done.map(() => true) } : current)}>Отметить всё</button><button className="secondary" onClick={() => { cancelStudyEditor("checklist"); }}>Отмена</button><button className="primary" onClick={saveChecklistEditor}><Icon name="check" size={15}/> Сохранить</button></div></div>
+              {nativeDraftAssistant(checklistEditorId,{kind:"checklist",...checklistDraft})}<div className="checklist-editor-footer"><span>Ctrl+Enter — сохранить · Esc — закрыть</span><div className="checklist-editor-bulk"><button className="secondary" onClick={() => setChecklistDraft((current) => current ? { ...current, done: current.done.map(() => false) } : current)}>Сбросить отметки</button><button className="secondary" onClick={() => setChecklistDraft((current) => current ? { ...current, done: current.done.map(() => true) } : current)}>Отметить всё</button><button className="secondary" onClick={() => { cancelStudyEditor("checklist"); }}>Отмена</button><button className="primary" onClick={saveChecklistEditor}><Icon name="check" size={15}/> Сохранить</button></div></div>
             </div>
           </div>
         )}
@@ -11744,7 +11815,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   </div>
                 </aside>
               </div>
-              <div className="flashcard-editor-footer"><span>Ctrl+Enter — сохранить · Esc — закрыть</span><div><button className="secondary" onClick={() => { cancelStudyEditor("flashcard"); }}>Отмена</button><button className="primary" onClick={saveFlashcardEditor}><Icon name="check" size={15}/> Сохранить</button></div></div>
+              {nativeDraftAssistant(flashcardEditorId,{kind:"flashcard",...flashcardDraft})}<div className="flashcard-editor-footer"><span>Ctrl+Enter — сохранить · Esc — закрыть</span><div><button className="secondary" onClick={() => { cancelStudyEditor("flashcard"); }}>Отмена</button><button className="primary" onClick={saveFlashcardEditor}><Icon name="check" size={15}/> Сохранить</button></div></div>
             </div>
           </div>
         )}
@@ -11796,7 +11867,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   </div>
                 </aside>
               </div>
-              <div className="quiz-editor-footer"><span>Ctrl+Enter — сохранить · Esc — закрыть</span><div><button className="secondary" onClick={() => { cancelStudyEditor("quiz"); }}>Отмена</button><button className="primary" onClick={saveQuizEditor}><Icon name="check" size={15}/> Сохранить</button></div></div>
+              {nativeDraftAssistant(quizEditorId,{kind:"quiz",...quizDraft})}<div className="quiz-editor-footer"><span>Ctrl+Enter — сохранить · Esc — закрыть</span><div><button className="secondary" onClick={() => { cancelStudyEditor("quiz"); }}>Отмена</button><button className="primary" onClick={saveQuizEditor}><Icon name="check" size={15}/> Сохранить</button></div></div>
             </div>
           </div>
         )}
@@ -11866,7 +11937,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <button onClick={() => addTableRowAt(tableDraft.rows)} disabled={tableDraft.rows >= 20}><Icon name="plus" size={14}/> Добавить строку</button>
                 <button onClick={() => removeTableRowAt(tableDraft.rows - 1)} disabled={tableDraft.rows <= 1}>× Последняя строка</button>
               </div>
-              <div className="table-editor-footer"><span>{tableDraft.header ? "Первая строка выделена как заголовок." : "Все строки отображаются одинаково."}</span><div><button className="secondary" disabled={tableSaving} onClick={() => { setTableEditorId(null); setTableDraft(null); }}>Отмена</button><button className="primary" disabled={tableSaving} onClick={saveTableEditor}><Icon name="check" size={15}/> {tableSaving?"Сохранение…":"Сохранить"}</button></div></div>
+              {nativeDraftAssistant(tableEditorId,{kind:"table",...tableDraft})}<div className="table-editor-footer"><span>{tableDraft.header ? "Первая строка выделена как заголовок." : "Все строки отображаются одинаково."}</span><div><button className="secondary" disabled={tableSaving} onClick={() => { setTableEditorId(null); setTableDraft(null); }}>Отмена</button><button className="primary" disabled={tableSaving} onClick={saveTableEditor}><Icon name="check" size={15}/> {tableSaving?"Сохранение…":"Сохранить"}</button></div></div>
             </div>
           </div>
         )}
