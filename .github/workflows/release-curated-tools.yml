@@ -42,6 +42,7 @@ jobs:
           npm run test:ai-board-transfer
           npm run test:ai-board-draft-flow
           npm run test:ai-board-tutor
+          npm run test:ai-board-agent
           node scripts/test-ai-expert-content.mjs
       - name: Browser smoke for real AI board assistant UI
         run: |

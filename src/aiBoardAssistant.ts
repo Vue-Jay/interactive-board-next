@@ -405,7 +405,12 @@ export function applyBoardAssistantMutation(
   } else if (command.kind === "ungroup") {
     const groupIds = new Set(matches.map(item => item.groupId).filter((id): id is string => !!id));
     if (!groupIds.size) return { status: "unsupported", items, matches, selectedIds, bounds: boardItemBounds(matches) };
-    const affected = new Set(items.filter(item => item.groupId && groupIds.has(item.groupId)).map(item => item.id));
+    const groupMembers = items.filter(item => item.groupId && groupIds.has(item.groupId));
+    // Never implicitly change a hidden/locked member or leave a caller's
+    // exact role-safe selection. The UI may explicitly resolve the full group.
+    if(groupMembers.some(item=>item.hidden||item.locked||(targetIds&&!targetIds.has(item.id))))
+      return { status:"unsupported", items, matches, selectedIds:[], bounds:boardItemBounds(matches) };
+    const affected = new Set(groupMembers.map(item => item.id));
     nextItems = items.map(item => affected.has(item.id) ? { ...item, groupId: undefined } : item);
   } else if (command.kind === "align" || command.kind === "distribute" || command.kind === "equalize") {
     const minimum = command.kind === "distribute" ? 3 : 2;
@@ -465,12 +470,28 @@ export function applyBoardAssistantMutation(
   } else if (command.kind === "duplicate") {
     const createId = options.createId ?? (() => globalThis.crypto?.randomUUID?.()
       ?? `ai-copy-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
-    const clones = matches.map((item, index) => ({
-      ...structuredClone(item),
-      id: createId(),
-      x: item.x + 40 + (index % 4) * 12,
-      y: item.y + 40 + (index % 4) * 12,
-    }));
+    // A copy must not retain an original object's group, retained-ink lineage
+    // or a connector binding into the original board. Match ordinary cloneItems.
+    const occupied=new Set(items.map(item=>item.id));
+    const allocated=()=>{const id=createId();if(!id||occupied.has(id))throw Error("Не удалось выделить новый ID копии");occupied.add(id);return id;};
+    const copyIds=new Map(matches.map(item=>[item.id,allocated()] as const));
+    const groups=new Map<string,string>();
+    const remapBinding=(binding:Item['connectorStartBinding'])=>binding&&copyIds.has(binding.itemId)?{...binding,itemId:copyIds.get(binding.itemId)!}:undefined;
+    // The full frame-copy UI expands spatial contents. Don't silently create a
+    // partial frame with objects left behind; explicit complete targets work.
+    if(matches.some(frame=>frame.kind==="frame"&&items.some(other=>other.id!==frame.id&&!ids.has(other.id)&&other.x>=frame.x&&other.y>=frame.y&&other.x+other.width<=frame.x+frame.width&&other.y+other.height<=frame.y+frame.height)))
+      return {status:"unsupported",items,matches,selectedIds:[],bounds:boardItemBounds(matches)};
+    const clones = matches.map((item, index) => {
+      const clone={...structuredClone(item),id:copyIds.get(item.id)!,x:item.x+40+(index%4)*12,y:item.y+40+(index%4)*12};
+      if(item.groupId){if(!groups.has(item.groupId))groups.set(item.groupId,allocated());clone.groupId=groups.get(item.groupId);}
+      if(item.connectorStartBinding)clone.connectorStartBinding=remapBinding(item.connectorStartBinding);
+      if(item.connectorEndBinding)clone.connectorEndBinding=remapBinding(item.connectorEndBinding);
+      if(item.commentTargetId)clone.commentTargetId=copyIds.get(item.commentTargetId);
+      if(item.inkRoot)clone.inkRoot=undefined;
+      if(item.inkTrace)clone.inkTrace=undefined;
+      if(item.kind==="frame"&&item.presentationOrder!==undefined)clone.presentationOrder=undefined;
+      return clone;
+    });
     nextItems = [...items, ...clones];
     const bounds = boardItemBounds(clones);
     return { status: "changed", items: nextItems, matches, selectedIds: clones.map(item => item.id), bounds };

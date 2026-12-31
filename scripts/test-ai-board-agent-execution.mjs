@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+
+const server=await createServer({configFile:'./vite.config.ts',server:{middlewareMode:true},appType:'custom'});
+try {
+  const {prepareBoardAgentPlan:prepare,validateBoardAgentBaseline:validate,verifyBoardAgentReadback:verified}=await server.ssrLoadModule('/src/aiBoardAgentExecution.ts');
+  const {assistantContextItems}=await server.ssrLoadModule('/src/aiBoardDraftFlow.ts');
+  const {syncBoundConnectors}=await server.ssrLoadModule('/src/boardConnectorProjection.ts');
+  const {parseBoardAgentPlan}=await server.ssrLoadModule('/src/aiBoardAgentPlan.ts');
+  let assertions=0;
+  const item=(id,text,extra={})=>({id,kind:'text',x:0,y:0,width:100,height:100,text,createdBy:'teacher',...extra});
+  const cmd=(command,selectedTarget=false)=>({kind:'board-command',command,selectedTarget});
+  const plan=(...actions)=>({actions,summary:[],needsConfirmation:false});
+  const context=(items=[],overrides={})=>{
+    let id=0;
+    const ctx={items,center:{x:500,y:500},selectedIds:[],createId:()=>`new-${++id}`,canEdit:true,isStudent:false,actorId:'teacher',isBoardOwner:true,canChangeObjectLocks:true,canCreateKind:()=>true,canUseTool:()=>true,...overrides};
+    return {...ctx,visibleItems:overrides.visibleItems??(all=>assistantContextItems(all,ctx.isStudent))};
+  };
+  function ready(p,ctx){const before=structuredClone(ctx.items),selected=ctx.selectedIds.slice();const r=prepare(p,ctx);assert.equal(r.status,'ready',JSON.stringify(r));assert.deepEqual(ctx.items,before);assert.deepEqual(ctx.selectedIds,selected);assert.ok(r.receipt.length===p.actions.length);assert.equal(verified(r,r.nextItems),true);assertions++;return r;}
+  function blocked(p,ctx){const before=structuredClone(ctx.items),selected=ctx.selectedIds.slice();const r=prepare(p,ctx);assert.equal(r.status,'blocked',JSON.stringify(r));assert.deepEqual(ctx.items,before);assert.deepEqual(ctx.selectedIds,selected);assert.ok(!('nextItems' in r));assertions++;}
+
+  const existing=[item('one','Задача'),item('two','Другая')];
+  const createMove=plan(cmd({kind:'create-text',text:'Новый текст'}),cmd({kind:'move',query:'',direction:'right'},true));
+  let ctx=context(existing);
+  let r=ready(createMove,ctx);
+  assert.equal(r.changed,true);assert.equal(r.nextItems.length,3);assert.equal(r.selectedIds[0],'new-1');assert.equal(r.nextItems.at(-1).createdBy,'teacher');assert.equal(r.nextItems.at(-1).x,460);
+  assert.equal(r.needsConfirmation,true);assert.equal(validate(r,existing,[]),false);assert.equal(validate(r,existing,[],true),true);
+  assert.equal(validate(r,[...existing].reverse(),[],true),false);assert.equal(validate(r,existing,['one'],true),false);
+  assert.equal(validate(r,[{...existing[0],text:'Другая задача'},existing[1]],[],true),false);
+  assert.equal(verified(r,r.nextItems.map(x=>x.id==='new-1'?{...x,x:x.x+1}:x)),false);
+  blocked(plan(cmd({kind:'create-text',text:'Новый'}),cmd({kind:'rename',query:'Не найден',text:'Изменено'})),ctx);
+  blocked(plan(cmd({kind:'move',query:'Зада',direction:'left'})),ctx); // no prefix/fuzzy mutation
+  blocked(plan(cmd({kind:'rename',query:'Тема',text:'Новая'})),context([item('a','Тема'),item('b','Тема')]));
+  blocked(plan(cmd({kind:'rename',query:'Секрет',text:'Изменено'})),context([item('secret','Секрет',{hidden:true})]));
+  blocked(plan(cmd({kind:'resize',query:'',direction:'larger',percent:25},true)),context([item('a','A'),item('b','B',{locked:true})],{selectedIds:['a','b']}));
+  blocked(plan(cmd({kind:'delete',query:'',},true)),context([item('a','A'),item('b','B',{hidden:true})],{selectedIds:['a','b']}));
+
+  r=ready(plan(cmd({kind:'delete',query:'«Задача»'})),ctx);assert.equal(r.needsConfirmation,true);assert.deepEqual(r.removedIds,['one']);assert.equal(validate(r,existing,[]),false);assert.equal(validate(r,existing,[],true),true);assert.deepEqual(r.nextItems,[existing[1]]);
+  r=ready(plan(cmd({kind:'duplicate',query:'Задача'})),context(existing,{actorId:'co-teacher',isBoardOwner:false}));assert.equal(r.nextItems.at(-1).createdBy,'co-teacher');assert.equal(r.nextItems[0].createdBy,'teacher');assert.deepEqual(r.selectedIds,['new-1']);
+  blocked(plan(cmd({kind:'duplicate',query:'Задача'})),context(existing,{createId:()=>existing[0].id}));
+  blocked(plan(cmd({kind:'create-text',text:'1'}),cmd({kind:'create-text',text:'2'})),context([],{createId:()=> 'same'}));
+  r=ready(plan(cmd({kind:'create-text',text:'1'}),cmd({kind:'create-text',text:'2'})),context([]));assert.ok(r.nextItems[0].x+r.nextItems[0].width<r.nextItems[1].x);
+
+  const student={isStudent:true,isBoardOwner:false,actorId:'student',canChangeObjectLocks:false,canCreateKind:kind=>!['formula','graph','table','checklist','quiz','flashcard','cover','linkmedia','frame'].includes(kind)};
+  blocked(plan(cmd({kind:'delete',query:'Задача'})),context(existing,student));
+  blocked(plan(cmd({kind:'rename',query:'Задача',text:'Новая'})),context(existing,student));
+  blocked(plan(cmd({kind:'create-formula',text:'x=7'})),context(existing,student));
+  blocked(plan(cmd({kind:'duplicate',query:'Тест'})),context([item('q','Тест',{kind:'quiz'})],student));
+  blocked(plan(cmd({kind:'lock',query:'Задача'})),context(existing,student));
+  blocked(plan(cmd({kind:'show',query:'Тема'})),context([item('hidden','Тема',{hidden:true})],student));
+  r=ready(plan(cmd({kind:'create-text',text:'Моя задача'}),cmd({kind:'rename',query:'',text:'Исправлено'},true)),context(existing,student));assert.equal(r.nextItems.at(-1).createdBy,'student');assert.equal(r.nextItems.at(-1).text,'Исправлено');
+  r=ready(plan(cmd({kind:'move',query:'Задача',direction:'right'})),context(existing,student));assert.equal(r.nextItems[0].x,160);assert.equal(r.nextItems[0].createdBy,'teacher');
+  r=ready(plan(cmd({kind:'delete',query:'Моя задача'})),context([item('mine','Моя задача',{createdBy:'student'})],student));assert.equal(r.nextItems.length,0);assert.equal(r.needsConfirmation,true);
+  r=ready(plan(cmd({kind:'delete',query:'Штрих'})),context([item('stroke','Штрих',{kind:'pen',points:[{x:0,y:0},{x:1,y:1}]})],student));assert.equal(r.nextItems.length,0);assert.equal(r.needsConfirmation,true);
+  const covered=[item('secret','Под шторкой'),item('cover','Шторка',{kind:'cover',coverOpen:false,coverOpacity:1})];
+  blocked(plan(cmd({kind:'rename',query:'Под шторкой',text:'Открыт'})),context(covered,student));
+  blocked(plan(cmd({kind:'move',query:'Шторка',direction:'left'})),context(covered,student));
+  r=ready(plan({kind:'select',target:'all'}),context([...covered,item('visible','Видимое',{x:300})],student));assert.ok(!r.selectedIds.includes('secret'));assert.equal(r.changed,false);
+
+  r=ready(plan({kind:'select',target:{query:'Задача'}},{kind:'camera',action:'fit-selected'}),ctx);assert.equal(r.changed,false);assert.equal(r.camera,'fit-selected');assert.deepEqual(r.selectedIds,['one']);
+  blocked(plan({kind:'camera',action:'fit-selected'}),context(existing,{selectedIds:[]}));
+  blocked(plan({kind:'camera',action:'fit-selected'}),context([item('h','Секрет',{hidden:true})],{selectedIds:['h']}));
+  blocked(plan({kind:'camera',action:'zoom-in'},{kind:'select',target:'all'}),ctx);
+  blocked(plan({kind:'tool',tool:'pen'}),context(existing,{canUseTool:()=>false}));
+  blocked(plan({kind:'tool',tool:'pen'},{kind:'tool',tool:'marker'}),ctx);
+  r=ready(plan({kind:'tool',tool:'pen'}),ctx);assert.equal(r.tool,'pen');assert.equal(r.changed,false);assert.equal(r.needsConfirmation,false);
+  blocked(plan({kind:'select',target:'all'}),context(existing,{canEdit:false}));
+  blocked(plan(cmd({kind:'create-fraction',numerator:-1,denominator:3,mode:'circle'})),ctx);
+  blocked(plan(cmd({kind:'resize',query:'Задача',direction:'larger',percent:Infinity})),ctx);
+  blocked(plan(cmd({kind:'move',query:'Задача',direction:'sideways'})),ctx);
+  blocked(plan(cmd({kind:'create-graph',expression:'window.alert(1)',title:'bad'})),ctx);
+  blocked(plan(cmd({kind:'create-linkmedia',url:'https://example.com',title:'x'})),ctx);
+  blocked(plan(cmd({kind:'undo'})),ctx);
+
+  const grouped=[item('a','Первый',{groupId:'g'}),item('b','Второй',{groupId:'g'})];
+  blocked(plan(cmd({kind:'ungroup',query:'Первый'})),context(grouped));
+  r=ready(plan(cmd({kind:'ungroup',query:''},true)),context(grouped,{selectedIds:['a','b']}));assert.ok(r.nextItems.every(x=>!x.groupId));
+  blocked(plan(cmd({kind:'lock',query:''},true)),context([item('a','A'),item('stroke','S',{kind:'pen'})],{selectedIds:['a','stroke']}));
+  blocked(plan({kind:'select',target:'all'},cmd({kind:'delete',query:''},true)),context(existing));
+  blocked(plan(cmd({kind:'group',query:''},true)),context([...grouped,item('c','Свободный')],{selectedIds:['a','c']}));
+  const linked=syncBoundConnectors([item('target','Цель'),item('arrow','Стрелка',{kind:'connector',x:50,y:50,width:300,height:10,connectorStart:{x:0,y:5},connectorEnd:{x:300,y:5},connectorStartBinding:{itemId:'target',nx:0.5,ny:0.5},connectorStyle:'arrow',connectorRouting:'straight'})]);
+  blocked(plan(cmd({kind:'move',query:'Цель',direction:'left'})),context(linked)); // would change unselected connector
+
+  const parsed=parseBoardAgentPlan('Создай текст: «План урока»; затем перемести выделенное вправо');
+  assert.equal(parsed?.kind,'plan');
+  r=ready(parsed.plan,context([]));assert.equal(r.nextItems.length,1);assert.equal(r.nextItems[0].text,'План урока');assert.equal(r.needsConfirmation,true);
+  const tampered=ready(plan(cmd({kind:'create-text',text:'Исходный'})),context([]));
+  tampered.nextItems[0].text='Подмена';
+  assert.equal(validate(tampered,[],[],true),false);assert.equal(verified(tampered,tampered.nextItems),false);
+  console.log(`Board agent executor: ${assertions} atomic staging scenarios passed; extra baseline, receipt, provenance and geometry assertions passed.`);
+}finally{await server.close();}

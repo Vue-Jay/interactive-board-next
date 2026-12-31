@@ -205,6 +205,16 @@ const scalableResult = api.applyBoardAssistantMutation(scalableItems, { kind: "r
 assert.deepEqual(scalableResult.items[0].points, [{ x: 0, y: 20 }, { x: 200, y: 20 }], "Ink geometry should scale with its object bounds");
 assert.deepEqual(scalableResult.items[1].connectorStart, { x: 0, y: 20 }, "Connector endpoints should scale with their object bounds");
 assert.deepEqual(scalableResult.items[1].connectorEnd, { x: 200, y: 20 });
+const groupedLinked=[
+ {id:'group-a',kind:'text',x:10,y:10,width:20,height:20,text:'Группа А',groupId:'g'},
+ {id:'group-b',kind:'text',x:50,y:10,width:20,height:20,text:'Группа Б',groupId:'g',hidden:true},
+];
+assert.equal(api.applyBoardAssistantMutation(groupedLinked,{kind:'ungroup',query:'Группа А'}).status,'unsupported');
+assert.equal(api.applyBoardAssistantMutation([{...groupedLinked[0]},{...groupedLinked[1],hidden:false,locked:true}],{kind:'ungroup',query:'Группа А'}).status,'unsupported');
+assert.equal(api.applyBoardAssistantMutation([{...groupedLinked[0]},{...groupedLinked[1],hidden:false}],{kind:'ungroup',query:'Группа А'},{targetIds:['group-a']}).status,'unsupported');
+const native=[{...groupedLinked[0]},{id:'line',kind:'connector',x:30,y:10,width:10,height:20,text:'Группа линия',groupId:'g',connectorStartBinding:{itemId:'group-a',anchor:'right'},connectorEndBinding:{itemId:'outside',anchor:'left'}}, {id:'outside',kind:'text',x:90,y:10,width:20,height:20,text:'Вне'}];
+let nextId=0;const nativeCopies=api.applyBoardAssistantMutation(native,{kind:'duplicate',query:'Группа'},{targetIds:['group-a','line'],createId:()=>`copy-${++nextId}`});
+assert.equal(nativeCopies.status,'changed');const [copiedText,copiedLine]=nativeCopies.items.slice(-2);assert.notEqual(copiedText.groupId,'g');assert.equal(copiedLine.groupId,copiedText.groupId);assert.equal(copiedLine.connectorStartBinding.itemId,copiedText.id);assert.equal(copiedLine.connectorEndBinding,undefined);
 const allBoardKinds = ["sticky", "text", "shape", "pen", "marker", "image", "pdf", "frame", "connector", "comment", "table", "formula", "graph", "fraction", "checklist", "quiz", "flashcard", "cover", "linkmedia", "instrument"];
 for (const kind of allBoardKinds) {
   const label = `AI_KIND_${kind}`;

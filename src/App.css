@@ -8846,3 +8846,4 @@ html body .app.viewer-mode .workspace .board-controls{left:calc(12px + var(--lek
 .topbar-more-popover .legacy-draft-action [data-legacy-retained-recovery]{display:grid;gap:6px;overflow-wrap:anywhere;padding:8px;font-size:13px}
 
 [data-board-authority="vnext"] .offline-banner{position:fixed;top:60px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;pointer-events:none;border-radius:10px}
+.board-ai-plan-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding:6px 0}.board-ai-plan-actions button{min-height:36px;flex:0 1 auto}
