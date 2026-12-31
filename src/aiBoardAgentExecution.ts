@@ -1,4 +1,6 @@
-import type { Item,Point } from './boardModel';
+import { stroke,parseDocument,type Item,type Point } from './boardModel';
+import { normalizeInkPreferences,withInkSetting,type InkPreferences } from './inkPreferences';
+import { resizeStickerInk } from './stickerInk';
 import type { BoardAgentAction, BoardAgentPlan } from './aiBoardAgentPlan';
 import type { BoardAssistantCommand, BoardAssistantMutationCommand } from './aiBoardAssistant';
 import { applyBoardAssistantMutation,createBoardAssistantObject } from './aiBoardAssistant';
@@ -23,17 +25,44 @@ export type BoardAgentExecutionContext={
   isBoardOwner:boolean;
   canCreateKind:(kind:Item['kind'])=>boolean;
   canUseTool:(tool:BoardAgentTool)=>boolean;
+  inkPreferences?:InkPreferences;
 };
+export type BoardAgentInkSetting=Extract<BoardAgentAction,{kind:'ink-setting'}>;
+export type BoardAgentCameraParameters={dx?:number;dy?:number;zoom?:number};
 export type BoardAgentReady={
   status:'ready'; nextItems:Item[];selectedIds:string[];tool?:BoardAgentTool;camera?:BoardAgentCamera;
-  changed:boolean;receipt:string[];baseline:string;expectedSnapshot:string;needsConfirmation:boolean;removedIds:string[];
+  changed:boolean;receipt:string[];baseline:string;expectedSnapshot:string;expectedEffectsSnapshot:string;needsConfirmation:boolean;removedIds:string[];
+  cameraParameters?:BoardAgentCameraParameters;settings?:BoardAgentInkSetting[];
 };
 export type BoardAgentExecutionResult=BoardAgentReady|{status:'blocked';message:string};
 
 const mutationKinds=new Set<BoardAssistantCommand['kind']>(['rename','move','resize','delete','duplicate','rotate','reset-rotation','layer','lock','unlock','hide','show','group','ungroup','align','distribute','equalize']);
 const creationKinds=new Set<BoardAssistantCommand['kind']>(['create-sticky','create-text','create-checklist','create-formula','create-table','create-chart','create-quiz','create-flashcard','create-fraction','create-frame','create-shape','create-graph','create-instrument','create-cover','create-connector','create-ink']);
-const tools=new Set<BoardAgentTool>(['select','pen','marker','eraser','hand','lasso']);
-const cameras=new Set<BoardAgentCamera>(['fit-all','fit-selected','zoom-in','zoom-out','reset']);
+const tools=new Set<BoardAgentTool>(['select','pen','marker','eraser','hand','lasso','sticky','text','shape','connector','frame','table','formula','graph','checklist','quiz','flashcard','cover','media','linkmedia']);
+const toolLabels:Record<BoardAgentTool,string>={select:'выделение',pen:'карандаш',marker:'маркер',eraser:'ластик',hand:'рука',lasso:'лассо',sticky:'заметка',text:'текст',shape:'фигура',connector:'соединитель',frame:'фрейм',table:'таблица',formula:'формула',graph:'график',checklist:'список',quiz:'тест',flashcard:'карточка',cover:'шторка',media:'вложения',linkmedia:'медиа-ссылка'};
+const cameras=new Set<BoardAgentCamera>(['fit-all','fit-selected','zoom-in','zoom-out','reset','pan','zoom-exact']);
+const shapeKinds=new Set(['rectangle','square','rounded','ellipse','circle','diamond','triangle','rightTriangle','parallelogram','trapezoid','pentagon','hexagon','star','arrow']);
+const worldNumber=(x:unknown):x is number=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=100000;
+const dimension=(x:unknown):x is number=>typeof x==='number'&&Number.isFinite(x)&&x>=24&&x<=4000;
+const worldRect=(x:number,y:number,width:number,height:number)=>worldNumber(x)&&worldNumber(y)&&worldNumber(x+width)&&worldNumber(y+height);
+const exactCent=(x:number)=>Math.abs(x-Math.round(x*100)/100)<=1e-8;
+const hexColor=(x:unknown):x is string=>typeof x==='string'&&/^#[\da-f]{6}$/iu.test(x);
+const inkWeight=(tool:'pen'|'marker',x:unknown):x is number=>typeof x==='number'&&Number.isFinite(x)&&x>=(tool==='pen'?.5:1)&&x<=(tool==='pen'?22:48)&&Number.isInteger(x*2);
+const isInk=(item:Item):item is Item&{kind:'pen'|'marker'}=>item.kind==='pen'||item.kind==='marker';
+const sizeKinds=new Set<Item['kind']>(['shape','text','sticky','frame','formula','table','checklist','quiz','flashcard','cover','fraction','linkmedia']);
+const colorKinds=new Set<Item['kind']>(['text','sticky','shape','frame','connector','formula','checklist','quiz','flashcard','cover','pen','marker']);
+const fontRanges:Partial<Record<Item['kind'],[number,number]>>={text:[10,96],sticky:[10,96],formula:[12,96],table:[9,32],checklist:[10,32],quiz:[10,32],flashcard:[10,48],cover:[10,48]};
+const textStyleKeys=new Set(['fontWeight','fontStyle','textAlign']);
+const frameChildren=(frame:Item,items:readonly Item[])=>items.filter(item=>item.id!==frame.id&&item.kind!=='frame'&&!item.hidden&&item.x+item.width/2>=frame.x&&item.x+item.width/2<=frame.x+frame.width&&item.y+item.height/2>=frame.y&&item.y+item.height/2<=frame.y+frame.height);
+const styleKeys=new Set(['color','fontSize','fontWeight','fontStyle','textAlign','weight']);
+const textDefaults={textAlign:'left',fontWeight:'normal',fontStyle:'normal',textDecoration:'none',textList:'none',lineHeight:1.45} as const;
+const effectsSnapshot=(result:Pick<BoardAgentReady,'selectedIds'|'tool'|'camera'|'cameraParameters'|'settings'|'changed'|'needsConfirmation'|'removedIds'|'receipt'>)=>JSON.stringify([result.selectedIds,result.tool??null,result.camera??null,result.cameraParameters??null,result.settings??[],result.changed,result.needsConfirmation,result.removedIds,result.receipt]);
+function sameWorldPath(item:Item,path:readonly Point[]){return item.points?.length===path.length&&item.points.every((point,i)=>Math.abs(item.x+point.x-path[i].x)<=1e-8&&Math.abs(item.y+point.y-path[i].y)<=1e-8);}
+function canonicalForNew(item:Item):Item|null {
+  // New exact geometry must survive the real document parser unchanged in
+  // meaning, not merely look right before the first reload.
+  try {return parseDocument(JSON.stringify({version:1,title:'',view:{x:0,y:0,zoom:1},items:[item]})).items[0]??null;}catch{return null;}
+}
 type CreationCommand=Parameters<typeof createBoardAssistantObject>[0];
 const blocked=(message:string):BoardAgentExecutionResult=>({status:'blocked',message});
 const same=(a:unknown,b:unknown)=>a===b||JSON.stringify(a)===JSON.stringify(b);
@@ -106,6 +135,9 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
     let selectedIds=context.selectedIds.slice();
     let tool:BoardAgentTool|undefined;
     let camera:BoardAgentCamera|undefined;
+    let cameraParameters:BoardAgentCameraParameters|undefined;
+    const settings:BoardAgentInkSetting[]=[];
+    let effectiveInk=normalizeInkPreferences(context.inkPreferences);
     let mutationCount=0;
     let hasDelete=false;
     let nextCreateX=context.center.x;
@@ -137,19 +169,36 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
       staged=normalized;
       return null;
     };
+    const exactSelection=(single=false):Item[]|null=>{
+      if(!selectedIds.length||!unique(selectedIds)||selectedIds.length>250||single&&selectedIds.length!==1)return null;
+      const available=new Set(projected().map(item=>item.id)),wanted=new Set(selectedIds);
+      if(selectedIds.some(id=>!available.has(id)))return null;
+      const items=staged.filter(item=>wanted.has(item.id));
+      if(items.length!==wanted.size||items.some(item=>item.hidden||item.locked||!finiteGeometry(item)||context.isStudent&&protectedForStudent(item)))return null;
+      return items;
+    };
     for(const [index,action] of plan.actions.entries()){
       const step=`Шаг ${index+1}`;
       if(action.kind==='tool'){
         if(tool||!tools.has(action.tool)||!context.canUseTool(action.tool))return blocked(`${step}: инструмент недоступен.`);
-        tool=action.tool;receipt.push(`${step}: выбран инструмент «${({select:'выделение',pen:'карандаш',marker:'маркер',eraser:'ластик',hand:'рука',lasso:'лассо'} as const)[tool]}».`);continue;
+        tool=action.tool;receipt.push(`${step}: выбран инструмент «${toolLabels[tool]}».`);continue;
       }
       if(action.kind==='camera'){
         if(!cameras.has(action.action)||camera||index!==plan.actions.length-1)return blocked(`${step}: действие камеры должно быть единственным и последним в плане.`);
         const visible=projected();
         if(action.action==='fit-selected'&&(!selectedIds.length||!selectedIds.every(id=>visible.some(item=>item.id===id&&finiteGeometry(item)))))return blocked(`${step}: нет выделенных объектов для показа.`);
         if(action.action==='fit-all'&&(!visible.length||visible.some(item=>!finiteGeometry(item))))return blocked(`${step}: нет доступных объектов для показа.`);
-        camera=action.action;receipt.push(`${step}: камера: ${({
-          'fit-all':'показать все доступные объекты','fit-selected':'показать выделение','zoom-in':'приблизить','zoom-out':'отдалить',reset:'сбросить вид'} as const)[camera]}.`);continue;
+        camera=action.action;
+        if(camera==='pan'){
+          if(typeof action.dx!=='number'||typeof action.dy!=='number'||!Number.isFinite(action.dx)||!Number.isFinite(action.dy)||Math.abs(action.dx)>3000||Math.abs(action.dy)>3000||action.dx===0&&action.dy===0||action.zoom!==undefined)return blocked(`${step}: требуется точное допустимое смещение экрана.`);
+          cameraParameters={dx:action.dx,dy:action.dy};receipt.push(`${step}: сдвиг изображения доски dx=${action.dx}, dy=${action.dy} экранных пикселей.`);
+        }else if(camera==='zoom-exact'){
+          if(typeof action.zoom!=='number'||!Number.isFinite(action.zoom)||action.zoom<.1||action.zoom>8||action.dx!==undefined||action.dy!==undefined)return blocked(`${step}: масштаб должен быть от 10 до 800 процентов.`);
+          cameraParameters={zoom:action.zoom};receipt.push(`${step}: масштаб ${action.zoom*100}%.`);
+        }else{
+          if(action.dx!==undefined||action.dy!==undefined||action.zoom!==undefined)return blocked(`${step}: лишние параметры камеры.`);
+          receipt.push(`${step}: камера: ${({'fit-all':'показать все доступные объекты','fit-selected':'показать выделение','zoom-in':'приблизить','zoom-out':'отдалить',reset:'сбросить вид'} as const)[camera]}.`);
+        }continue;
       }
       if(action.kind==='select'){
         const visible=projected();
@@ -163,12 +212,93 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
         if(!unique(selectedIds)||selectedIds.length>250)return blocked(`${step}: выделение слишком велико или неоднозначно.`);
         receipt.push(`${step}: набор выделения — ${selectedIds.length} объектов.`);continue;
       }
+      if(action.kind==='ink-setting'){
+        if(!['pen','marker','eraser'].includes(action.tool)||!context.canUseTool(action.tool)||settings.some(s=>s.tool===action.tool&&(action.color!==undefined&&s.color!==undefined||action.size!==undefined&&s.size!==undefined)))return blocked(`${step}: настройка инструмента недоступна или повторяется.`);
+        const hasColor=action.color!==undefined,hasSize=action.size!==undefined;
+        if(!hasColor&&!hasSize||Object.keys(action).some(k=>!['kind','tool','color','size'].includes(k))||hasColor&&(!hexColor(action.color)||action.tool==='eraser'))return blocked(`${step}: укажите допустимый цвет или размер.`);
+        if(hasSize&&(action.tool==='eraser'?(typeof action.size!=='number'||!Number.isInteger(action.size)||action.size<6||action.size>92):!inkWeight(action.tool,action.size)))return blocked(`${step}: размер кисти вне диапазона редактирования.`);
+        const setting:BoardAgentInkSetting={kind:'ink-setting',tool:action.tool,...(hasColor?{color:action.color!.toLowerCase()}:{}),...(hasSize?{size:action.size}: {})};
+        if(action.tool!=='eraser')effectiveInk=withInkSetting(effectiveInk,action.tool,{...(hasColor?{color:setting.color}:{}),...(hasSize?{size:setting.size}:{})});
+        settings.push(setting);receipt.push(`${step}: ${toolLabels[action.tool]}${hasColor?`, цвет ${setting.color}`:''}${hasSize?`, размер ${setting.size}${action.tool==='eraser'?' экранных px':' px'}`:''}.`);continue;
+      }
+      if(action.kind==='geometry'){
+        if(!shapeKinds.has(action.shape)||!dimension(action.width)||!dimension(action.height)||((action.shape==='square'||action.shape==='circle')&&action.width!==action.height)||typeof action.text!=='undefined'&&(typeof action.text!=='string'||action.text.length>3000)||!context.canCreateKind('shape'))return blocked(`${step}: недопустимая фигура, точный размер или права.`);
+        if((action.x===undefined)!==(action.y===undefined)||action.x!==undefined&&(!worldNumber(action.x)||!worldNumber(action.y)))return blocked(`${step}: укажите обе координаты или ни одной.`);
+        const x=action.x??(nextCreateX-action.width/2),y=action.y??(context.center.y-action.height/2);
+        if(!worldRect(x,y,action.width,action.height))return blocked(`${step}: фигура выходит за допустимые мировые координаты.`);
+        const item:Item={id:freshId(),kind:'shape',x,y,width:action.width,height:action.height,text:action.text??'',shapeType:action.shape,color:'#5355c9'};
+        const canonical=canonicalForNew(item);if(!canonical||Object.keys(item).some(key=>!same(item[key as keyof Item],canonical[key as keyof Item])))return blocked(`${step}: фигура не сохраняется в исходном виде.`);
+        const issue=stageUpdate([...staged,canonical],new Set([item.id]));if(issue)return blocked(`${step}: ${issue}`);
+        selectedIds=[item.id];nextCreateX=Math.max(nextCreateX+120,item.x+item.width+360);mutationCount++;
+        receipt.push(`${step}: создана фигура ${action.width}×${action.height}, левый верхний угол (${x}; ${y}).`);continue;
+      }
+      if(action.kind==='ink-path'){
+        if(!['pen','marker'].includes(action.tool)||!context.canCreateKind(action.tool)||!context.canUseTool(action.tool)||!Array.isArray(action.points)||action.points.length<2||action.points.length>256||action.points.some((p,i)=>!p||!worldNumber(p.x)||!worldNumber(p.y)||!exactCent(p.x)||!exactCent(p.y)||i>0&&p.x===action.points[i-1].x&&p.y===action.points[i-1].y))return blocked(`${step}: укажите от 2 до 256 разных последовательных точек с точностью до 0,01.`);
+        const color=action.color??effectiveInk[action.tool].color,weight=action.weight??effectiveInk[action.tool].size;
+        if(!hexColor(color)||!inkWeight(action.tool,weight))return blocked(`${step}: недопустимый цвет или толщина штриха.`);
+        const points=action.points.map(p=>({x:p.x,y:p.y})),item=stroke(freshId(),action.tool,points,color.toLowerCase(),weight,1,true);
+        if(!finiteGeometry(item)||!worldRect(item.x,item.y,item.width,item.height)||!sameWorldPath(item,points))return blocked(`${step}: штрих выходит за координаты или теряет заданные точки.`);
+        const canonical=canonicalForNew(item);if(!canonical||!sameWorldPath(canonical,points)||canonical.color!==item.color||canonical.weight!==weight)return blocked(`${step}: штрих не сохраняется с исходными точками.`);
+        const issue=stageUpdate([...staged,canonical],new Set([item.id]));if(issue)return blocked(`${step}: ${issue}`);
+        selectedIds=[item.id];mutationCount++;receipt.push(`${step}: проведён штрих по ${points.length} точкам, цвет ${item.color}, толщина ${weight}.`);continue;
+      }
+      if(action.kind==='position'||action.kind==='size'){
+        const targets=exactSelection(true),item=targets?.[0];
+        if(!item||isInk(item)||item.kind==='connector'||item.kind==='frame'&&frameChildren(item,staged).length>0||item.groupId&&staged.some(other=>other.id!==item.id&&other.groupId===item.groupId))return blocked(`${step}: нужно выбрать один доступный объект вне группы; штрихи, соединители и фреймы с содержимым не изменяю этим точным способом.`);
+        let next:Item;
+        if(action.kind==='position'){
+          if(!worldRect(action.x,action.y,item.width,item.height))return blocked(`${step}: координаты вне допустимой области.`);
+          next={...item,x:action.x,y:action.y};
+          receipt.push(`${step}: левый верхний угол объекта (${action.x}; ${action.y}).`);
+        }else{
+          if(!sizeKinds.has(item.kind)||!dimension(action.width)||!dimension(action.height)||!worldRect(item.x,item.y,action.width,action.height)||item.kind==='shape'&&['circle','square'].includes(item.shapeType??'')&&action.width!==action.height)return blocked(`${step}: этот объект не поддерживает заданный точный размер.`);
+          const resized={...item,width:action.width,height:action.height};next=item.kind==='sticky'?resizeStickerInk(item,resized,true):resized;
+          receipt.push(`${step}: размер ${action.width}×${action.height}, левый верхний угол сохранён.`);
+        }
+        const issue=stageUpdate(staged.map(other=>other.id===item.id?next:other),new Set([item.id]));if(issue)return blocked(`${step}: ${issue}`);
+        mutationCount++;continue;
+      }
+      if(action.kind==='style'){
+        const targets=exactSelection(),patch=action.patch;
+        if(!targets||!['selected','selected-text'].includes(action.target)||action.target==='selected-text'&&targets.some(item=>item.kind!=='text')||!patch||typeof patch!=='object'||Array.isArray(patch)||!Object.keys(patch).length||Object.keys(patch).some(k=>!styleKeys.has(k)||patch[k as keyof typeof patch]===undefined))return blocked(`${step}: нужно выбрать поддерживаемые объекты и точные параметры стиля.`);
+        const updates=new Map<string,Item>();
+        for(const item of targets){
+          if(context.isStudent&&isInk(item)&&item.createdBy!==context.actorId)return blocked(`${step}: нельзя менять оформление чужого штриха.`);
+          let next:Item={...item};
+          if(item.kind==='text'||item.kind==='sticky')for(const [key,value] of Object.entries(textDefaults))if(next[key as keyof Item]===undefined)next={...next,[key]:value};
+          if(patch.color!==undefined){if(!hexColor(patch.color)||!colorKinds.has(item.kind))return blocked(`${step}: цвет недоступен для одного из объектов.`);next.color=patch.color.toLowerCase();}
+          if(patch.fontSize!==undefined){const range=fontRanges[item.kind];if(!range||!Number.isInteger(patch.fontSize)||patch.fontSize<range[0]||patch.fontSize>range[1])return blocked(`${step}: размер текста недопустим для одного из объектов.`);next.fontSize=patch.fontSize;}
+          if(Object.keys(patch).some(k=>textStyleKeys.has(k))&&item.kind!=='text')return blocked(`${step}: насыщенность, начертание и выравнивание применяются только к тексту.`);
+          if(patch.fontWeight!==undefined){if(!['normal','bold'].includes(patch.fontWeight))return blocked(`${step}: неизвестная насыщенность текста.`);next.fontWeight=patch.fontWeight;}
+          if(patch.fontStyle!==undefined){if(!['normal','italic'].includes(patch.fontStyle))return blocked(`${step}: неизвестное начертание текста.`);next.fontStyle=patch.fontStyle;}
+          if(patch.textAlign!==undefined){if(!['left','center','right'].includes(patch.textAlign))return blocked(`${step}: неизвестное выравнивание.`);next.textAlign=patch.textAlign;}
+          if(patch.weight!==undefined){
+            if(item.kind==='connector'){
+              if(!Number.isInteger(patch.weight)||patch.weight<1||patch.weight>16)return blocked(`${step}: толщина соединителя должна быть 1–16.`);next.weight=patch.weight;
+            }else if(isInk(item)){
+              if(!inkWeight(item.kind,patch.weight)||item.rotation||item.inkRoot||item.inkTrace||item.inkMasks?.length||!item.points?.length||!hexColor(next.color))return blocked(`${step}: точная толщина доступна только для обычного неповёрнутого штриха без следов разрезания.`);
+              const path=item.points.map(p=>({x:item.x+p.x,y:item.y+p.y}));
+              if(path.some(p=>!worldNumber(p.x)||!worldNumber(p.y)||!exactCent(p.x)||!exactCent(p.y)))return blocked(`${step}: штрих нельзя переформировать без потери точности.`);
+              const rebuilt=stroke(item.id,item.kind,path,next.color,patch.weight,1,true);
+              if(!sameWorldPath(rebuilt,path)||!worldRect(rebuilt.x,rebuilt.y,rebuilt.width,rebuilt.height))return blocked(`${step}: штрих нельзя переформировать без потери точности.`);next={...next,...rebuilt,text:item.text};
+            }else return blocked(`${step}: толщина линии недоступна для одного из объектов.`);
+          }
+          // Persisted data must retain each requested style field, not silently
+          // drop or round it when the real document is reopened.
+          const reloaded=canonicalForNew(next);
+          if(!reloaded||Object.keys(patch).some(k=>!same(next[k as keyof Item],reloaded[k as keyof Item])))return blocked(`${step}: стиль не сохраняется в формате объекта доски.`);
+          updates.set(item.id,next);
+        }
+        const issue=stageUpdate(staged.map(item=>updates.get(item.id)??item),new Set(updates.keys()));if(issue)return blocked(`${step}: ${issue}`);
+        mutationCount++;receipt.push(`${step}: оформление применено к ${updates.size} выбранным объектам.`);continue;
+      }
       if(action.kind!=='board-command'||!action.command||!commandIsWellFormed(action.command))return blocked(`${step}: действие не поддерживается.`);
       const command=action.command;
       if(creationKinds.has(command.kind)){
         if(action.selectedTarget)return blocked(`${step}: создание не принимает выделенный объект как цель.`);
         const item=createBoardAssistantObject((command.kind==='create-sticky'?{kind:'create-text',text:command.text}:command) as CreationCommand,{x:nextCreateX,y:context.center.y},freshId);
         if(!item||!finiteGeometry(item)||!context.canCreateKind(item.kind))return blocked(`${step}: объект не удалось создать или этот тип недоступен.`);
+        if(item.kind==='shape')delete item.fontSize; // Shape labels use canonical renderer sizing, not a persisted font field.
         if(item.kind==='frame')item.presentationOrder=Math.max(-1,...staged.filter(x=>x.kind==='frame').map((x,i)=>x.presentationOrder??i))+1;
         const issue=stageUpdate([...staged,item],new Set([item.id]));
         if(issue)return blocked(`${step}: ${issue}`);
@@ -195,6 +325,30 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
       if((mutation.kind==='lock'||mutation.kind==='unlock')&&targetItems.some(item=>item.kind==='pen'||item.kind==='marker'))return blocked(`${step}: штрихи нельзя блокировать.`);
       if((mutation.kind==='rotate'||mutation.kind==='reset-rotation')&&targetItems.some(item=>item.kind==='connector'))return blocked(`${step}: связанную стрелку нельзя поворачивать этой командой.`);
       if(mutation.kind==='duplicate'&&targetItems.some(item=>!context.canCreateKind(item.kind)))return blocked(`${step}: копирование одного из типов объектов недоступно.`);
+      // Match the native editor's group and frame semantics; the old primitive
+      // only moves the explicit IDs and does not remap duplicate group/ink
+      // lineage or connector references. Refuse rather than break relationships.
+      const geometryMutation=['move','resize','rotate','reset-rotation','align','distribute','equalize','layer','duplicate'].includes(mutation.kind);
+      if(geometryMutation){
+        const groups=new Set(targetItems.map(item=>item.groupId).filter(Boolean));
+        if(groups.size&&staged.some(item=>item.groupId&&groups.has(item.groupId)&&!targetIds.has(item.id)))return blocked(`${step}: для изменения группы выберите все её элементы.`);
+        if(groups.size&&['align','distribute','equalize','duplicate','resize','reset-rotation'].includes(mutation.kind))return blocked(`${step}: эта операция может нарушить целостность группы; сначала разгруппируйте её.`);
+        const childItems=targetItems.filter(item=>item.kind==='frame').flatMap(item=>frameChildren(item,staged));
+        if(childItems.length&&(mutation.kind!=='move'||childItems.some(item=>!targetIds.has(item.id))))return blocked(`${step}: фрейм содержит объекты; перемещайте только полный явно выбранный набор.`);
+      }
+      if((mutation.kind==='rotate'||mutation.kind==='reset-rotation')&&targetItems.some(item=>isInk(item)&&(item.inkRoot||item.inkTrace||item.inkMasks?.length)))return blocked(`${step}: поворот разрезанных или замаскированных штрихов требует редактора жестов.`);
+      if((mutation.kind==='move'||mutation.kind==='align'||mutation.kind==='distribute')&&targetItems.some(item=>item.kind==='connector'&&(item.connectorStartBinding||item.connectorEndBinding)))return blocked(`${step}: соединитель привязан к другим объектам; точное перемещение требует ручной работы с привязками.`);
+      if(mutation.kind==='duplicate'&&targetItems.some(item=>item.kind==='connector'&&(item.connectorStartBinding||item.connectorEndBinding)||isInk(item)&&(item.inkRoot||item.inkTrace||item.inkMasks?.length)))return blocked(`${step}: копирование связанных объектов и разрезанных штрихов требует отдельной команды редактора.`);
+      if(mutation.kind==='resize'||mutation.kind==='equalize'){
+        if(targetItems.some(item=>!sizeKinds.has(item.kind)||item.kind==='sticky'&&item.stickerInk?.length))return blocked(`${step}: тип объекта требует специального изменения размера; обычное масштабирование недоступно.`);
+        if(mutation.kind==='resize'){
+          const growing=['larger','wider','taller'].includes(mutation.direction),factor=(growing?1+mutation.percent/100:Math.max(.1,1-mutation.percent/100));
+          if(!growing&&mutation.percent>90||targetItems.some(item=>{const width=item.width*(['taller','shorter'].includes(mutation.direction)?1:factor),height=item.height*(['wider','narrower'].includes(mutation.direction)?1:factor);return !dimension(width)||!dimension(height)||item.kind==='shape'&&['circle','square'].includes(item.shapeType??'')&&width!==height;}))return blocked(`${step}: запрошенный процент нельзя применить без округления или изменения формы.`);
+        }else{
+          const ref=targetItems[0];if(targetItems.some(item=>{const width=mutation.axis==='height'?item.width:ref.width,height=mutation.axis==='width'?item.height:ref.height;return !dimension(width)||!dimension(height)||item.kind==='shape'&&['circle','square'].includes(item.shapeType??'')&&width!==height;}))return blocked(`${step}: уравнивание размеров нарушило бы форму или допустимые границы.`);
+        }
+      }
+
       if(mutation.kind==='ungroup'||mutation.kind==='group'){
         const groups=new Set(targetItems.map(item=>item.groupId).filter(Boolean));
         if((mutation.kind==='ungroup'&&!groups.size)||staged.some(item=>item.groupId&&groups.has(item.groupId)&&!targetIds.has(item.id)))return blocked(`${step}: выделите все элементы каждой затронутой существующей группы.`);
@@ -204,8 +358,17 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
       if(mutation.kind==='delete')hasDelete=true;
       const result=applyBoardAssistantMutation(before,mutation,{confirmed:mutation.kind==='delete',center:context.center,createId:freshId,targetIds:targets});
       if(result.status!=='changed'||result.matches.length!==targets.length||result.matches.some(item=>!targetIds.has(item.id)))return blocked(`${step}: действие неприменимо ко всем выбранным объектам.`);
-      if(mutation.kind==='duplicate')for(const id of result.selectedIds)targetIds.add(id);
-      const issue=stageUpdate(result.items,targetIds);
+      let nextItems=result.items;
+      if(mutation.kind==='duplicate'){
+        if(result.selectedIds.length!==result.matches.length||!unique(result.selectedIds)||result.selectedIds.some(id=>before.some(item=>item.id===id)))return blocked(`${step}: не удалось сопоставить все копии исходным объектам.`);
+        const sourceByCopy=new Map(result.selectedIds.map((id,i)=>[id,result.matches[i]]));
+        let frameOrder=Math.max(-1,...before.filter(item=>item.kind==='frame').map((item,i)=>item.presentationOrder??i))+1;
+        // The primitive offsets each copy differently; preserve the relative
+        // arrangement of an ungrouped multi-selection using one common delta.
+        nextItems=result.items.map(item=>{const original=sourceByCopy.get(item.id);return original?{...item,x:original.x+40,y:original.y+40,...(item.kind==='frame'?{presentationOrder:frameOrder++}:{})}:item;});
+        for(const id of result.selectedIds)targetIds.add(id);
+      }
+      const issue=stageUpdate(nextItems,targetIds);
       if(issue)return blocked(`${step}: ${issue}`);
       const localChanges=actualChangeIds(before,staged).size;
       const reordered=before.some((item,i)=>staged[i]?.id!==item.id)&&before.length===staged.length;
@@ -221,14 +384,15 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
     // by first copying/unlocking/renaming an object then deleting it.
     if(blockedBoardItemRemovals(context.items,staged,context.actorId,context.isStudent,context.isBoardOwner).length||blockedBoardImageCrops(context.items,staged,context.actorId,context.isStudent,context.isBoardOwner).length||context.isStudent&&!context.isBoardOwner&&blockedStudentObjectEdits(context.items,staged,context.actorId).length)return blocked('Итоговый переход нарушает доступные права. Ничего не изменено.');
     const changed=!same(context.items,staged);
-    return {status:'ready',nextItems:staged,selectedIds,tool,camera,changed,receipt,baseline,expectedSnapshot:JSON.stringify(staged),needsConfirmation:plan.needsConfirmation||hasDelete||removedIds.length>0||(plan.actions.length>1&&mutationCount>0),removedIds};
+    const prepared:Omit<BoardAgentReady,'expectedEffectsSnapshot'>={status:'ready',nextItems:staged,selectedIds,tool,camera,cameraParameters,settings:settings.length?settings:undefined,changed,receipt,baseline,expectedSnapshot:JSON.stringify(staged),needsConfirmation:plan.needsConfirmation||hasDelete||removedIds.length>0||(plan.actions.length>1&&(mutationCount>0||settings.length>0)),removedIds};
+    return {...prepared,expectedEffectsSnapshot:effectsSnapshot(prepared)};
   }catch{return blocked('Не удалось безопасно подготовить все действия. Ничего не изменено.');}
 }
 
 /** Revalidate exact board contents, order and selection after user confirmation
  * and immediately before the single actual board commit. */
 export function validateBoardAgentBaseline(prepared:BoardAgentReady,items:readonly Item[],selectedIds:readonly string[],confirmed=false):boolean{
-  try{return (!prepared.needsConfirmation||confirmed)&&snapshot(items,selectedIds)===prepared.baseline&&JSON.stringify(prepared.nextItems)===prepared.expectedSnapshot;}catch{return false;}
+  try{return (!prepared.needsConfirmation||confirmed)&&snapshot(items,selectedIds)===prepared.baseline&&JSON.stringify(prepared.nextItems)===prepared.expectedSnapshot&&effectsSnapshot(prepared)===prepared.expectedEffectsSnapshot;}catch{return false;}
 }
 /** Local read-back receipt only; it is not evidence that a remote save was acknowledged. */
 export function verifyBoardAgentReadback(prepared:BoardAgentReady,actualItems:readonly Item[]):boolean{

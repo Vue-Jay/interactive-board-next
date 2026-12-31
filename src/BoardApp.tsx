@@ -109,7 +109,7 @@ import { clearAiBoardTransfer, peekAiBoardTransfer, recordLocalAiGeneration } fr
 import { createAiBoardItems } from "./aiBoardTransfer";
 import { assistantContextItems, boardItemsForAiDraft, isCurriculumCreationRequest, prepareBoardAiDraft, type BoardAiPreparedDraft } from "./aiBoardDraftFlow";
 import BoardAiDraftPreview from "./BoardAiDraftPreview";
-import { applyBoardAssistantMutation, boardItemBounds, createBoardAssistantObject, findBoardItems, parseBoardAssistantCommand, summarizeBoard, summarizeBoardActivity } from "./aiBoardAssistant";
+import { boardItemBounds, createBoardAssistantObject, findBoardItems, parseBoardAssistantCommand, summarizeBoard, summarizeBoardActivity } from "./aiBoardAssistant";
 import { resolveBoardTutorTurn, type TutorDialogue } from "./aiBoardTutor";
 import { parseBoardAgentPlan } from "./aiBoardAgentPlan";
 import { prepareBoardAgentPlan, validateBoardAgentBaseline, verifyBoardAgentReadback, type BoardAgentReady } from "./aiBoardAgentExecution";
@@ -2306,7 +2306,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const aiGeneration=useRef(0);
   const aiAssistantRun=useRef(0);
   const aiTutorDialogue=useRef<TutorDialogue|null>(null);
-  const pendingBoardAgentPlan=useRef<{prepared:BoardAgentReady;scope:string;permissions:string;view:string;expires:number}|null>(null);
+  const pendingBoardAgentPlan=useRef<{prepared:BoardAgentReady;scope:string;permissions:string;view:string;localSettings:string;expires:number}|null>(null);
   const aiAssistantInFlight=useRef(false);
   const aiGenerationInFlight=useRef(false);
   const discardAiDraft=()=>{
@@ -2730,6 +2730,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const setMarkerWeight = (value: number) => setInkPreferences(current => withInkSetting(current, "marker", { size: value }));
   useEffect(() => { if(!demoMode)writeInkPreferences(authUser.id, inkPreferences); }, [authUser.id, inkPreferences]);
   const [eraserSize, setEraserSize] = useState(22);
+  const agentInkSettingsRef=useRef({inkPreferences,eraserSize});
+  useLayoutEffect(()=>{agentInkSettingsRef.current={inkPreferences,eraserSize};},[inkPreferences,eraserSize]);
   const [eraserMode,setEraserMode]=useState<EraserMode>("partial");
   const [snapEnabled, setSnapEnabled] = useState(false);
   const guideX=useRef<HTMLDivElement>(null);
@@ -5069,24 +5071,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setBoardAssistantBusy(true);
     const respond=(text:string)=>{if(current())setBoardAssistantMessages(messages=>[...messages,{id:createId(),role:"assistant" as const,text}].slice(-30));};
     function applyItems(next:Item[]){
-      if(!current()||saveBlocked||boardResumePendingRef.current)throw Error("Доска пока не готова к изменению. Повторите после восстановления.");
+      if(!current()||layoutEditing||gesture.current||editing||saveBlocked||boardResumePendingRef.current)throw Error("Доска пока не готова к изменению. Повторите после восстановления.");
       if(!commit(next))throw Error("Команда не изменила доску: проверьте права, синхронизацию или состояние объектов.");
     }
-    function mutate(command:Parameters<typeof applyBoardAssistantMutation>[1],options:Parameters<typeof applyBoardAssistantMutation>[2]={}){
-      // Search only approved fields in the current role, but mutate untouched
-      // actual objects by exact IDs. Never reconstruct actual items from a projection.
-      const context=command.kind==="show"&&!isStudent?itemsRef.current.filter(item=>item.hidden):assistantContextItems(itemsRef.current,isStudent);
-      let targets=findBoardItems(context,command.query);
-      if(command.kind==="ungroup"){
-        const groups=new Set(targets.map(item=>itemsRef.current.find(actual=>actual.id===item.id)?.groupId).filter(Boolean));
-        targets=context.filter(item=>groups.has(itemsRef.current.find(actual=>actual.id===item.id)?.groupId));
-      }
-      const targetIds=targets.map(item=>item.id);
-      return applyBoardAssistantMutation(itemsRef.current,command,{...options,targetIds});
-    }
     const planPermissions=()=>JSON.stringify([roleCapabilities,canEdit,canChangeObjectLocks,isStudent,isBoardOwner]);
+    const planLocalSettings=()=>JSON.stringify([agentInkSettingsRef.current,viewerToolRef.current]);
     const executePlan=async(prepared:BoardAgentReady,confirmed:boolean)=>{
-      if(!current()||!canEdit||gesture.current||editing||!validateBoardAgentBaseline(prepared,itemsRef.current,agentSelectionRef.current,confirmed)){
+      if(!current()||!canEdit||layoutEditing||gesture.current||editing||!validateBoardAgentBaseline(prepared,itemsRef.current,agentSelectionRef.current,confirmed)){
         respond("Состояние доски, выделение или права изменились. Подготовьте новый план; ничего не применено.");return;
       }
       if(prepared.changed&&(saveBlocked||boardResumePendingRef.current)){
@@ -5098,9 +5089,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if(!rect||rect.width<=0||rect.height<=0){respond("Камера доски недоступна. План не применён.");return;}
         const camera=prepared.camera;
         if(camera==="reset")expectedView={x:0,y:0,zoom:1};
-        else if(camera==="zoom-in"||camera==="zoom-out"){
+        else if(camera==="pan"){
+          const before=viewRef.current,params=prepared.cameraParameters;
+          if(!params||!Number.isFinite(params.dx)||!Number.isFinite(params.dy)){respond("Некорректное смещение камеры. План не применён.");return;}
+          expectedView={...before,x:before.x+params.dx!,y:before.y+params.dy!};
+        }else if(camera==="zoom-in"||camera==="zoom-out"||camera==="zoom-exact"){
           const before=viewRef.current,p={x:rect.width/2,y:rect.height/2};
-          const zoom=Math.max(.1,Math.min(8,before.zoom*(camera==="zoom-in"?1.25:.8)));
+          const exact=prepared.cameraParameters?.zoom;
+          if(camera==="zoom-exact"&&(!Number.isFinite(exact)||exact!<.1||exact!>8)){respond("Некорректный масштаб камеры. План не применён.");return;}
+          const zoom=camera==="zoom-exact"?exact!:Math.max(.1,Math.min(8,before.zoom*(camera==="zoom-in"?1.25:.8)));
           expectedView={zoom,x:p.x-(p.x-before.x)/before.zoom*zoom,y:p.y-(p.y-before.y)/before.zoom*zoom};
         }else{
           const visible=assistantContextItems(prepared.nextItems,true);
@@ -5118,7 +5115,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if(!verifyBoardAgentReadback(prepared,itemsRef.current)){
         respond("Не удалось подтвердить точный результат по локальной модели. Проверьте доску; повтор автоматически не выполняется.");return;
       }
-      const expectedTool=prepared.tool??(prepared.selectedIds.length?"select":undefined);
+      const expectedTool=prepared.tool??((prepared.changed||!prepared.settings?.length)&&prepared.selectedIds.length?"select":undefined);
+      let expectedInk=agentInkSettingsRef.current.inkPreferences,expectedEraser=agentInkSettingsRef.current.eraserSize;
+      for(const setting of prepared.settings??[]){
+        if(setting.tool==="eraser"){if(setting.size!==undefined)expectedEraser=setting.size;}
+        else expectedInk=withInkSetting(expectedInk,setting.tool,{...(setting.color===undefined?{}:{color:setting.color}),...(setting.size===undefined?{}:{size:setting.size})});
+      }
+      if(prepared.settings?.length){setInkPreferences(expectedInk);setEraserSize(expectedEraser);}
       setSelected(prepared.selectedIds);
       if(expectedTool){if(expectedTool==="eraser")setSpace(false);setTool(expectedTool);}
       if(expectedView)setView(expectedView);
@@ -5130,14 +5133,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const toolOk=!expectedTool||viewerToolRef.current===expectedTool;
       const cameraOk=!expectedView||["x","y","zoom"].every(key=>Math.abs(viewRef.current[key as keyof View]-expectedView![key as keyof View])<.001);
       const documentOk=verifyBoardAgentReadback(prepared,itemsRef.current);
-      if(!selectionOk||!toolOk||!cameraOk||!documentOk){respond("Часть локального результата не подтверждена. Проверьте доску; повторять план автоматически не буду.");return;}
+      const settingsOk=!prepared.settings?.length||(JSON.stringify(agentInkSettingsRef.current.inkPreferences)===JSON.stringify(expectedInk)&&agentInkSettingsRef.current.eraserSize===expectedEraser);
+      if(!selectionOk||!toolOk||!cameraOk||!documentOk||!settingsOk){respond("Часть локального результата не подтверждена. Проверьте доску; повторять план автоматически не буду.");return;}
       respond(`План выполнен. Локальный результат проверен.\n${prepared.receipt.join("\n")}${prepared.changed?"\nИзменения переданы штатному сохранению; серверное подтверждение отдельно.":"\nДокумент не изменялся."}`);
     };
     try{
       if(/^(?:выполни|подтверди)\s+план[.!]?$/iu.test(prompt)){
         const pending=pendingBoardAgentPlan.current;pendingBoardAgentPlan.current=null;aiTutorDialogue.current=null;
         if(!pending){respond("Нет подготовленного плана. Сначала опишите действия.");return;}
-        if(pending.scope!==scope||pending.permissions!==planPermissions()||pending.view!==JSON.stringify(viewRef.current)||Date.now()>pending.expires){respond("План устарел или изменились права/вид доски. Подготовьте новый план; ничего не изменено.");return;}
+        if(pending.scope!==scope||pending.permissions!==planPermissions()||pending.view!==JSON.stringify(viewRef.current)||pending.localSettings!==planLocalSettings()||Date.now()>pending.expires){respond("План устарел или изменились права, вид доски либо настройки инструмента. Подготовьте новый план; ничего не изменено.");return;}
         await executePlan(pending.prepared,true);return;
       }
       if(/^(?:отмени|отменить)\s+план[.!]?$/iu.test(prompt)){
@@ -5161,10 +5165,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const rect=board.current?.getBoundingClientRect();
         if(!current()||gesture.current||editing||!rect){respond("Завершите активное действие на доске и повторите запрос.");return;}
         const plan={...agentPlan.plan,needsConfirmation:agentPlan.plan.needsConfirmation||agentPlan.plan.actions.length>1};
-        const prepared=prepareBoardAgentPlan(plan,{items:itemsRef.current,visibleItems:items=>assistantContextItems(items,true),selectedIds:agentSelectionRef.current,center:world({x:rect.width/2,y:rect.height/2}),createId,canEdit,isStudent,canChangeObjectLocks,actorId:authUser.id,isBoardOwner,canCreateKind:kind=>canUseBoardCreationTool(kind,roleCapabilities),canUseTool:toolAllowedForRole});
+        const prepared=prepareBoardAgentPlan(plan,{items:itemsRef.current,visibleItems:items=>assistantContextItems(items,true),selectedIds:agentSelectionRef.current,center:world({x:rect.width/2,y:rect.height/2}),createId,canEdit,isStudent,canChangeObjectLocks,actorId:authUser.id,isBoardOwner,canCreateKind:kind=>canUseBoardCreationTool(kind,roleCapabilities),canUseTool:toolAllowedForRole,inkPreferences:agentInkSettingsRef.current.inkPreferences});
         if(prepared.status==="blocked"){respond(prepared.message);return;}
         if(prepared.needsConfirmation){
-          pendingBoardAgentPlan.current={prepared,scope,permissions:planPermissions(),view:JSON.stringify(viewRef.current),expires:Date.now()+120000};
+          pendingBoardAgentPlan.current={prepared,scope,permissions:planPermissions(),view:JSON.stringify(viewRef.current),localSettings:planLocalSettings(),expires:Date.now()+120000};
           respond(`План подготовлен. Ещё ничего не изменено.\n${prepared.receipt.join("\n")}${prepared.removedIds.length?`\nБудет удалено объектов: ${prepared.removedIds.length}.`:""}\nПодтвердите «Выполни план» или «Отмени план»; срок 2 минуты.`);return;
         }
         await executePlan(prepared,false);return;
@@ -5174,7 +5178,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         respond("Управление скрытием и блокировкой объектов доступно преподавателю.");return;
       }
       if(command.kind==="help"){
-        respond("Я могу искать и анализировать элементы и историю; создавать все основные типы объектов; загружать изображения и PDF; редактировать найденные элементы: переименовывать, двигать, менять размер, поворачивать, блокировать, скрывать, копировать, удалять с подтверждением, менять порядок слоёв, группировать, выравнивать и распределять. Также можно отменять и повторять действия и готовить задания. Новые команды: «выдели все объекты», «сними выделение», «выбери карандаш», «приблизь доску», «перемести выделенное вправо». Для составного запроса используйте «выполни по шагам: …; затем …», проверьте план и подтвердите. Учебные вопросы: «реши 2x + 3 = 11», «объясни правило -тся и -ться», «реши выделенное», «реши задание 2» (из выделенного списка), «поясни шаг 1», «подскажи задание 2», «мой ответ: 4». Я решаю только поддерживаемые виды задач локально. Примеры: «создай график функции: y = x^2 - 4x + 3», «найди формулу плотности», «поверни треугольник на 45° вправо», «сгруппируй все заметки про Пифагора», «выровняй заметки по левому краю», «скрой старую схему», «покажи скрытую схему», «перемести формулу на передний план», «добавь изображение», «создай дробь: 3/4».");
+        respond("Я могу искать и анализировать элементы и историю; создавать все основные типы объектов; загружать изображения и PDF; редактировать найденные элементы: переименовывать, двигать, менять размер, поворачивать, блокировать, скрывать, копировать, удалять с подтверждением, менять порядок слоёв, группировать, выравнивать и распределять. Также можно отменять и повторять действия и готовить задания. Новые команды: «выдели все объекты», «сними выделение», «выбери карандаш», «приблизь доску», «перемести выделенное вправо». Можно выбрать любой доступный инструмент панели командой «выбери инструмент …»; выбор Фото/PDF или Видео сам по себе ничего не загружает. Точные действия: «установи масштаб доски 150%», «нарисуй круг с центром (100; 200) радиусом 40», «покрась выделенное в красный цвет». Координаты относятся к самой доске, размеры — к габаритам объекта (у круга — диаметр габарита), а не математической системе координат. Предметные редакторы, произвольные жесты ластиком, загрузка без выбора файла и нераспознанные действия не выполняются автоматически. Для составного запроса используйте «выполни по шагам: …; затем …», проверьте план и подтвердите. Учебные вопросы: «реши 2x + 3 = 11», «объясни правило -тся и -ться», «реши выделенное», «реши задание 2» (из выделенного списка), «поясни шаг 1», «подскажи задание 2», «мой ответ: 4». Я решаю только поддерживаемые виды задач локально. Примеры: «создай график функции: y = x^2 - 4x + 3», «найди формулу плотности», «поверни треугольник на 45° вправо», «сгруппируй выделенное», «выровняй выделенное по левому краю», «скрой старую схему», «покажи скрытую схему», «перемести формулу на передний план», «добавь изображение», «создай дробь: 3/4».");
       }else if(command.kind==="analyze"){
         respond(summarizeBoard(assistantItems));
       }else if(command.kind==="find"){
@@ -5186,80 +5190,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           const descriptions=matches.slice(0,8).map(item=>`${item.kind}: ${(item.text||item.name||item.checklistItems?.[0]||"без подписи").split(/\r?\n/)[0].slice(0,90)}`);
           respond(`Нашёл ${matches.length} ${russianCountWord(matches.length,"элемент","элемента","элементов")} и выделил на доске:\n${descriptions.join("\n")}${matches.length>8?"\n…": ""}`);
         }
-      }else if(command.kind==="rotate"||command.kind==="reset-rotation"||command.kind==="layer"||command.kind==="lock"||command.kind==="unlock"||command.kind==="hide"||command.kind==="show"||command.kind==="group"||command.kind==="ungroup"||command.kind==="align"||command.kind==="distribute"||command.kind==="equalize"){
-        const mutation=mutate(command,{createId});
-        if(mutation.status==="not-found")respond(command.kind==="show"?`Не нашёл скрытый объект «${command.query}».`:`Не нашёл объект «${command.query}».`);
-        else if(mutation.status==="needs-more")respond(command.kind==="distribute"?"Для равномерного распределения нужно найти не менее трёх элементов.":"Для этой операции нужно найти не менее двух элементов.");
-        else if(mutation.status==="unsupported")respond(mutation.matches.length?"Эти объекты нельзя изменить: они заблокированы или для них это действие недоступно.":"Для этих элементов действие недоступно.");
-        else if(!canEdit)respond("У вас доступ только для просмотра.");
-        else if((command.kind==="lock"||command.kind==="unlock")&&!canChangeObjectLocks)respond("Блокировка объектов доступна преподавателю.");
-        else if(isStudent&&mutation.matches.some(item=>structurallyLockedForStudent(item)))respond("Ученик может выполнять задание, но не изменять его конструкцию.");
-        else{
-          applyItems(mutation.items);
-          setSelected(mutation.selectedIds);
-          if(command.kind!=="hide")fitToBounds(mutation.bounds,110);
-          const messages:Partial<Record<typeof command.kind,string>>={
-            rotate:`Повернул ${mutation.matches.length} ${russianCountWord(mutation.matches.length,"объект","объекта","объектов")} на ${Math.abs(command.kind==="rotate"?command.degrees:0)}°${command.kind==="rotate"&&command.degrees<0?" влево":" вправо"}.`,
-            "reset-rotation":"Сбросил поворот элементов.",
-            lock:"Заблокировал найденные объекты.",unlock:"Разблокировал найденные объекты.",hide:"Скрыл найденные объекты.",show:"Показал найденные объекты.",
-            group:"Сгруппировал найденные объекты.",ungroup:"Разгруппировал найденные объекты.",
-            align:"Выровнял найденные объекты.",distribute:"Равномерно распределил найденные объекты.",equalize:"Уравнял размеры найденных объектов.",
-          };
-          const layerMessage=command.kind==="layer"
-            ? ({front:"Переместил элементы на передний план.",back:"Переместил элементы на задний план.",forward:"Поднял элементы на слой вперёд.",backward:"Опустил элементы на слой назад."} as const)[command.direction]
-            : undefined;
-          respond(layerMessage??messages[command.kind]??"Готово.");
-        }
-      }else if(command.kind==="rename"){
-        const mutation=mutate(command);
-        if(mutation.status==="not-found")respond(`Не нашёл объект «${command.query}».`);
-        else if(mutation.status==="unsupported")respond("Объект заблокирован или не поддерживает это изменение. Сначала разблокируйте его.");
-        else{
-          applyItems(mutation.items);
-          setSelected(mutation.selectedIds);respond(`Обновил название или текст у ${mutation.matches.length} ${mutation.matches.length===1?"объекта":"объектов"}.`);
-        }
-      }else if(command.kind==="duplicate"){
-        const mutation=mutate(command,{createId});
-        if(mutation.status==="not-found")respond(`Не нашёл объект «${command.query}».`);
-        else if(mutation.status==="unsupported")respond("Объект заблокирован и не может быть скопирован. Сначала разблокируйте его.");
-        else{
-          if(mutation.matches.some(item=>!canUseBoardCreationTool(item.kind,roleCapabilities))){respond("Копирование этого типа объектов доступно преподавателю.");return;}
-          applyItems(mutation.items);setSelected(mutation.selectedIds);fitToBounds(mutation.bounds,110);
-          respond(`Создал ${mutation.selectedIds.length} ${russianCountWord(mutation.selectedIds.length,"копию","копии","копий")} найденных объектов и выделил их. Исходное содержимое и тип объектов сохранены.`);
-        }
-      }else if(command.kind==="resize"){
-        const mutation=mutate(command);
-        if(mutation.status==="not-found")respond(`Не нашёл объект «${command.query}».`);
-        else if(mutation.status==="unsupported")respond("Объект заблокирован и не может изменить размер. Сначала разблокируйте его.");
-        else{
-          applyItems(mutation.items);setSelected(mutation.selectedIds);fitToBounds(mutation.bounds,110);
-          const label={larger:"больше",smaller:"меньше",wider:"шире",narrower:"уже",taller:"выше",shorter:"ниже"}[command.direction];
-          respond(`Изменил размер у ${mutation.matches.length} ${mutation.matches.length===1?"объекта":"объектов"}: ${label} на ${command.percent}%. Центр объекта сохранён.`);
-        }
-      }else if(command.kind==="move"){
-        const rect=board.current?.getBoundingClientRect();
-        if(command.direction==="center"&&!rect)throw new Error("Не удалось определить область доски");
-        const center=command.direction==="center"&&rect?world({x:rect.width/2,y:rect.height/2}):undefined;
-        const mutation=mutate(command,{center});
-        if(mutation.status==="not-found")respond(`Не нашёл объект «${command.query}».`);
-        else if(mutation.status==="unsupported")respond("Объект заблокирован и не может быть перемещён. Сначала разблокируйте его.");
-        else{
-          applyItems(mutation.items);setSelected(mutation.selectedIds);fitToBounds(mutation.bounds,110);
-          respond(`Переместил ${mutation.matches.length} ${mutation.matches.length===1?"объект":"объекта"} ${command.direction==="left"?"влево":command.direction==="right"?"вправо":command.direction==="up"?"вверх":command.direction==="down"?"вниз":"в центр доски"}.`);
-        }
-      }else if(command.kind==="delete"){
-        const requested=mutate(command);
-        if(requested.status==="not-found")respond(`Не нашёл объект «${command.query}».`);
-        else if(requested.status==="unsupported")respond("Объект заблокирован и не может быть удалён. Сначала разблокируйте его.");
-        else if(!window.confirm(`Удалить найденные элементы (${requested.matches.length})? Их можно будет восстановить через отмену, пока история этого сеанса доступна.`))respond("Удаление отменено.");
-        else{
-          const fresh=mutate(command);
-          const unchanged=fresh.status==="confirmation-required"&&fresh.matches.length===requested.matches.length&&requested.matches.every(item=>fresh.matches.some(other=>other.id===item.id&&JSON.stringify(other)===JSON.stringify(item)));
-          if(!unchanged){respond("Найденные объекты изменились. Повторите команду, чтобы проверить удаление заново.");return;}
-          const mutation=applyBoardAssistantMutation(itemsRef.current,command,{confirmed:true,targetIds:requested.matches.map(item=>item.id)});
-          if(mutation.status!=="changed")respond("Объекты больше недоступны для удаления.");
-          else{applyItems(mutation.items);setSelected([]);respond(`Удалил ${mutation.matches.length} ${mutation.matches.length===1?"элемент":"элементов"}.`);}
-        }
+      }else if(command.kind==="rotate"||command.kind==="reset-rotation"||command.kind==="layer"||command.kind==="lock"||command.kind==="unlock"||command.kind==="hide"||command.kind==="show"||command.kind==="group"||command.kind==="ungroup"||command.kind==="align"||command.kind==="distribute"||command.kind==="equalize"||command.kind==="rename"||command.kind==="duplicate"||command.kind==="resize"||command.kind==="move"||command.kind==="delete"){
+        // Every mutation must pass through the typed planner and executor. A
+        // failed parse must never fall back to fuzzy, partial object mutation.
+        respond("Не удалось определить точное действие и цель. Выделите нужные объекты и укажите «выделенное» или назовите один объект точно. Ничего не изменено.");
       }else if(command.kind==="history"){
         if(remoteEnabled){
           try{respond(summarizeBoardActivity(await listBoardActivity(boardSummary.id,40)))}
@@ -5278,7 +5212,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           respond(`Серверная история недоступна офлайн. В локальной истории отмены ${localSteps} шагов. Последний шаг: добавлено ${added}, изменено ${changed}, удалено ${removed}; сейчас на доске ${itemsRef.current.length} элементов.`);
         }
       }else if(command.kind==="undo"||command.kind==="redo"){
-
+        if(!current()||layoutEditing||gesture.current||editing||saveBlocked||boardResumePendingRef.current){respond("Доска пока не готова к отмене/повтору. Ничего не изменено.");return;}
         const before=itemsRef.current;
         undo(command.kind==="undo"?-1:1);
         respond(itemsRef.current===before?"Доска не изменилась. Дальше в этом направлении действий нет или они недоступны.":command.kind==="undo"?"Последнее действие отменено.":"Действие повторено.");
