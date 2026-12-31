@@ -22,7 +22,7 @@ const supportedCommands=new Set<BoardAssistantCommand['kind']>([
   'rename','delete','duplicate','move','resize','rotate','reset-rotation','layer','lock','unlock','hide','show',
   'group','ungroup','align','distribute','equalize',
   'create-sticky','create-text','create-checklist','create-formula','create-table','create-chart','create-quiz',
-  'create-flashcard','create-fraction','create-frame','create-shape','create-graph','create-instrument',
+  'create-flashcard','create-fraction','create-frame','create-shape','create-graph',
   'create-cover','create-connector','create-ink'
 ]);
 const tools:Record<string,Extract<BoardAgentAction,{kind:'tool'}>['tool']>={
