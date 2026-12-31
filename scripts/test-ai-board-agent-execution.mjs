@@ -5,6 +5,7 @@ const server=await createServer({configFile:'./vite.config.ts',server:{middlewar
 try {
   const {prepareBoardAgentPlan:prepare,validateBoardAgentBaseline:validate,verifyBoardAgentReadback:verified}=await server.ssrLoadModule('/src/aiBoardAgentExecution.ts');
   const {assistantContextItems}=await server.ssrLoadModule('/src/aiBoardDraftFlow.ts');
+  const {parseDocument}=await server.ssrLoadModule('/src/boardModel.ts');
   const {syncBoundConnectors}=await server.ssrLoadModule('/src/boardConnectorProjection.ts');
   const {parseBoardAgentPlan}=await server.ssrLoadModule('/src/aiBoardAgentPlan.ts');
   let assertions=0;
@@ -21,6 +22,12 @@ try {
 
   const existing=[item('one','Задача'),item('two','Другая')];
   const createMove=plan(cmd({kind:'create-text',text:'Новый текст'}),cmd({kind:'move',query:'',direction:'right'},true));
+  // AI-created text is canonical before persistence, not silently enriched
+  // on reopening. Require exact semantic/property equality, including style.
+  const canonicalText=ready(createMove,context([])).nextItems[0];
+  const reloadedText=parseDocument(JSON.stringify({version:1,title:'QA',view:{x:0,y:0,zoom:1},items:[canonicalText]})).items[0];
+  assert.deepEqual(reloadedText,canonicalText,'AI text must round-trip without adding or changing style or content');
+  for(const key of ['textAlign','fontWeight','fontStyle','textDecoration','textList','lineHeight'])assert.ok(Object.hasOwn(canonicalText,key),key);
   let ctx=context(existing);
   let r=ready(createMove,ctx);
   assert.equal(r.changed,true);assert.equal(r.nextItems.length,3);assert.equal(r.selectedIds[0],'new-1');assert.equal(r.nextItems.at(-1).createdBy,'teacher');assert.equal(r.nextItems.at(-1).x,460);

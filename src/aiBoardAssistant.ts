@@ -745,11 +745,14 @@ export function createBoardAssistantObject(
     id: createId(), kind: "sticky", x: center.x - 170, y: center.y - Math.max(105, wrappedLineCount(text, 26) * 13 + 45), width: 340,
     height: Math.max(210, wrappedLineCount(text, 26) * 26 + 90),
     text, color: "#fff3a6", fontSize: 18,
+    textAlign: "left", fontWeight: "normal", fontStyle: "normal", textDecoration: "none", textList: "none", lineHeight: 1.45,
   };
   if (command.kind === "create-text") return {
     id: createId(), kind: "text", x: center.x - 200, y: center.y - Math.max(50, wrappedLineCount(text, 25) * 17 + 20), width: 400,
     height: Math.max(100, wrappedLineCount(text, 25) * 35 + 40),
     text, color: "#253a64", fontSize: 24,
+    // Match the canonical text defaults applied by parseDocument on reload.
+    textAlign: "left", fontWeight: "normal", fontStyle: "normal", textDecoration: "none", textList: "none", lineHeight: 1.45,
   };
   if (command.kind === "create-checklist") {
     const checklistItems = text.split(/[\n;]+/).map(entry => entry.replace(/^\s*\d+[.)]\s*/, "").trim()).filter(Boolean).slice(0, 30);
