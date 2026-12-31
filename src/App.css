@@ -8847,3 +8847,9 @@ html body .app.viewer-mode .workspace .board-controls{left:calc(12px + var(--lek
 
 [data-board-authority="vnext"] .offline-banner{position:fixed;top:60px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;pointer-events:none;border-radius:10px}
 .board-ai-plan-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding:6px 0}.board-ai-plan-actions button{min-height:36px;flex:0 1 auto}
+
+.board-native-draft-assistant{flex:none;padding:6px 12px;border-top:1px solid #d5dce7;max-width:100%;font-size:13px}
+.board-native-draft-assistant summary{cursor:pointer;font-weight:600}
+.board-native-draft-assistant>div{display:flex;gap:6px;margin:6px 0;flex-wrap:wrap}
+.board-native-draft-assistant input{flex:1;min-width:120px;padding:7px;border:1px solid #aeb9ca;border-radius:6px}
+.board-native-draft-assistant p{margin:4px 0}

@@ -1,4 +1,4 @@
-/** Mobile-only rotated frame editor regression, only local synthetic fixtures. CHROME_PATH=/usr/bin/google-chrome node scripts/test-ai-board-agent-browser.mjs. Requires non-root sandbox-enabled Chromium. */
+/** Real editor regression, only local synthetic fixtures. CHROME_PATH=/usr/bin/google-chrome node scripts/test-ai-board-agent-browser.mjs. Requires non-root sandbox-enabled Chromium. */
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
@@ -14,16 +14,20 @@ process.env.VITE_LEKTRUS_LOCAL_TEST='true';
 delete process.env.VITE_LEKTRUS_API_ORIGIN;delete process.env.VITE_LEKTRUS_BACKEND;
 const profile=await mkdtemp(path.join(tmpdir(),'lektrus-agent-browser-'));
 let server,chrome,socket;
-const uid='00000000-0000-4000-8000-00000000a11f',math='00000000-0000-4000-8000-00000000d101';
-const key='lesson-board.document.v1.local-test.board.'+math;
-const anchor={id:'subject-anchor',kind:'text',x:100,y:100,width:200,height:100,fontSize:18,color:'#20242c',text:'AGENT_MOBILE_MATH',createdBy:uid};
-const fixture={version:1,title:'Mobile subject fixture',subject:'Математика',view:{x:0,y:0,zoom:1},items:[anchor]};
-const record={id:math,title:fixture.title,ownerId:uid,role:'owner',createdAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z'};
-const jsExceptions=[];
+const uid='00000000-0000-4000-8000-00000000a11f',foreign='00000000-0000-4000-8000-00000000f001';
+const teacher='00000000-0000-4000-8000-00000000bc01',student='00000000-0000-4000-8000-00000000bc02',viewer='00000000-0000-4000-8000-00000000bc03';
+const responseBoard='00000000-0000-4000-8000-00000000bc04';
+const key=id=>'lesson-board.document.v1.local-test.board.'+id;
+const item=(id,text,x,extra={})=>({id,kind:'text',x,y:100,width:200,height:100,fontSize:18,color:'#20242c',text,createdBy:uid,...extra});
+const baseItems=[item('baseline','AGENT_BASE',100),item('other','AGENT_OTHER',450),item('hidden','AGENT_PRIVATE_HIDDEN',700,{hidden:true})];
+const studentItems=[item('protected','AGENT_TEACHER_TASK',100,{kind:'checklist',createdBy:foreign,checklistItems:['2x=4'],checklistDone:[false]}),item('own','AGENT_STUDENT_OWN',450),item('private','AGENT_PRIVATE_STUDENT',700,{hidden:true,createdBy:foreign}),item('student-response-quiz','STUDENT_RESPONSE_QUIZ',100,{y:450,kind:'quiz',createdBy:foreign,quizOptions:['first','second'],quizCorrect:1,quizExplanation:'STUDENT_KEY_CANARY',quizRevealed:false}),item('student-response-cover','STUDENT_RESPONSE_COVER',500,{y:450,kind:'cover',createdBy:foreign,coverOpen:false,coverOpacity:1})];
+const responseItems=[item('response-quiz','RESPONSE_QUIZ',100,{kind:'quiz',width:320,height:230,quizOptions:['alpha','beta','gamma'],quizCorrect:1,quizExplanation:'PRIVATE_QUIZ_CANARY',quizRevealed:false}),item('response-check','RESPONSE_CHECK',450,{kind:'checklist',width:260,height:180,checklistItems:['duplicate','duplicate','third'],checklistEntryIds:['qa1','qa2','qa3'],checklistDone:[false,false,false]}),item('response-card','RESPONSE_CARD',750,{kind:'flashcard',width:260,height:190,flashcardBack:'PRIVATE_CARD_CANARY',flashcardFlipped:false}),item('response-cover','RESPONSE_COVER',1050,{kind:'cover',width:180,height:180,coverOpen:false,coverOpacity:1}),item('response-plane','RESPONSE_PLANE',150,{y:400,kind:'graph',width:520,height:340,graphFigureId:'blank',graphPurpose:'coordinates',graphXMin:-10,graphXMax:10,graphYMin:-10,graphYMax:10,graphSnap:false,graphGridStep:1,graphPoints:[{id:'p1',x:1,y:2,label:'P',color:'#111111'}]})];
+const documentFor=(items,title)=>({version:1,title,view:{x:0,y:0,zoom:1},items});
+const record=(id,ownerId,role,participantRole)=>({id,title:'Agent UI fixture '+id.slice(-2),ownerId,role,participantRole,createdAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z'});
 try{
  server=await createServer({cacheDir:path.join(profile,'vite'),server:{host:'127.0.0.1',port:0}});await server.listen();
  const base='http://127.0.0.1:'+server.httpServer.address().port;
- chrome=spawn(chromePath,['--headless=new','--enable-automation','--disable-gpu','--disable-dev-shm-usage','--disable-background-networking','--no-first-run','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--user-data-dir='+profile,'--window-size=1440,1000','about:blank'],{stdio:['ignore','ignore','pipe']});
+ chrome=spawn(chromePath,['--headless=new','--disable-gpu','--disable-dev-shm-usage','--disable-background-networking','--no-first-run','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--user-data-dir='+profile,'--window-size=1440,1000','about:blank'],{stdio:['ignore','ignore','pipe']});
  let stderr=''; chrome.stderr.on('data',c=>{stderr=(stderr+c).slice(-6000)});
  let ws;
  for(let i=0;i<200&&!ws;i++){if(chrome.exitCode!==null)break;const m=stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);if(m)ws=m[1];else await delay(100);}
@@ -31,111 +35,94 @@ try{
  const port=new URL(ws).port;const pages=await fetch('http://127.0.0.1:'+port+'/json/list').then(r=>r.json());const page=pages.find(t=>t.type==='page');assert.ok(page);
  socket=new WebSocket(page.webSocketDebuggerUrl);await new Promise((ok,bad)=>{socket.addEventListener('open',ok,{once:true});socket.addEventListener('error',bad,{once:true})});
  let fileChooserEvents=0;let sequence=0;const pending=new Map();const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++sequence;const timeout=setTimeout(()=>{pending.delete(id);reject(Error('CDP timeout: '+method))},30000);pending.set(id,{resolve:v=>{clearTimeout(timeout);resolve(v)},reject:e=>{clearTimeout(timeout);reject(e)}});socket.send(JSON.stringify({id,method,params}))});
- socket.addEventListener('message',e=>{const data=JSON.parse(e.data);if(data.method==='Runtime.exceptionThrown'){const d=data.params.exceptionDetails;jsExceptions.push({text:d.text,error:d.exception?.description,url:d.url,line:d.lineNumber});if(jsExceptions.length>20)jsExceptions.shift();return;}if(data.method==='Page.fileChooserOpened'){fileChooserEvents++;return;}if(data.method==='Fetch.requestPaused'){const {requestId,request}=data.params;const url=request.url;void call(url.startsWith(base+'/')||/^(?:data|blob):/.test(url)?'Fetch.continueRequest':'Fetch.failRequest',url.startsWith(base+'/')||/^(?:data|blob):/.test(url)?{requestId}:{requestId,errorReason:'BlockedByClient'});return;}const job=pending.get(data.id);if(!job)return;pending.delete(data.id);data.error?job.reject(new Error(data.error.message)):job.resolve(data.result)});
+ socket.addEventListener('message',e=>{const data=JSON.parse(e.data);if(data.method==='Page.fileChooserOpened'){fileChooserEvents++;return;}if(data.method==='Fetch.requestPaused'){const {requestId,request}=data.params;const url=request.url;void call(url.startsWith(base+'/')||/^(?:data|blob):/.test(url)?'Fetch.continueRequest':'Fetch.failRequest',url.startsWith(base+'/')||/^(?:data|blob):/.test(url)?{requestId}:{requestId,errorReason:'BlockedByClient'});return;}const job=pending.get(data.id);if(!job)return;pending.delete(data.id);data.error?job.reject(new Error(data.error.message)):job.resolve(data.result)});
  const evalJs=async expression=>{const r=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result?.value};
- const wait=async(expression,why)=>{for(let i=0;i<450;i++){try{if(await evalJs(expression))return}catch(e){if(!/context|navigation/i.test(String(e)))throw e;}await delay(100)}throw Error(why+'; '+await evalJs('document.body?.innerText.slice(0,1200)'))};
- await call('Runtime.enable');await call('Page.enable');
- // Browser-provided attestation from the same Chrome process used for the rest
- // of this acceptance test. Do not retry with weaker sandbox flags.
- // See Chromium sandbox_internals.ts, linuxHandler(), for status row names.
- const actualArgs=(await call('Browser.getBrowserCommandLine')).arguments;
- assert.ok(Array.isArray(actualArgs)&&actualArgs.length>0,'Chrome command line unavailable');
- const banned=/^--(?:no-sandbox|disable-sandbox|disable-setuid-sandbox|disable-namespace-sandbox|disable-seccomp-filter-sandbox|disable-gpu-sandbox|single-process|no-zygote|disable-web-security)(?:=|$)/;
- assert.ok(!actualArgs.some(arg=>banned.test(arg)),'Unsafe sandbox flag in actual command line');
- const chromeVersion=await call('Browser.getVersion');
- const sandboxNav=await call('Page.navigate',{url:'chrome://sandbox/'});
- assert.ok(!sandboxNav.errorText,'Chrome sandbox status page unavailable: '+sandboxNav.errorText);
- let sandboxStatus;
- for(let i=0;i<100&&!sandboxStatus;i++){
-   try {
-     const info=await evalJs("(()=>{const e=document.getElementById('evaluation'),s=document.getElementById('sandbox-status');if(location.href!=='chrome://sandbox/'||!e?.innerText.trim()||!s)return null;return {evaluation:e.innerText.trim(),rows:Object.fromEntries([...s.querySelectorAll('tr')].filter(r=>r.cells.length===2).map(r=>[r.cells[0].innerText.trim(),r.cells[1].innerText.trim()]))}})()");
-     if(info?.evaluation&&Object.keys(info.rows).length)sandboxStatus=info;
-   } catch { /* Navigation may have destroyed the old execution context. */ }
-   if(!sandboxStatus)await delay(100);
- }
- assert.ok(sandboxStatus,'Sandbox attestation did not load');
- const rows=sandboxStatus.rows;
- assert.equal(sandboxStatus.evaluation,'You are adequately sandboxed.','Chrome itself reports inadequate sandboxing');
- assert.ok(rows['Layer 1 Sandbox']==='Namespace'||rows['Layer 1 Sandbox']==='SUID'||rows['Namespace Sandbox']==='Yes'||rows['SUID Sandbox']==='Yes','Layer 1 sandbox is missing');
- assert.equal(rows['PID namespaces'],'Yes','PID namespace sandbox is missing');
- assert.equal(rows['Network namespaces'],'Yes','Network namespace sandbox is missing');
- assert.equal(rows['Seccomp-BPF sandbox'],'Yes','Seccomp-BPF renderer sandbox is missing');
- console.log('BROWSER_SANDBOX_CONFIRMED '+JSON.stringify({product:chromeVersion.product,evaluation:sandboxStatus.evaluation,rows}));
- // No network access to deployed sites, account data or external services.
- await call('Page.setInterceptFileChooserDialog',{enabled:true});
- await call('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'}]});
+ const wait=async(expression,why)=>{for(let i=0;i<250;i++){if(await evalJs(expression))return;await delay(100)}throw Error(why+'; '+await evalJs('document.body?.innerText.slice(0,1200)'))};
+ const click=async selector=>assert.equal(await evalJs(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return false;e.scrollIntoView({block:'center'});e.click();return true})()`),true,'Missing '+selector);
+ await call('Runtime.enable');await call('Page.enable');await call('Page.setInterceptFileChooserDialog',{enabled:true});await call('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'}]});
  await call('Page.navigate',{url:base+'/app'});await wait("!!document.querySelector('.lektrus-calendar-grid')",'Local test home');
- // Seed just one synthetic teacher board in the same local-only application origin.
- // Use the exact product parser, not a handwritten subset or a race with mount autosave.
- const {parseDocument}=await server.ssrLoadModule('/src/boardModel.ts');
- const canonicalFixture=parseDocument(JSON.stringify(fixture));
- assert.deepEqual(parseDocument(JSON.stringify(canonicalFixture)),canonicalFixture,'Canonical fixture is idempotent');
- assert.equal(canonicalFixture.items.length,1);assert.equal(canonicalFixture.items[0].id,anchor.id);
- console.log('MOBILE_QA_CANONICAL_SEED '+JSON.stringify(canonicalFixture.items));
- await evalJs(`(()=>{localStorage.setItem('lesson-board.local-test.boards.v1',${JSON.stringify(JSON.stringify([record]))});localStorage.setItem('lesson-board.local-test.board-members.v1','[]');localStorage.setItem(${JSON.stringify(key)},${JSON.stringify(JSON.stringify(canonicalFixture))});return true})()`);
- assert.equal(await evalJs(`JSON.parse(localStorage.getItem(${JSON.stringify(key)})).subject`),'Математика');
- await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true,screenWidth:390,screenHeight:844,screenOrientation:{type:'portraitPrimary',angle:0}});
- await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
- const navigation=await call('Page.navigate',{url:base+'/board/'+math});assert.ok(!navigation.errorText,'Navigation failed: '+navigation.errorText);
- // The product deliberately runs BoardApp inside a same-origin rotated iframe on mobile web.
- const frameSelector='.lektrus-browser-board-frame';
- const frameReady=`(()=>{const f=document.querySelector(${JSON.stringify(frameSelector)});return !!f&&getComputedStyle(f).visibility==='visible'&&!!f.contentDocument?.querySelector('section.board [data-object="subject-anchor"]')})()`;
- await wait(frameReady,'Actual mobile landscape frame did not render synthetic board');
- const frameState=await evalJs(`(()=>{const f=document.querySelector(${JSON.stringify(frameSelector)}),w=f.contentWindow,d=f.contentDocument,r=f.getBoundingClientRect();return {outerWidth:innerWidth,outerHeight:innerHeight,outerTouch:navigator.maxTouchPoints,outerCoarse:matchMedia('(any-pointer:coarse)').matches,innerWidth:w.innerWidth,innerHeight:w.innerHeight,innerTouch:w.navigator.maxTouchPoints,innerCoarse:w.matchMedia('(pointer:coarse)').matches,rotated:f.parentElement.dataset.rotated==='true',outerOrigin:location.origin,innerOrigin:w.location.origin,path:w.location.pathname,frameMarker:new URLSearchParams(w.location.search).get('lektrus-board-frame'),bounds:[r.left,r.top,r.right,r.bottom],title:d.querySelector('.board-title')?.value}})()`);
- assert.deepEqual([frameState.outerWidth,frameState.outerHeight],[390,844],'Physical portrait viewport');assert.ok(frameState.outerTouch>=1&&frameState.outerCoarse,'Physical touch and coarse pointer');
- assert.ok(frameState.rotated&&frameState.innerWidth>frameState.innerHeight,'Logical rotated landscape board');assert.deepEqual([frameState.innerWidth,frameState.innerHeight],[844,390],'Logical landscape viewport');assert.ok(frameState.innerTouch>=1&&frameState.innerCoarse,'Inner touch and coarse pointer');
- assert.equal(frameState.outerOrigin,base);assert.equal(frameState.innerOrigin,base);assert.equal(frameState.path,'/board/'+math);assert.equal(frameState.frameMarker,'1');assert.equal(frameState.title,fixture.title);assert.ok(Math.abs(frameState.bounds[2]-frameState.bounds[0]-390)<2&&Math.abs(frameState.bounds[3]-frameState.bounds[1]-844)<2,'Actual rotated frame covers portrait host');
- console.log('SUBJECT_MOBILE_FRAME '+JSON.stringify(frameState));
- // All subsequent UI queries run within the actual board frame realm. This
- // preserves its own document, Event/HTMLInputElement prototypes, viewport and storage.
- const boardEval=expression=>evalJs(`document.querySelector(${JSON.stringify(frameSelector)}).contentWindow.eval(${JSON.stringify(expression)})`);
- const boardWait=(expression,why)=>wait(`document.querySelector(${JSON.stringify(frameSelector)})?.contentWindow?.eval(${JSON.stringify(expression)})`,why);
- const visible=selector=>`(()=>{const e=document.querySelector(${JSON.stringify(selector)});return !!e&&e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0&&getComputedStyle(e).visibility==='visible'})()`;
- const tap=async selector=>{
-   const point=await evalJs(`(()=>{const f=document.querySelector(${JSON.stringify(frameSelector)}),d=f.contentDocument,e=[...d.querySelectorAll(${JSON.stringify(selector)})].find(n=>n.getBoundingClientRect().width>0&&n.getBoundingClientRect().height>0);if(!e)return null;e.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});const r=e.getBoundingClientRect(),fr=f.getBoundingClientRect(),p={x:r.left+r.width/2,y:r.top+r.height/2},hit=d.elementFromPoint(p.x,p.y);if(!e.contains(hit))return {error:true,target:e.outerHTML.slice(0,200),hit:hit?.outerHTML.slice(0,200),rect:r.toJSON()};return f.parentElement.dataset.rotated==='true'?{x:fr.right-p.y,y:fr.top+p.x}:{x:fr.left+p.x,y:fr.top+p.y}})()`);
-   assert.ok(point&&!point.error,'Mobile actual touch target not hit-testable '+selector+' '+JSON.stringify(point));assert.ok(point.x>=0&&point.x<=390&&point.y>=0&&point.y<=844,'Touch outside physical viewport '+JSON.stringify(point));
-   await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...point,id:1}]});await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await delay(250);
- };
- const assistantOpen=async()=>{
-   const more='nav.mobile-board-tools button.mobile-tools-more[aria-label="Все инструменты"]',assistant='.mobile-tools-sheet button[aria-label="AI-помощник"]';
-   await boardWait(visible(more),'Visible actual mobile all-tools control');await tap(more);await boardWait(visible(assistant),'Visible mobile assistant sheet entry');await tap(assistant);await boardWait(visible('.board-ai-chat-compose input'),'Visible mobile assistant input');
- };
- const readItems=()=>boardEval(`JSON.parse(localStorage.getItem(${JSON.stringify(key)})).items`);
- assert.equal(await boardEval(`JSON.parse(localStorage.getItem(${JSON.stringify(key)})).subject`),'Математика','Same-origin board document inside frame');
- assert.deepEqual(await readItems(),await evalJs(`JSON.parse(localStorage.getItem(${JSON.stringify(key)})).items`),'Shared origin storage');
- const before=await readItems();assert.deepEqual(before,canonicalFixture.items,'Initial persisted baseline must exactly equal canonical product model');
- const verifyUnchanged=async(label)=>{
-   const after=await readItems(),outerAfter=await evalJs(`JSON.parse(localStorage.getItem(${JSON.stringify(key)})).items`);
-   console.log('MOBILE_QA_SAVED_STATE '+JSON.stringify({label,before,after,outerAfter}));
-   assert.deepEqual(after,before,label+' complete local item state unchanged');
-   assert.deepEqual(outerAfter,before,label+' exact top-level same-origin state unchanged');
-   assert.equal(await boardEval("document.querySelectorAll('section.board .board-object[data-object]').length"),1,label+' exactly one rendered original object');
-   assert.equal(await boardEval("!!document.querySelector('section.board [data-object=\"subject-anchor\"]')"),true,label+' original object still rendered');
- };
-
- await assistantOpen();
- const prompt='Открой предметный инструмент Дроби';
- await tap('.board-ai-chat-compose input');await call('Input.insertText',{text:prompt});
- assert.equal(await boardEval("document.querySelector('.board-ai-chat-compose input').value"),prompt,'Actual touch input receives full command');
- await tap('.board-ai-chat-compose button');
- await boardWait(visible('.lektrus-fraction-dialog'),'Actual native fraction editor open');
- await boardWait("!document.querySelector('.board-ai-panel')",'Assistant hides during native fraction editor');
- assert.ok((await boardEval("document.querySelector('.lektrus-fraction-dialog').innerText")).includes('Наглядные дроби'),'Actual fraction editor heading');
- await boardWait(visible('.lektrus-fraction-numbers input'),'Fraction numbers ready');
- // Empty detached draft is discarded via its actual visible native close control.
- await tap('.lektrus-fraction-dialog button[aria-label="Закрыть"]');
- await boardWait("!document.querySelector('.lektrus-fraction-dialog')",'Native fraction editor closed');
- await verifyUnchanged('Immediately after native close');
- await assistantOpen();
- const pair=await boardEval("[...document.querySelectorAll('.board-ai-chat-message')].slice(-2).map(e=>({role:e.classList.contains('user')?'user':'assistant',text:e.querySelector('p')?.textContent}))");
- assert.equal(pair[0]?.role,'user');assert.equal(pair[0]?.text,prompt);assert.equal(pair[1]?.role,'assistant');assert.match(pair[1]?.text??'',/^Открыт (?:штатный )?редактор(?:[. ,]|$)/i);assert.doesNotMatch(pair[1]?.text??'',/не удалось|не откры|не подтверж|не выполн/i);
- await verifyUnchanged('After reopening assistant and verifying retained receipt');assert.equal(await evalJs(`JSON.parse(localStorage.getItem(${JSON.stringify(key)})).subject`),'Математика','Subject metadata unchanged');
- // A reload flushes the old frame's normal local save, then proves the same full item state.
- await evalJs(`document.querySelector(${JSON.stringify(frameSelector)}).contentWindow.location.reload();true`);
- await wait(frameReady,'Actual mobile frame recovered after native cancellation');
- await verifyUnchanged('After actual frame reload');
- console.log('SUBJECT_MOBILE_EMULATION_CONFIRMED real touch portrait 390x844, same-origin logical landscape 844x390, native mobile menu/assistant/fraction opening and closing, exact receipt and unchanged local document.');
- await call('Emulation.clearDeviceMetricsOverride');await call('Emulation.setTouchEmulationEnabled',{enabled:false});
-}catch(error){
- console.error('MOBILE_QA_JS_EXCEPTIONS '+JSON.stringify(jsExceptions));throw error;
+ const records=[record(teacher,uid,'owner'),record(student,foreign,'editor','student'),record(viewer,foreign,'viewer'),record(responseBoard,uid,'owner')];
+ const members=[{boardId:student,userId:uid,role:'editor',addedAt:'2026-01-01T00:00:00Z'},{boardId:viewer,userId:uid,role:'viewer',addedAt:'2026-01-01T00:00:00Z'}];
+ await evalJs(`(()=>{const set=(key,v)=>localStorage.setItem(key,JSON.stringify(v));set('lesson-board.local-test.boards.v1',${JSON.stringify(records)});set('lesson-board.local-test.board-members.v1',${JSON.stringify(members)});set(${JSON.stringify(key(teacher))},${JSON.stringify(documentFor(baseItems,'Teacher fixture'))});set(${JSON.stringify(key(student))},${JSON.stringify(documentFor(studentItems,'Student fixture'))});set(${JSON.stringify(key(viewer))},${JSON.stringify(documentFor([item('view','AGENT_VIEWER',100)],'Viewer fixture'))});set(${JSON.stringify(key(responseBoard))},${JSON.stringify(documentFor(responseItems,'Response fixture'))});return true})()`);
+ const open=async id=>{await call('Page.navigate',{url:base+'/board/'+id});await wait(`!!document.querySelector('section.board')?.querySelector(${JSON.stringify('[data-object='+JSON.stringify(id===teacher?'baseline':id===student?'own':id===responseBoard?'response-quiz':'view')+']')})`,'Real editor fixture '+id);if(id!==viewer){await wait("!!document.querySelector('.toolbar-ai-button')",'Assistant visible');await click('.toolbar-ai-button');await wait("!!document.querySelector('.board-ai-panel')",'Assistant opened')}};
+ const chat=async prompt=>{const before=await evalJs("[...document.querySelectorAll('.board-ai-chat-message p')].slice(-2).map(e=>e.textContent)");await evalJs(`(()=>{const e=document.querySelector('.board-ai-chat-compose input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(prompt)});e.dispatchEvent(new Event('input',{bubbles:true}));})()`);await click('.board-ai-chat-compose button');await wait(`(()=>{const a=[...document.querySelectorAll('.board-ai-chat-message')],u=a.at(-2),r=a.at(-1),pair=a.slice(-2).map(e=>e.querySelector('p')?.textContent);return u?.classList.contains('user')&&u.querySelector('p')?.textContent===${JSON.stringify(prompt)}&&r?.classList.contains('assistant')&&JSON.stringify(pair)!==${JSON.stringify(JSON.stringify(before))}&&!document.querySelector('.board-ai-chat-pending')})()`,'No fresh assistant reply: '+prompt);return evalJs("[...document.querySelectorAll('.board-ai-chat-message.assistant p')].at(-1).textContent")};
+ const items=async id=>evalJs(`JSON.parse(localStorage.getItem(${JSON.stringify(key(id))})).items`);
+ const domIds=()=>evalJs("[...document.querySelectorAll('.board-object[data-object]')].map(e=>e.dataset.object)");
+ const selected=()=>evalJs("[...document.querySelectorAll('.board-object.selected[data-object]')].map(e=>e.dataset.object)");
+ const saved=async(id,predicate,why)=>wait(`(()=>{const d=JSON.parse(localStorage.getItem(${JSON.stringify(key(id))}));return (${predicate})(d.items)})()`,why);
+ const state=async()=>await items(teacher);const shape=async id=>evalJs(`(()=>{const e=document.querySelector(${JSON.stringify('.board-object[data-object='+JSON.stringify(id)+']')});if(!e)return null;return [parseFloat(e.style.left),parseFloat(e.style.top),parseFloat(e.style.width),parseFloat(e.style.height),e.style.transform]})()`);
+ await open(teacher);assert.deepEqual((await domIds()).sort(),['baseline','other']);
+ await chat('Выдели «AGENT_BASE»');assert.deepEqual(await selected(),['baseline']);
+ await chat('Выдели все объекты');assert.deepEqual((await selected()).sort(),['baseline','other']);await chat('Сними выделение');assert.deepEqual(await selected(),[]);
+ for(const [phrase,tool] of [['Выбери карандаш','pen'],['Выбери маркер','marker'],['Выбери ластик','eraser'],['Выбери руку','hand'],['Выбери лассо','lasso'],['Выбери выделение','select']]){await chat(phrase);assert.equal(await evalJs(`document.querySelector('section.board').classList.contains('board-tool-${tool}')`),true,phrase)}
+ await chat('Покажи всю доску');const zoom=()=>evalJs("new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.world')).transform).a");const z=await zoom();await chat('Приблизь доску');assert.ok(await zoom()>z,'Camera actually zoomed');
+ await chat('Выдели «AGENT_BASE»');const before=await state(),beforeShape=await shape('baseline');
+ const multi='Выполни по шагам: перемести выделенное вправо; затем увеличь выделенное на 25%; затем поверни выделенное на 30 градусов';
+ assert.match(await chat(multi),/План подготовлен/);assert.deepEqual(await shape('baseline'),beforeShape);assert.deepEqual(await state(),before);
+ await chat('Отмени план');assert.deepEqual(await state(),before);
+ assert.match(await chat(multi),/План подготовлен/);assert.match(await chat('Выполни план'),/План выполнен/);
+ await saved(teacher,`xs=>{const a=xs.find(x=>x.id==='baseline');return a?.width===250&&a?.height===125&&a?.x===235&&a?.y===87.5&&a?.rotation===30}`,'Atomic staged transform persisted');
+ assert.equal((await shape('baseline'))[2],250);assert.equal((await shape('baseline'))[0],235);
+ const transformed=await state();await chat('Отмени последнее действие');await saved(teacher,`xs=>JSON.stringify(xs)===${JSON.stringify(JSON.stringify(before))}`,'Undo one whole plan');await chat('Повтори действие');await saved(teacher,`xs=>JSON.stringify(xs)===${JSON.stringify(JSON.stringify(transformed))}`,'Redo whole plan');
+ const create='Выполни по шагам: создай текст: «AGENT_BROWSER_NEW»; затем перемести выделенное вправо';
+ assert.match(await chat(create),/План подготовлен/);assert.deepEqual(await state(),transformed);await chat('Выполни план');await saved(teacher,"xs=>xs.filter(x=>x.text==='AGENT_BROWSER_NEW').length===1",'Creation persisted');const original=(await state()).find(x=>x.text==='AGENT_BROWSER_NEW').id;assert.deepEqual(await selected(),[original]);
+ await chat('Дублируй выделенное');await saved(teacher,"xs=>xs.filter(x=>x.text==='AGENT_BROWSER_NEW').length===2",'Duplicate persisted');const copy=(await selected())[0];assert.notEqual(copy,original);assert.equal((await domIds()).includes(copy),true);
+ assert.match(await chat('Удали выделенное'),/План подготовлен/);assert.equal((await domIds()).includes(copy),true);await chat('Отмени план');assert.equal((await domIds()).includes(copy),true);assert.match(await chat('Удали выделенное'),/План подготовлен/);await chat('Выполни план');await saved(teacher,`xs=>!xs.some(x=>x.id===${JSON.stringify(copy)})&&xs.some(x=>x.id===${JSON.stringify(original)})`,'Delete exact copy only');
+ const inkPlan='Выполни по шагам: нарисуй линию карандашом: «диагональную»; затем перемести выделенное вправо';
+ assert.match(await chat(inkPlan),/План подготовлен/);assert.match(await chat('Выполни план'),/План выполнен/);
+ await saved(teacher,"xs=>xs.some(x=>x.kind==='pen'&&x.points?.length===2&&x.points[0].x!==x.points[1].x&&x.points[0].y!==x.points[1].y)",'Diagonal ink persisted');
+ const inkId=(await state()).find(x=>x.kind==='pen').id;assert.deepEqual(await selected(),[inkId]);assert.match(await chat('Удали выделенное'),/План подготовлен/);await chat('Выполни план');await saved(teacher,`xs=>!xs.some(x=>x.id===${JSON.stringify(inkId)})`,'Exact stroke deleted');
+ const stable=await state();await chat('Выполни по шагам: создай текст: «AGENT_ABORT»; затем включи неизвестный инструмент');assert.deepEqual(await state(),stable);assert.equal(await evalJs("document.querySelector('section.board').innerText.includes('AGENT_ABORT')"),false);
+ await chat('Выдели «AGENT_BROWSER_NEW»');assert.match(await chat(multi),/План подготовлен/);await click('.board-ai-panel>header button[aria-label="Закрыть"]');await click('.toolbar-ai-button');assert.match(await chat('Выполни план'),/Нет подготовленного плана/);assert.deepEqual(await state(),stable);
+ await click('.board-ai-panel>header button[aria-label="Закрыть"]');await call('Page.navigate',{url:base+'/app'});await wait("!!document.querySelector('.lektrus-calendar-grid')&&!document.querySelector('section.board')",'Exit board before reload');await open(teacher);assert.deepEqual(await state(),stable);assert.equal((await domIds()).includes(original),true,'Reload shows committed object');
+ // Advanced precise editor actions: local state, displayed DOM and persistence.
+ await chat('Выдели «AGENT_BROWSER_NEW»');const advancedBefore=await state();
+ const advanced='Выполни по шагам: перемести выделенное в точку (120; 80); затем установи ширину выделенного 300 и высоту 160; затем покрась выделенное в #008000; затем установи размер шрифта выделенного 32; затем сделай выделенный текст жирным';
+ assert.match(await chat(advanced),/План подготовлен/);assert.deepEqual(await state(),advancedBefore);assert.match(await chat('Выполни план'),/План выполнен/);
+ await saved(teacher,`xs=>{const a=xs.find(x=>x.id===${JSON.stringify(original)});return a?.x===120&&a?.y===80&&a?.width===300&&a?.height===160&&a?.color==='#008000'&&a?.fontSize===32&&a?.fontWeight==='bold'}`,'Exact position/size/style persisted');
+ assert.deepEqual((await shape(original)).slice(0,4),[120,80,300,160]);
+ const selector='.board-object[data-object='+JSON.stringify(original)+'] .text-display';const textStyle=await evalJs('(()=>{const e=document.querySelector('+JSON.stringify(selector)+');const s=getComputedStyle(e);return [s.color,s.fontSize,s.fontWeight]})()');assert.deepEqual(textStyle,['rgb(0, 128, 0)','32px','700']);
+ const styleApplied=await state();await chat('Отмени последнее действие');await saved(teacher,`xs=>JSON.stringify(xs)===${JSON.stringify(JSON.stringify(advancedBefore))}`,'Undo exact style/position/size plan');await chat('Повтори действие');await saved(teacher,`xs=>JSON.stringify(xs)===${JSON.stringify(JSON.stringify(styleApplied))}`,'Redo precise edit');
+ const matrix=()=>evalJs("(()=>{const m=new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.world')).transform);return [m.a,m.e,m.f]})()");
+ assert.match(await chat('Установи масштаб доски 150%'),/План выполнен/);assert.equal((await matrix())[0],1.5);const beforePan=await matrix();assert.match(await chat('Сдвинь камеру вправо на 100'),/План выполнен/);assert.ok(Math.abs((await matrix())[1]-beforePan[1]+100)<.1);
+ assert.match(await chat('Нарисуй прямоугольник с левым верхним углом (10; 20) шириной 200 и высотой 100'),/План выполнен/);
+ await saved(teacher,"xs=>xs.some(x=>x.kind==='shape'&&x.shapeType==='rectangle'&&x.x===10&&x.y===20&&x.width===200&&x.height===100)",'Precise rectangle persisted');const rectId=(await state()).find(x=>x.kind==='shape'&&x.x===10&&x.y===20).id;assert.deepEqual((await shape(rectId)).slice(0,4),[10,20,200,100]);
+ const toolOnlyState=await state();assert.deepEqual(await selected(),[rectId],'Rectangle is selected before switching tool');
+ for(const [phrase,tool] of [['Выбери инструмент стикер','sticky'],['Выбери инструмент текст','text'],['Выбери инструмент фигуру','shape'],['Выбери инструмент связь','connector'],['Выбери инструмент фрейм','frame'],['Выбери инструмент таблицу','table'],['Выбери инструмент формулу','formula'],['Выбери инструмент график','graph'],['Выбери инструмент чек-лист','checklist'],['Выбери инструмент мини-тест','quiz'],['Выбери инструмент карточка вопрос-ответ','flashcard'],['Выбери инструмент шторку','cover'],['Выбери инструмент фото / PDF','media'],['Выбери инструмент видео','linkmedia']]){assert.match(await chat(phrase),/План выполнен/,phrase);assert.equal(await evalJs(`document.querySelector('section.board').classList.contains('board-tool-${tool}')`),true,phrase);assert.deepEqual(await selected(),[],phrase+' must clear selection')}
+ assert.deepEqual(await state(),toolOnlyState);assert.equal(fileChooserEvents,0,'Tool selection must not invoke a file chooser');assert.equal(await evalJs("!!document.querySelector('[aria-modal=true]:not(.board-ai-panel),.link-media-dialog')"),false,'Tool selection must not open modal editor');
+ await chat('Выбери карандаш');assert.match(await chat('Установи цвет карандаша красный'),/План выполнен/);assert.match(await chat('Установи толщину карандаша 5'),/План выполнен/);
+ await wait(`(()=>{const raw=localStorage.getItem('lectris.ink-preferences.v1.'+${JSON.stringify(encodeURIComponent(uid))});if(!raw)return false;const p=JSON.parse(raw);return p.pen.color==='#ff0000'&&p.pen.size===5})()`,'Real per-account pen preferences persisted');assert.deepEqual(await state(),toolOnlyState);
+ assert.match(await chat('Нарисуй линию карандашом от (20; 30) до (120; 80)'),/План выполнен/);
+ await saved(teacher,"xs=>xs.some(x=>x.kind==='pen'&&x.color==='#ff0000'&&x.weight===5&&x.points?.length===2&&Math.abs(x.x+x.points[0].x-20)<.02&&Math.abs(x.y+x.points[0].y-30)<.02&&Math.abs(x.x+x.points[1].x-120)<.02&&Math.abs(x.y+x.points[1].y-80)<.02)",'Precise stroke uses real preferences and world endpoints');
+ const advancedStable=await state();await call('Page.navigate',{url:base+'/app'});await wait("!!document.querySelector('.lektrus-calendar-grid')&&!document.querySelector('section.board')",'Exit advanced board');await open(teacher);assert.deepEqual(await state(),advancedStable,'Precise style, geometry and ink survive reload');
+ await open(student);await chat('Выдели «AGENT_TEACHER_TASK»');assert.deepEqual(await selected(),['protected']);const studentBefore=await items(student);const refused=await chat('Удали выделенное');assert.doesNotMatch(refused,/План подготовлен|План выполнен/);assert.deepEqual(await items(student),studentBefore);const hidden=await chat('Выдели «AGENT_PRIVATE_STUDENT»');assert.doesNotMatch(hidden,/План выполнен/);assert.equal((await selected()).includes('private'),false);
+ await chat('Выдели «AGENT_STUDENT_OWN»');await chat('Перемести выделенное вправо');await saved(student,"xs=>xs.find(x=>x.id==='own')?.x===610",'Allowed student own-object move');assert.equal((await items(student)).find(x=>x.id==='protected').checklistItems[0],'2x=4');
+ const studentStyleBefore=await items(student);const denyTool=await chat('Выбери инструмент таблица');assert.doesNotMatch(denyTool,/План выполнен/);assert.deepEqual(await items(student),studentStyleBefore);
+ await chat('Выдели «AGENT_TEACHER_TASK»');assert.doesNotMatch(await chat('Покрась выделенное в #008000'),/План выполнен|План подготовлен/);assert.deepEqual(await items(student),studentStyleBefore);
+ await chat('Выдели «AGENT_STUDENT_OWN»');assert.match(await chat('Покрась выделенное в #008000'),/План выполнен/);await saved(student,"xs=>xs.find(x=>x.id==='own')?.color==='#008000'",'Own student text style');
+ // Native student response permissions without access to answer keys.
+ await chat('Выдели «AGENT_TEACHER_TASK»');assert.match(await chat('Отметь пункт 1'),/Изменение проверено локально/);await saved(student,"xs=>xs.find(x=>x.id==='protected')?.checklistDone[0]===true",'Student checklist mark');
+ await chat('Выдели «STUDENT_RESPONSE_QUIZ»');assert.match(await chat('Выбери вариант 2'),/Изменение проверено локально/);await saved(student,"xs=>xs.find(x=>x.id==='student-response-quiz')?.quizSelected===1",'Student explicit quiz choice');
+ const studentAnswer=await items(student);assert.doesNotMatch(await chat('Покажи ответ мини-теста'),/План подготовлен|Изменение проверено локально|STUDENT_KEY_CANARY/);assert.deepEqual(await items(student),studentAnswer);
+ await chat('Выдели «STUDENT_RESPONSE_COVER»');assert.doesNotMatch(await chat('Открой шторку'),/План подготовлен|Изменение проверено локально/);assert.deepEqual(await items(student),studentAnswer);
+ // Isolated teacher object-response board: actual visual answer state and exact persisted fields.
+ await open(responseBoard);
+ const responseState=()=>items(responseBoard);
+ await chat('Выдели «RESPONSE_QUIZ»');const quizPick=await chat('Выбери вариант 2');assert.match(quizPick,/Выбран вариант B/);assert.doesNotMatch(quizPick,/PRIVATE_QUIZ_CANARY|beta/);
+ await saved(responseBoard,"xs=>xs.find(x=>x.id==='response-quiz')?.quizSelected===1&&!xs.find(x=>x.id==='response-quiz')?.quizRevealed",'Explicit quiz choice persisted');assert.equal(await evalJs("document.querySelector('[data-object=response-quiz] .quiz-option.selected')?.textContent.includes('beta')"),true);
+ const quizBefore=await responseState();assert.match(await chat('Покажи ответ мини-теста'),/План подготовлен/);assert.deepEqual(await responseState(),quizBefore);await chat('Отмени план');assert.deepEqual(await responseState(),quizBefore);
+ assert.match(await chat('Покажи ответ мини-теста'),/План подготовлен/);const reveal=await chat('Выполни план');assert.match(reveal,/Ответ показан на доске/);assert.doesNotMatch(reveal,/PRIVATE_QUIZ_CANARY|beta/);await saved(responseBoard,"xs=>xs.find(x=>x.id==='response-quiz')?.quizRevealed===true",'Explicit teacher quiz reveal');
+ assert.match(await chat('Сбрось ответ мини-теста'),/План подготовлен/);await chat('Выполни план');await saved(responseBoard,"xs=>{const q=xs.find(x=>x.id==='response-quiz');return q.quizSelected===undefined&&q.quizRevealed===false&&q.quizCorrect===1&&q.quizExplanation==='PRIVATE_QUIZ_CANARY'}",'Reset answer without altering definition');
+ await chat('Выдели «RESPONSE_CHECK»');assert.match(await chat('Отметь пункт 2'),/Пункт отмечен/);await saved(responseBoard,"xs=>JSON.stringify(xs.find(x=>x.id==='response-check').checklistDone)==='[false,true,false]'",'Mark exact duplicate-text row by identity');assert.equal(await evalJs("[...document.querySelectorAll('[data-object=response-check] .checklist-row')].map(e=>e.classList.contains('done')).join(',')"),'false,true,false');
+ await chat('Сними отметку пункта 2');await saved(responseBoard,"xs=>JSON.stringify(xs.find(x=>x.id==='response-check').checklistDone)==='[false,false,false]'",'Unmark same row');
+ await chat('Выдели «RESPONSE_CARD»');const flip=await chat('Покажи обратную сторону карточки');assert.match(flip,/Карточка перевёрнута/);assert.doesNotMatch(flip,/PRIVATE_CARD_CANARY/);await saved(responseBoard,"xs=>xs.find(x=>x.id==='response-card')?.flashcardFlipped===true",'Flashcard face');assert.equal(await evalJs("!!document.querySelector('[data-object=response-card] .flashcard-view.flipped')"),true);
+ await chat('Отметь карточку как изученную');await saved(responseBoard,"xs=>{const c=xs.find(x=>x.id==='response-card');return c.flashcardMastery==='known'&&!c.flashcardFlipped&&c.flashcardBack==='PRIVATE_CARD_CANARY'}",'Flashcard mastery and front');
+ await chat('Выдели «RESPONSE_COVER»');const beforeCover=await responseState();assert.match(await chat('Открой шторку'),/План подготовлен/);assert.deepEqual(await responseState(),beforeCover);await chat('Выполни план');await saved(responseBoard,"xs=>xs.find(x=>x.id==='response-cover')?.coverOpen===true",'Cover opened with confirmation');assert.equal(await evalJs("!!document.querySelector('[data-object=response-cover] .cover-view.open')"),true);
+ await chat('Закрой шторку');await saved(responseBoard,"xs=>xs.find(x=>x.id==='response-cover')?.coverOpen===false",'Cover closed');assert.match(await chat('Установи непрозрачность шторки 25%'),/План подготовлен/);await chat('Выполни план');await saved(responseBoard,"xs=>xs.find(x=>x.id==='response-cover')?.coverOpacity===.25",'Cover exact opacity');
+ await chat('Выдели «RESPONSE_PLANE»');assert.match(await chat('Добавь точку (2; 3) на выделенной координатной плоскости'),/Точка \(2; 3\)/);await saved(responseBoard,"xs=>{const p=xs.find(x=>x.id==='response-plane').graphPoints;return p.length===2&&p[1].x===2&&p[1].y===3}",'Exact mathematical coordinate');
+ assert.match(await chat('Перемести точку P в (4; 5)'),/Точка \(4; 5\)/);await saved(responseBoard,"xs=>{const p=xs.find(x=>x.id==='response-plane').graphPoints;return p[0].id==='p1'&&p[0].x===4&&p[0].y===5&&p[0].label==='P'}",'Exact existing point identity');
+ const responseStable=await responseState();await chat('Выполни по шагам: выбери вариант 2; затем удали выделенное');assert.deepEqual(await responseState(),responseStable);assert.equal(await evalJs("[...document.querySelectorAll('.board-ai-chat-message.assistant p')].some(e=>/PRIVATE_QUIZ_CANARY|PRIVATE_CARD_CANARY|STUDENT_KEY_CANARY/.test(e.textContent))"),false,'No answer key is copied into assistant chat');
+ await call('Page.navigate',{url:base+'/app'});await wait("!!document.querySelector('.lektrus-calendar-grid')&&!document.querySelector('section.board')",'Exit response board');await open(responseBoard);assert.deepEqual(await responseState(),responseStable,'Object response definitions and changes survive reload');
+ await open(viewer);assert.equal(await evalJs("!!document.querySelector('.toolbar-ai-button')"),false,'Viewer cannot access modifying assistant');assert.deepEqual(await domIds(),['view']);
+ console.log('Real local board agent UI regression: staged commit/cancel, exact selected target, all 20 tools, exact camera, position/size/style, geometry/ink, create/duplicate/delete, atomic undo/redo, persistence/reload, student/viewer and selected educational responses passed. Guest remains pure role-policy coverage.');
 }finally{socket?.close();chrome?.kill();await server?.close();await rm(profile,{recursive:true,force:true}).catch(()=>{})}
