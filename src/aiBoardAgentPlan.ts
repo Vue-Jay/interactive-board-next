@@ -1,6 +1,7 @@
 import type { BoardAssistantCommand } from './aiBoardAssistant';
 import { parseBoardAssistantCommand } from './aiBoardAssistant';
 import { compileGraphExpression } from './lektrusGraphExpression';
+import { parseObjectResponseRequest } from './aiBoardObjectResponseRequest';
 import type { Point, ShapeType } from './boardModel';
 
 export type BoardAgentAction =
@@ -252,6 +253,7 @@ function isNamedMutation(value:string):boolean{const command=parseBoardAssistant
 function makeAction(raw:string,allowLegacy:boolean):BoardAgentAction|string|null{
   const value=raw.trim().replace(/[.!?]$/,'').trim();
   if(!value)return 'Пустой шаг плана.';
+  if(parseObjectResponseRequest(value))return 'Действия внутри учебных объектов выполняются отдельной командой, не внутри составного плана.';
   const scope=maskQuotes(value);
   if(!scope.balanced)return 'Закройте кавычки вокруг названия или содержимого.';
   if(/^(?:не(?:\s+надо|\s+нужно|\s+хочу)?|давай\s+не)\s+/iu.test(scope.mask)||cannotScope.test(scope.mask))return 'Условия, исключения и отрицания нельзя надёжно выполнить как план. Уточните конкретное действие.';
