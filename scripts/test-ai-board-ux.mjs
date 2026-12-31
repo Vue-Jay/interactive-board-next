@@ -75,6 +75,18 @@ try{
       await send("найди LEKTRUS_RELEASE_SMOKE","Нашёл 1 элемент и выделил");
       assert.equal(await evalJs("[...document.querySelectorAll('.board-object.object-text')].some(item=>item.innerText.includes('LEKTRUS_RELEASE_SMOKE'))"),true,"Original release smoke: assistant-created text must appear on the board");
     }
+    if(width===1440){
+      await send("Создай список: 1+2; 2x + 3 = 11","Создал");
+      await send("Реши вторую задачу","Ответ: x = 4");
+      await send("Поясни шаг 1","Почему:");
+    }
+    const studyBefore=await evalJs("document.querySelectorAll('.board-object').length");
+    await send("Реши 2x + 3 = 11","x = 4");
+    await send("Поясни шаг 1","Почему:");
+    await send("Объясни правило -тся и -ться","учится");
+    await send("Найди силу тока: напряжение 12 В, сопротивление 4 Ом.","I = 3 А");
+    await send("Вычисли молярную массу NaCl","58,5 г/моль");
+    assert.equal(await evalJs("document.querySelectorAll('.board-object').length"),studyBefore,"Academic dialogue must not create objects");
     await send("Сводка доски","На доске");
     await checkGeometry(width,height);
     if(process.env.AI_UX_SCREENSHOTS){

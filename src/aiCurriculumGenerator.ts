@@ -29,7 +29,7 @@ const gradeTaskGuidance: Record<"primary" | "middle" | "upper" | "senior", Recor
   },
 };
 
-function getGradeTaskInstruction(grade: number | null, level: CurriculumAiLevel): string {
+export function getGradeTaskInstruction(grade: number | null, level: CurriculumAiLevel): string {
   if (!grade) return "";
   const band = grade <= 4 ? "primary" : grade <= 6 ? "middle" : grade <= 9 ? "upper" : "senior";
   return `Для ${grade} класса: ${gradeTaskGuidance[band][level]}`;
@@ -345,7 +345,14 @@ export function generateCurriculumAiFromRequest(request: ParsedCurriculumRequest
       const supportedRange = ranges.join(", ");
       throw new Error(`По предварительной карте Lectrus предмет «${subject}» изучается в ${supportedRange} классах. В запросе указан ${request.grade} класс. Уточните класс или предмет.`);
     }
-    const classSpecificGrade = matchCanonicalCurriculumGrade(`${clean} в ${request.grade} классе`, subject);
+    // Exact OVR naming appears again in grade 11; grade 8 and grade 9
+    // use the longer canonical names for the same curricular concept.
+    const ovrAlias = subject === "Химия" && /^окислительно[ -]восстановительные реакции$/iu.test(clean)
+      ? request.grade === 8 ? "степень окисления и окислительно-восстановительные реакции"
+        : request.grade === 9 ? "окисление и восстановление" : ""
+      : "";
+    const classSpecificGrade = matchCanonicalCurriculumGrade(`${clean} в ${request.grade} классе`, subject)
+      || (ovrAlias ? matchCanonicalCurriculumGrade(ovrAlias, subject) : "");
     if (mappedGrade && !gradeMatchesMappedBand(request.grade, mappedGrade)
       && !gradeMatchesMappedBand(request.grade, classSpecificGrade)) {
       throw new Error(`По предварительной карте Lectrus тема «${clean}» отнесена к ${mappedGrade} классу. В запросе указан ${request.grade} класс. Уточните тему или класс.`);

@@ -110,6 +110,7 @@ import { createAiBoardItems } from "./aiBoardTransfer";
 import { assistantContextItems, boardItemsForAiDraft, isCurriculumCreationRequest, prepareBoardAiDraft, type BoardAiPreparedDraft } from "./aiBoardDraftFlow";
 import BoardAiDraftPreview from "./BoardAiDraftPreview";
 import { applyBoardAssistantMutation, boardItemBounds, createBoardAssistantObject, findBoardItems, parseBoardAssistantCommand, summarizeBoard, summarizeBoardActivity } from "./aiBoardAssistant";
+import { resolveBoardTutorTurn, type TutorDialogue } from "./aiBoardTutor";
 import { aiTopicPlaceholder, type CurriculumAiLevel, type CurriculumAiTool } from "./aiCurriculumGenerator";
 import { loadCurriculumSubjectModel } from "./aiSubjectIntentClassifier";
 import { type AccountRole } from "./accountRoleStore";
@@ -2302,6 +2303,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const aiDraftScope=useRef("");
   const aiGeneration=useRef(0);
   const aiAssistantRun=useRef(0);
+  const aiTutorDialogue=useRef<TutorDialogue|null>(null);
   const aiAssistantInFlight=useRef(false);
   const aiGenerationInFlight=useRef(false);
   const discardAiDraft=()=>{
@@ -2309,7 +2311,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     aiDraftScope.current="";setBoardAiDraft(null);setBoardAiError("");setBoardAiGenerating(false);
   };
   const closeBoardAi=()=>{
-    ++aiAssistantRun.current;aiAssistantInFlight.current=false;setBoardAssistantBusy(false);
+    ++aiAssistantRun.current;aiAssistantInFlight.current=false;aiTutorDialogue.current=null;setBoardAssistantBusy(false);
     discardAiDraft();setBoardAiOpen(false);
   };
   const aiRenderedScope=useRef(aiScope);
@@ -5073,12 +5075,19 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     try{
       const command=parseBoardAssistantCommand(prompt);
       const assistantItems=assistantContextItems(itemsRef.current,isStudent);
+      // Educational dialogue is read-only and receives no hidden answer keys.
+      // A non-tutor command ends the preceding solution's follow-up scope.
+      // Tutoring uses the most conservative visible projection even for teachers;
+      // the general object command path retains its existing role semantics.
+      const tutor=resolveBoardTutorTurn(prompt,command,assistantContextItems(itemsRef.current,true),selected,aiTutorDialogue.current);
+      if(current())aiTutorDialogue.current=tutor?.next??null;
+      if(tutor){respond(tutor.text);return;}
       if(command.kind==="unknown"&&command.reason){respond(command.reason);return;}
       if(isStudent&&(command.kind==="show"||command.kind==="hide"||command.kind==="lock"||command.kind==="unlock")){
         respond("Управление скрытием и блокировкой объектов доступно преподавателю.");return;
       }
       if(command.kind==="help"){
-        respond("Я могу искать и анализировать элементы и историю; создавать все основные типы объектов; загружать изображения и PDF; редактировать найденные элементы: переименовывать, двигать, менять размер, поворачивать, блокировать, скрывать, копировать, удалять с подтверждением, менять порядок слоёв, группировать, выравнивать и распределять. Также можно отменять и повторять действия и готовить задания. Примеры: «создай график функции: y = x^2 - 4x + 3», «найди формулу плотности», «поверни треугольник на 45° вправо», «сгруппируй все заметки про Пифагора», «выровняй заметки по левому краю», «скрой старую схему», «покажи скрытую схему», «перемести формулу на передний план», «добавь изображение», «создай дробь: 3/4».");
+        respond("Я могу искать и анализировать элементы и историю; создавать все основные типы объектов; загружать изображения и PDF; редактировать найденные элементы: переименовывать, двигать, менять размер, поворачивать, блокировать, скрывать, копировать, удалять с подтверждением, менять порядок слоёв, группировать, выравнивать и распределять. Также можно отменять и повторять действия и готовить задания. Учебные вопросы: «реши 2x + 3 = 11», «объясни правило -тся и -ться», «реши выделенное», «реши задание 2» (из выделенного списка), «поясни шаг 1». Я решаю только поддерживаемые виды задач локально. Примеры: «создай график функции: y = x^2 - 4x + 3», «найди формулу плотности», «поверни треугольник на 45° вправо», «сгруппируй все заметки про Пифагора», «выровняй заметки по левому краю», «скрой старую схему», «покажи скрытую схему», «перемести формулу на передний план», «добавь изображение», «создай дробь: 3/4».");
       }else if(command.kind==="analyze"){
         respond(summarizeBoard(assistantItems));
       }else if(command.kind==="find"){
@@ -11885,25 +11894,25 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         </aside>}
         {showBoardAi&&boardAiOpen&&aiRenderedScope.current===aiScope&&<div className="board-ai-overlay" onPointerDown={e=>{if(e.target===e.currentTarget)closeBoardAi()}}>
           <section className={`board-ai-panel ${boardAiMode==="assistant"?"has-assistant":""}`} role="dialog" aria-modal="true" aria-label="AI-помощник по доске">
-            <header><div className="board-ai-title"><Icon name="robot" size={22}/><div><strong>AI-помощник по доске</strong><span>Команды, поиск, анализ и учебные материалы</span></div></div><button type="button" onClick={closeBoardAi} aria-label="Закрыть">×</button></header>
+            <header><div className="board-ai-title"><Icon name="robot" size={22}/><div><strong>AI-помощник по доске</strong><span>Команды, решения задач и учебные материалы</span></div></div><button type="button" onClick={closeBoardAi} aria-label="Закрыть">×</button></header>
             <nav className="board-ai-mode-tabs" aria-label="Режим помощника">
               <button type="button" className={boardAiMode==="assistant"?"active":""} disabled={boardAiGenerating} onClick={()=>setBoardAiMode("assistant")}>Работа с доской</button>
               <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments||boardAssistantBusy} onClick={()=>setBoardAiMode("assignment")}>Подготовить задание</button>
             </nav>
             {boardAiMode==="assistant"?<div className="board-ai-assistant">
               <div className="board-ai-chat-log" role="log" aria-live="polite">
-                {!boardAssistantMessages.length&&<div className="board-ai-chat-intro"><b>Что сделать на доске?</b><span>Найдите или переместите объект, попросите сводку, создайте заметку, формулу, таблицу, фрейм, фигуру или учебный материал.</span></div>}
+                {!boardAssistantMessages.length&&<div className="board-ai-chat-intro"><b>Чем помочь?</b><span>Задайте учебный вопрос, попросите пошаговое решение или выделите формулу с условием или список и укажите номер задания. Можно также управлять объектами и готовить задания.</span></div>}
                 {boardAssistantMessages.map(message=><div key={message.id} className={`board-ai-chat-message ${message.role}`}><small>{message.role==="user"?"Вы":"Помощник"}</small><p>{message.text}</p></div>)}
                 {boardAssistantBusy&&<div className="board-ai-chat-pending" role="status">Помощник выполняет запрос…</div>}
               </div>
               {!boardAssistantMessages.length&&<div className="board-ai-suggestions">
-                {["Сводка доски","Покажи историю изменений","Найди формулу на доске","Создай формулу: F = ma","Создай таблицу: Величина | Обозначение; Сила | F","Создай фрейм: План урока",...(canCreateAssignments?["Подготовь 3 задания по математике на дроби"]:[])].map(prompt=><button type="button" key={prompt} onClick={()=>void runBoardAssistant(prompt)}>{prompt}</button>)}
+                {["Реши 2x + 3 = 11","Объясни правило -тся и -ться","Реши выделенное","Сводка доски","Покажи историю изменений","Найди формулу на доске","Создай формулу: F = ma","Создай таблицу: Величина | Обозначение; Сила | F","Создай фрейм: План урока",...(canCreateAssignments?["Подготовь 3 задания по математике на дроби"]:[])].map(prompt=><button type="button" key={prompt} onClick={()=>void runBoardAssistant(prompt)}>{prompt}</button>)}
               </div>}
               <form className="board-ai-chat-compose" onSubmit={event=>{event.preventDefault();void runBoardAssistant(boardAssistantInput)}}>
-                <input value={boardAssistantInput} onChange={event=>setBoardAssistantInput(event.target.value)} placeholder="Напишите, что сделать или найти…" aria-label="Команда для помощника"/>
+                <input value={boardAssistantInput} onChange={event=>setBoardAssistantInput(event.target.value)} placeholder="Задача, вопрос или команда…" aria-label="Команда для помощника"/>
                 <button type="submit" className="primary" disabled={!boardAssistantInput.trim()||boardAssistantBusy||boardAiGenerating}>{boardAssistantBusy?"…":"Отправить"}</button>
               </form>
-              <small className="board-ai-local-note">Работает локально. Изменения можно отменить; помощник пока понимает поддерживаемые команды, а не произвольный разговор.</small>
+              <small className="board-ai-local-note">Работает локально. Поддерживает отдельные виды учебных задач и уточнения по шагам; непроверенные ответы не выдумывает. Команды могут менять доску.</small>
             </div>:<>
             {(canCreateAssignments)&&<>
             <div className="board-ai-types" aria-label="Формат учебного материала">
