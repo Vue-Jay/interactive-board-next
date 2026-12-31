@@ -28,7 +28,7 @@ import {prepareLegacyRollback,RollbackVersionConflict,type LegacyRollbackEditor,
 import {applicationInkToken} from "./applicationInkEntry";
 import {selfhostOrigin,cachedSelfhostSession} from "./selfhostApi";
 import InkRetainedRecoveryMenu from "./InkRetainedRecoveryMenu";
-import GeometryInstruments, { type InstrumentType } from "./GeometryInstruments";
+import GeometryInstruments, { sharedInstrumentPlacement, type InstrumentType } from "./GeometryInstruments";
 import { resizedRect, resizedImageRect, initialImageSize, preserveRotatedAnchor } from "./lektrusRotateResize";
 import LektrusBoardGeometryPanel, { type BoardGeometryMode } from "./LektrusBoardGeometryPanel";
 import LektrusGeometryToolIcon from "./LektrusGeometryToolIcon";
@@ -89,7 +89,7 @@ import { nextGeometryPointLabel, repairGeometryPointLabels } from "./lektrusGeom
 import { geometryAngle, geometryDistance, geometryPolygonMetrics, formatGeometryMetric } from "./lektrusGeometryPrecision";
 import { magneticGeometrySnap, moveGeometryVertex } from "./lektrusGeometryConstraints";
 import LektrusFractionEditor, { LektrusFractionView } from "./LektrusFraction";
-import { subjectToolsFor, makeSubjectToolItem, type SubjectToolId } from "./lektrusSubjectToolRegistry";
+import { subjectToolsFor, makeSubjectToolItem } from "./lektrusSubjectToolRegistry";
 import { formatPiRadians, makeMathPresetItem } from "./lektrusMathPresets";
 import { isSolidFigure, projectSolid, projectSolidAxis, projectSolidSurfaces, projectSolidEdges, solidDimensionEdgePairs } from "./lektrusSolid3d";
 import { useAdaptiveBoardToolbar } from "./useAdaptiveBoardToolbar";
@@ -109,6 +109,7 @@ import { clearAiBoardTransfer, peekAiBoardTransfer, recordLocalAiGeneration } fr
 import { createAiBoardItems } from "./aiBoardTransfer";
 import { assistantContextItems, boardItemsForAiDraft, isCurriculumCreationRequest, prepareBoardAiDraft, type BoardAiPreparedDraft } from "./aiBoardDraftFlow";
 import BoardAiDraftPreview from "./BoardAiDraftPreview";
+import { canInvokeBoardEditorEntry, parseBoardEditorEntry, resolveSubjectEditorTool, resolveSelectedEditorTarget, resolveSubjectWorksheetDestination } from "./aiBoardSubjectEntry";
 import { boardItemBounds, createBoardAssistantObject, findBoardItems, parseBoardAssistantCommand, summarizeBoard, summarizeBoardActivity } from "./aiBoardAssistant";
 import { resolveBoardTutorTurn, type TutorDialogue } from "./aiBoardTutor";
 import { parseBoardAgentPlan } from "./aiBoardAgentPlan";
@@ -3174,6 +3175,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     formulaEditorId ||
     frameNotesEditorId
   );
+  // Evidence from real React editor state, not the requested action or a
+  // staged assumption. A modal/draft is never counted as a saved lesson.
+  const agentEditorEvidence=useRef<string[]>([]);
+  agentEditorEvidence.current=[editing,imageCropEditorId,linkMediaOpen?linkMediaEditId:null,tableEditorId,checklistEditorId,quizEditorId,flashcardEditorId,graphEditorId,chartEditorItem?.id,formulaEditorId,frameNotesEditorId,fractionEditorId,scienceEditorItem?.id,schoolEditorItem?.id,circuitEditorItem?.id,periodicEditorItem?.id,atomEditorItem?.id,subjectBoardEditor?`${subjectBoardEditor.boardId}:${subjectBoardEditor.entryId}`:null].filter((v):v is string=>typeof v==="string");
   const [draft, setDraft] = useState("");
   const draftRef = useRef("");
   const textEditSession=useRef<TextEditSession|null>(null);
@@ -5150,6 +5155,59 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
       // A new unrelated request invalidates an older prepared plan.
       pendingBoardAgentPlan.current=null;
+      const entryRequest=parseBoardEditorEntry(prompt);
+      if(entryRequest){
+        if(entryRequest.kind==="clarify"){respond(entryRequest.message);return;}
+        aiTutorDialogue.current=null;
+        if(!current()||layoutEditing||presentation||gesture.current||eraserSession.current||saveBlocked||boardResumePendingRef.current||agentEditorEvidence.current.length||linkMediaOpen||pendingMathItem||pendingStudyItem||subjectBoardSolution||studyOpen||boardAiDraft||tableSaveInFlight.current||checklistSaving.current){respond("Сначала завершите открытый редактор, черновик или текущее действие. Ничего не открыто.");return;}
+        if(!canInvokeBoardEditorEntry(entryRequest,{canEdit,canUseTeacherTools:roleCapabilities.canUseTeacherTools,isStudent,demoMode})){respond("Открытие редактора через помощника доступно преподавателю; используйте разрешённые обычные учебные действия.");return;}
+        if(entryRequest.kind==="instrument"){
+          const rect=board.current?.getBoundingClientRect(),placement=rect&&sharedInstrumentPlacement(entryRequest.instrument,viewRef.current,rect,itemsRef.current.filter(item=>item.kind==="instrument").length);
+          if(!placement||!canUseBoardCreationTool("instrument",roleCapabilities)){respond("Измерительный инструмент недоступен.");return;}
+          const item=addSharedInstrument(entryRequest.instrument,placement.point,placement.scale);
+          respond(item?"Измерительный инструмент добавлен на доску локально через штатную панель. Серверное сохранение отдельно.":"Не удалось подтвердить добавление измерительного инструмента.");return;
+        }
+        if(!canUseMathSubjects||!roleCapabilities.canUseTeacherTools||isStudent){respond("Открытие редактора через помощника доступно преподавателю; используйте разрешённые обычные учебные действия.");return;}
+        let outcome:SubjectEntryOutcome;
+        if(entryRequest.kind==="subject"){
+          const id=resolveSubjectEditorTool(entryRequest.name,lectrisBoardOrganization.subject,realBoardUI);
+          if(!id){respond("Такого инструмента нет в панели текущего предмета. Предмет и доска не изменены.");return;}
+          outcome=chooseSubjectTool(id,true);
+        }else{
+          const target=resolveSelectedEditorTarget(entryRequest,itemsRef.current,new Set(assistantContextItems(itemsRef.current,true).map(item=>item.id)),agentSelectionRef.current,lectrisBoardOrganization.subject,realBoardUI);
+          if(!target||remoteEditorFor(target.item.id)){respond("Выберите один доступный, видимый незаблокированный объект текущего предмета. Для предметной доски укажите номер существующего задания или уравнения.");return;}
+          const item=target.item;
+          if(entryRequest.kind==="entry"){
+            const token=target.mode&&target.entryId&&openSubjectBoardEntry(item,target.mode,target.entryId);
+            outcome=token?{kind:"opened",token:`${item.id}:${token}`,notice:"Открыт редактор существующей записи. Содержание не изменено."}:{kind:"blocked",notice:"Эта запись больше недоступна."};
+          }else{
+            switch(item.kind){
+              case "text":case "frame":startEdit(item);break;
+              case "formula":openFormulaEditor(item);break;
+              case "graph":openGraphEditor(item);break;
+              case "fraction":openFractionEditor(item);break;
+              case "table":openTableEditor(item);break;
+              case "checklist":openChecklistEditor(item);break;
+              case "quiz":openQuizEditor(item);break;
+              case "flashcard":openFlashcardEditor(item);break;
+              case "linkmedia":openLinkMediaEditor(item);break;
+              case "image":if(canCropImage(item))setImageCropEditorId(item.id);break;
+            }
+            outcome={kind:"opened",token:item.id,notice:"Открыт штатный редактор выбранного объекта. Содержание не изменено."};
+          }
+        }
+        if(outcome.kind==="blocked"){respond(outcome.notice);return;}
+        if(outcome.kind==="created"){respond(itemsRef.current.some(item=>item.id===outcome.itemId)?outcome.notice:"Добавление не подтверждено локальной моделью; проверьте доску.");return;}
+        // Observe actual React editor state and yield focus only to the editor
+        // that really opened. No server save or edit is claimed here.
+        const nativeEditorReady=()=>agentEditorEvidence.current.includes(outcome.token)&&!!document.querySelector(
+          ".graph-editor-modal,.formula-editor-modal,.table-editor-modal,.checklist-editor-modal,.quiz-editor-modal,.flashcard-editor-modal,.lektrus-fraction-dialog,.lektrus-data-chart-dialog,.lektrus-school-editor,.lektrus-circuit-editor,.lektrus-periodic-dialog,.lektrus-science-editor,.lektrus-mechanics-editor,.lektrus-optics-editor,.lektrus-motion-editor,.lektrus-chem-equation-editor,.lektrus-organic-panel,.lektrus-subject-task-editor,.link-media-dialog,.inline-image-crop,.board-object .text-editor"
+        );
+        for(let attempt=0;attempt<100&&!nativeEditorReady()&&current();attempt++)await new Promise<void>(resolve=>window.setTimeout(resolve,50));
+        if(!current())return;
+        if(!nativeEditorReady()){respond("Не удалось подтвердить открытие редактора. Проверьте доску; повтор автоматически не выполняется.");return;}
+        respond(outcome.notice);setNotice(outcome.notice);setBoardAiOpen(false);return;
+      }
       const command=parseBoardAssistantCommand(prompt);
       const assistantItems=assistantContextItems(itemsRef.current,isStudent);
       // Educational dialogue is read-only and receives no hidden answer keys.
@@ -5178,7 +5236,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         respond("Управление скрытием и блокировкой объектов доступно преподавателю.");return;
       }
       if(command.kind==="help"){
-        respond("Я могу искать и анализировать элементы и историю; создавать все основные типы объектов; загружать изображения и PDF; редактировать найденные элементы: переименовывать, двигать, менять размер, поворачивать, блокировать, скрывать, копировать, удалять с подтверждением, менять порядок слоёв, группировать, выравнивать и распределять. Также можно отменять и повторять действия и готовить задания. Новые команды: «выдели все объекты», «сними выделение», «выбери карандаш», «приблизь доску», «перемести выделенное вправо». Можно выбрать любой доступный инструмент панели командой «выбери инструмент …»; выбор Фото/PDF или Видео сам по себе ничего не загружает. Точные действия: «установи масштаб доски 150%», «нарисуй круг с центром (100; 200) радиусом 40», «покрась выделенное в красный цвет». Координаты относятся к самой доске, размеры — к габаритам объекта (у круга — диаметр габарита), а не математической системе координат. Предметные редакторы, произвольные жесты ластиком, загрузка без выбора файла и нераспознанные действия не выполняются автоматически. Для составного запроса используйте «выполни по шагам: …; затем …», проверьте план и подтвердите. Учебные вопросы: «реши 2x + 3 = 11», «объясни правило -тся и -ться», «реши выделенное», «реши задание 2» (из выделенного списка), «поясни шаг 1», «подскажи задание 2», «мой ответ: 4». Я решаю только поддерживаемые виды задач локально. Примеры: «создай график функции: y = x^2 - 4x + 3», «найди формулу плотности», «поверни треугольник на 45° вправо», «сгруппируй выделенное», «выровняй выделенное по левому краю», «скрой старую схему», «покажи скрытую схему», «перемести формулу на передний план», «добавь изображение», «создай дробь: 3/4».");
+        respond("Я могу искать и анализировать элементы и историю; создавать все основные типы объектов; загружать изображения и PDF; редактировать найденные элементы: переименовывать, двигать, менять размер, поворачивать, блокировать, скрывать, копировать, удалять с подтверждением, менять порядок слоёв, группировать, выравнивать и распределять. Также можно отменять и повторять действия и готовить задания. Новые команды: «выдели все объекты», «сними выделение», «выбери карандаш», «приблизь доску», «перемести выделенное вправо». Можно выбрать любой доступный инструмент панели командой «выбери инструмент …»; выбор Фото/PDF или Видео сам по себе ничего не загружает. Точные действия: «установи масштаб доски 150%», «нарисуй круг с центром (100; 200) радиусом 40», «покрась выделенное в красный цвет». Координаты относятся к самой доске, размеры — к габаритам объекта (у круга — диаметр габарита), а не математической системе координат. Предметный редактор можно открыть командой «открой предметный инструмент Координатная плоскость» на доске соответствующего предмета или «открой редактор выделенного». Это открытие редактора, а не автоматическое заполнение. Произвольные жесты ластиком, загрузка без выбора файла и нераспознанные действия не выполняются автоматически. Для составного запроса используйте «выполни по шагам: …; затем …», проверьте план и подтвердите. Учебные вопросы: «реши 2x + 3 = 11», «объясни правило -тся и -ться», «реши выделенное», «реши задание 2» (из выделенного списка), «поясни шаг 1», «подскажи задание 2», «мой ответ: 4». Я решаю только поддерживаемые виды задач локально. Примеры: «создай график функции: y = x^2 - 4x + 3», «найди формулу плотности», «поверни треугольник на 45° вправо», «сгруппируй выделенное», «выровняй выделенное по левому краю», «скрой старую схему», «покажи скрытую схему», «перемести формулу на передний план», «добавь изображение», «создай дробь: 3/4».");
       }else if(command.kind==="analyze"){
         respond(summarizeBoard(assistantItems));
       }else if(command.kind==="find"){
@@ -5226,7 +5284,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         }
       }else if(command.kind==="create-comment"){
         respond("Инструмент комментариев удалён. Для заметок используйте текстовый объект.");
-      }else if(command.kind==="create-sticky"||command.kind==="create-text"||command.kind==="create-checklist"||command.kind==="create-formula"||command.kind==="create-table"||command.kind==="create-chart"||command.kind==="create-quiz"||command.kind==="create-flashcard"||command.kind==="create-fraction"||command.kind==="create-linkmedia"||command.kind==="create-frame"||command.kind==="create-shape"||command.kind==="create-graph"||command.kind==="create-instrument"||command.kind==="create-cover"||command.kind==="create-connector"||command.kind==="create-ink"){
+      }else if(command.kind==="create-sticky"||command.kind==="create-text"||command.kind==="create-checklist"||command.kind==="create-formula"||command.kind==="create-table"||command.kind==="create-chart"||command.kind==="create-quiz"||command.kind==="create-flashcard"||command.kind==="create-fraction"||command.kind==="create-linkmedia"||command.kind==="create-frame"||command.kind==="create-shape"||command.kind==="create-graph"||command.kind==="create-cover"||command.kind==="create-connector"||command.kind==="create-ink"){
         const rect=board.current?.getBoundingClientRect();
         if(!rect)throw new Error("Не удалось определить область доски");
         const center=world({x:rect.width/2,y:rect.height/2});
@@ -8009,30 +8067,31 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
      setSelected([updated.id]);setTool("select");
      setNotice("Материал перенесён на химическую доску");
    };
-   const openSubjectBoardEntry=(boardItem:Item,mode:"equation"|"task",entryId?:string)=>{
-     if(!canEdit||!roleCapabilities.canUseTeacherTools)return;
-     const current=itemsRef.current.find(value=>value.id===boardItem.id)??boardItem;
-     if(!isSubjectBoard(current)||current.locked)return;
+   const openSubjectBoardEntry=(boardItem:Item,mode:"equation"|"task",entryId?:string):string|null=>{
+     if(!canEdit||!membershipCanSend()||!roleCapabilities.canUseTeacherTools||saveBlocked||boardResumePendingRef.current)return null;
+     const stored=itemsRef.current.find(value=>value.id===boardItem.id);
+     if(!stored&&(entryId||!provisionalSubjectTaskBoards.current.has(boardItem.id)&&!provisionalChemistryWorksheets.current.has(boardItem.id)))return null;
+     const current=stored??boardItem;
+     if(!isSubjectBoard(current)||current.locked||current.hidden)return null;
      const tone=boardTone(current);
      if(mode==="equation"&&tone!=="chemistry"){
-       setNotice("Химические уравнения доступны только на химической доске");return;
+       setNotice("Химические уравнения доступны только на химической доске");return null;
      }
      if(entryId){
        const existing=current.subjectBoardEntries?.find(entry=>entry.id===entryId);
        if(!existing||!entryBelongsToSubject(tone,existing)||existing.kind!==mode){
-         setNotice("Это задание не принадлежит предмету данной доски");return;
+         setNotice("Это задание не принадлежит предмету данной доски");return null;
        }
-       setSelected([current.id]);setSubjectBoardEditor({boardId:current.id,entryId,mode});return;
+       setSelected([current.id]);setSubjectBoardEditor({boardId:current.id,entryId,mode});return entryId;
      }
-     if((current.subjectBoardEntries?.length??0)>=48){setNotice("На доске может быть до 48 заданий");return;}
-     const entry=newSubjectBoardEntry(createId(),mode,boardTone(current));
+     if((current.subjectBoardEntries?.length??0)>=48){setNotice("На доске может быть до 48 заданий");return null;}
+     const entry=newSubjectBoardEntry(createId(),mode,tone);
      const next={...current,subjectBoardEntries:[...(current.subjectBoardEntries??[]),entry]};
-     const already=itemsRef.current.some(value=>value.id===current.id);
-     if(already&&!pendingEditorBases.current.has(current.id))pendingEditorBases.current.set(current.id,current);
-     commit(already?itemsRef.current.map(value=>value.id===current.id?next:value):[...itemsRef.current,next] ,{publishLiveEdits:false});
-     if(already)workChannel.current?.publishEdit(current.id,editorDiff(current,next));
-     setSelected([current.id]);setTool("select");
-     setSubjectBoardEditor({boardId:current.id,entryId:entry.id,mode});
+     if(!commit(stored?itemsRef.current.map(value=>value.id===current.id?next:value):[...itemsRef.current,next],{publishLiveEdits:false,immediatePaint:true})||!itemsRef.current.some(value=>value.id===current.id&&value.subjectBoardEntries?.some(e=>e.id===entry.id))){
+       provisionalChemistryWorksheets.current.delete(current.id);provisionalSubjectTaskBoards.current.delete(current.id);return null;
+     }
+     if(stored){if(!pendingEditorBases.current.has(current.id))pendingEditorBases.current.set(current.id,current);workChannel.current?.publishEdit(current.id,editorDiff(current,next));}
+     setSelected([current.id]);setTool("select");setSubjectBoardEditor({boardId:current.id,entryId:entry.id,mode});return entry.id;
    };
    const closeChemicalEquationEditor=(save:boolean)=>{
      const editing=scienceEditorItem;
@@ -9112,6 +9171,53 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   // Measuring instruments are shared board objects, but rendered in a single
   // screen-space portal so their handles remain readable at any board zoom.
+  type SubjectEntryOutcome={kind:"blocked";notice:string}|{kind:"opened";token:string;notice:string}|{kind:"created";itemId:string;notice:string};
+  const chooseSubjectTool=(id:string,fromAssistant:boolean):SubjectEntryOutcome=>{
+    const blocked=(notice:string):SubjectEntryOutcome=>({kind:"blocked",notice});
+    const definition=mathematicalSubjectTools.find(entry=>entry.id===id);
+    if(!definition||!canUseMathSubjects||!canEdit||!membershipCanSend()||!toolAllowedForRole(id==="math-formula"?"formula":"graph")||layoutEditing||presentation||saveBlocked||boardResumePendingRef.current)return blocked("Предметный инструмент недоступен для текущего предмета или прав.");
+    const rect=board.current?.getBoundingClientRect();const liveView=viewRef.current;
+    if(!rect||rect.width<=0||rect.height<=0)return blocked("Доска пока недоступна.");
+    const visible=new Set(assistantContextItems(itemsRef.current,true).map(item=>item.id));
+    const destination=resolveSubjectWorksheetDestination(definition.id,itemsRef.current,visible,agentSelectionRef.current);
+    if(destination.kind==="blocked"||destination.kind==="existing"&&remoteEditorFor(destination.item.id))return blocked("Выберите одну доступную, видимую и незаблокированную предметную доску без другого редактора.");
+    if(!fromAssistant)finishEdit();
+    const centerX=(rect.width/2-liveView.x)/liveView.zoom,centerY=(rect.height/2-liveView.y)/liveView.zoom;
+    if(!Number.isFinite(centerX)||!Number.isFinite(centerY))return blocked("Не удалось определить область доски.");
+    if(id.startsWith("subject-task-")||id==="chem-assignments"||id==="chem-formulas"&&destination.kind==="existing"){
+      const target=destination.kind==="existing"?destination.item:makeSubjectToolItem(definition.id,centerX,centerY,createId);
+      if(destination.kind==="new"){
+        if(id==="chem-assignments")provisionalChemistryWorksheets.current.add(target.id);else provisionalSubjectTaskBoards.current.add(target.id);
+      }
+      const mode=id==="chem-formulas"?"equation":"task";
+      const entryId=openSubjectBoardEntry(target,mode);
+      if(!entryId){provisionalChemistryWorksheets.current.delete(target.id);provisionalSubjectTaskBoards.current.delete(target.id);return blocked("Не удалось открыть новый черновик задания. Проверьте права, состояние и лимит 48 записей.");}
+      setSubjectToolsOpen(false);
+      return {kind:"opened",token:`${target.id}:${entryId}`,notice:"Открыт редактор. Создана локальная пустая запись черновика; заполнение и сохранение выполняются в редакторе. Пустая запись удаляется при штатном закрытии."};
+    }
+    let item=makeSubjectToolItem(definition.id,centerX,centerY,createId);
+    if(id==="chem-experiments"){
+      if(!commit([...itemsRef.current,item],{immediatePaint:true})||!itemsRef.current.some(value=>value.id===item.id&&value.kind===item.kind&&value.graphFigureId===item.graphFigureId))return blocked("Не удалось добавить химический стол.");
+      setTool("select");setSelected([item.id]);setSubjectToolsOpen(false);fitToBounds(boardItemBounds([item]),70);
+      const notice="Химический стол добавлен на доску локально. Опыты не запущены; серверное сохранение отдельно.";setNotice(notice);return {kind:"created",itemId:item.id,notice};
+    }
+    item=markDetachedEditor(item);
+    if(item.graphFigureId?.startsWith("chem-formula-")){
+      if(!commit([...itemsRef.current,item],{immediatePaint:true})||!itemsRef.current.some(value=>value.id===item.id&&value.graphFigureId===item.graphFigureId))return blocked("Не удалось создать локальный черновик химических уравнений.");
+      provisionalChemistryBoards.current.add(item.id);setSelected([item.id]);
+    }else setSelected([]);
+    setTool("select");setSubjectToolsOpen(false);
+    if(id==="chem-periodic-table")setPeriodicEditorItem(item);
+    else if(id==="physics-circuits")setCircuitEditorItem(item);
+    else if(isSchoolDiagramId(id))setSchoolEditorItem(item);
+    else if(id.startsWith("physics-")||id.startsWith("chem-"))setScienceEditorItem(item);
+    else{
+      setPendingMathItem(item);
+      if(item.kind==="fraction")openFractionEditor(item);else if(item.kind==="formula")openFormulaEditor(item);else openGraphEditor(item);
+      setSelected([]); // a newly opened detached draft is not yet a board item
+    }
+    return {kind:"opened",token:item.id,notice:item.graphFigureId?.startsWith("chem-formula-")?"Открыт редактор уравнений, создана локальная пустая заготовка. Уравнение ещё не составлено и не подтверждено сервером.":"Открыт редактор. Новый объект ещё не добавлен: заполните и сохраните его в самом редакторе."};
+  };
   const sharedInstruments = useMemo(() => items.filter(item => item.kind === "instrument").map(item=>{
     const live=boardLiveContent(item,remoteLiveItems[item.id]);
     const pose=remoteObjectPoses[item.id];
@@ -9123,6 +9229,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     workChannel.current?.publishTransform([toBoardObjectPose({...base,...patch},objectPoseOrigin(base))],finished);
   };
   const addSharedInstrument=(type:InstrumentType,point:Point,scale:number)=>{
+    if(!canEdit||!membershipCanSend()||saveBlocked||boardResumePendingRef.current)return null;
     const dimensions:Record<InstrumentType,[number,number]>={
       ruler:[410,88],triangle:[340,260],protractor:[360,205]
     };
@@ -9131,7 +9238,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       id:createId(),kind:"instrument",x:point.x,y:point.y,width,height,
       text:"",instrumentType:type,instrumentScale:scale,rotation:0
     };
-    commit([...itemsRef.current,instrument]);
+    if(!commit([...itemsRef.current,instrument],{immediatePaint:true}))return null;
+    return itemsRef.current.find(item=>item.id===instrument.id&&item.kind==="instrument"&&item.instrumentType===type)??null;
   };
   const updateSharedInstrument=(id:string,patch:Partial<Item>)=>{
     const current=itemsRef.current;
@@ -11820,81 +11928,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             </div>)}
           </div>
         </LektrusToolOverflow>}
-        {canUseMathSubjects&&subjectToolsOpen&&<LektrusSubjectToolsPanel anchor={subjectToolsAnchor} subject={lectrisBoardOrganization.subject} canChangeSubject={canChangeBoardMetadata} subjects={subjectCategories.filter(Boolean)} tools={mathematicalSubjectTools.filter(entry=>canEdit&&toolAllowedForRole(entry.id==="math-formula"?"formula":"graph")).map(entry=>({id:entry.id,label:entry.label,description:entry.description,group:entry.group,icon:<LektrusSubjectToolIcon id={entry.id} size={24}/>}))} onClose={()=>setSubjectToolsOpen(false)} onSubjectChange={subject=>{if(canEdit)changeBoardSubject(subject)}} onChoose={id=>{
-          finishEdit();
-          if(mathematicalSubjectTools.some(entry=>entry.id===id)){
-            if(!realBoardUI&&!id.startsWith("subject-task-"))return;
-            if(!canEdit||!toolAllowedForRole(id==="math-formula"?"formula":"graph")){setNotice("Недостаточно прав для создания предметного инструмента");return}
-            const rect=board.current?.getBoundingClientRect();
-            const centerX=((rect?.width||boardViewportSize.width||1000)/2-view.x)/view.zoom;
-            const centerY=((rect?.height||boardViewportSize.height||700)/2-view.y)/view.zoom;
-            if(id.startsWith("subject-task-")){
-              const tone=id.slice("subject-task-".length) as keyof typeof subjectAccentPalette;
-              if(!(tone in subjectAccentPalette)){setNotice("Выберите предмет доски");return;}
-              const chosen=itemsRef.current.find(value=>selected.includes(value.id)&&
-               value.graphFigureId==="subject-board-"+tone&&!value.subjectBoardStandalone&&!value.locked);
-              const target=chosen??makeSubjectToolItem(id as SubjectToolId,centerX,centerY,createId);
-              if(!chosen)provisionalSubjectTaskBoards.current.add(target.id);
-              setSubjectToolsOpen(false);
-              openSubjectBoardEntry(target,"task");
-              return;
-            }
-            if(id==="chem-formulas"||id==="chem-assignments"){
-              const chosen=itemsRef.current.find(value=>selected.includes(value.id)&&
-               value.graphFigureId==="subject-board-chemistry"&&!value.subjectBoardStandalone&&!value.locked);
-              if(chosen){
-               // The selected chemistry worksheet is the one unambiguous
-               // destination. Otherwise both tools create independent objects.
-               setSubjectToolsOpen(false);
-               openSubjectBoardEntry(chosen,id==="chem-formulas"?"equation":"task");
-               return;
-              }
-              if(id==="chem-assignments"){
-               const target=makeSubjectToolItem(id,centerX,centerY,createId);
-               provisionalChemistryWorksheets.current.add(target.id);
-               setSubjectToolsOpen(false);
-               openSubjectBoardEntry(target,"task");
-               return;
-              }
-              // Equations have their own live chemical editor and independent
-              // graph object. Keep the same editor for worksheet equations.
-            }
-            const item=markDetachedEditor(makeSubjectToolItem(id as SubjectToolId,centerX,centerY,createId));
-            setSelected([]);
-            setTool("select");
-            setSubjectToolsOpen(false);
-            if(id==="chem-experiments"){
-              // Chemistry experiments are born as a normal, selected board object.
-              // All further work is done in the tabletop; no modal editor.
-              commit([...itemsRef.current,item]);
-              setSelected([item.id]);
-              // Keep the entire tabletop, including controls, within the viewport on insertion.
-              fitToBounds(boardItemBounds([item]),70);
-              setNotice("Химический стол добавлен. Перемещайте за верхнюю планку, изменяйте размер за углы.");
-            }else if(id==="chem-atoms"){setAtomEditorItem(item);
-            }else if(id==="physics-circuits"){
-              setCircuitEditorItem(item);
-            }else if(id==="chem-periodic-table"){
-              setPeriodicEditorItem(item);
-            }else if(isSchoolDiagramId(id)){
-              setSchoolEditorItem(item);
-            }else if(id.startsWith("physics-")||id.startsWith("chem-")){
-              if((item.graphFigureId?.startsWith("chem-formula-"))){
-                provisionalChemistryBoards.current.add(item.id);
-                commit([...itemsRef.current,item]);
-                setSelected([item.id]);
-              }
-              setScienceEditorItem(item);
-            }else{
-              setPendingMathItem(item);
-              window.setTimeout(()=>item.kind==="fraction"?openFractionEditor(item):item.kind==="formula"?openFormulaEditor(item):openGraphEditor(item),0);
-            }
-          }else{
-            // Subject tools are never a shortcut to unrelated universal tools.
-            setNotice("Инструмент не относится к выбранному предмету");
-            setSubjectToolsOpen(false);
-          }
-        }}/>}
+        {canUseMathSubjects&&subjectToolsOpen&&<LektrusSubjectToolsPanel anchor={subjectToolsAnchor} subject={lectrisBoardOrganization.subject} canChangeSubject={canChangeBoardMetadata} subjects={subjectCategories.filter(Boolean)} tools={mathematicalSubjectTools.filter(entry=>canEdit&&toolAllowedForRole(entry.id==="math-formula"?"formula":"graph")).map(entry=>({id:entry.id,label:entry.label,description:entry.description,group:entry.group,icon:<LektrusSubjectToolIcon id={entry.id} size={24}/>}))} onClose={()=>setSubjectToolsOpen(false)} onSubjectChange={subject=>{if(canEdit)changeBoardSubject(subject)}} onChoose={id=>{const outcome=chooseSubjectTool(id,false);if(outcome.kind==="blocked")setNotice(outcome.notice);}}/>}
         {canEdit&&lectrisCustomizeOpen&&<LectrisToolbarSettings
           tools={tools.filter(t=>(realBoardUI||t.id!=="linkmedia")&&t.id!=="hand"&&t.id!=="select"&&t.id!=="lasso"&&t.id!=="graph"&&t.id!=="formula").map(t=>({id:t.id,label:toolShortLabel[t.id],available:toolAllowedForRole(t.id)}))}
           pinned={lectrisPinned} defaults={lectrisDefaultPinned}

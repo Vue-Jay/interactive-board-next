@@ -72,6 +72,15 @@ try {
   blocked(plan({kind:'tool',tool:'pen'}),context(existing,{canUseTool:()=>false}));
   blocked(plan({kind:'tool',tool:'pen'},{kind:'tool',tool:'marker'}),ctx);
   r=ready(plan({kind:'tool',tool:'pen'}),ctx);assert.equal(r.tool,'pen');assert.equal(r.changed,false);assert.equal(r.needsConfirmation,false);
+  // The actual editor clears selection when changing to a nonselection tool.
+  for(const tool of ['hand','pen','marker','eraser','sticky','text','shape','connector','frame','table','formula','graph','checklist','quiz','flashcard','cover','media','linkmedia']){
+    r=ready(plan({kind:'tool',tool}),context(existing,{selectedIds:['one']}));assert.deepEqual(r.selectedIds,[]);assert.equal(r.changed,false);assert.equal(validate(r,existing,['one']),true);
+  }
+  for(const tool of ['select','lasso']){r=ready(plan({kind:'tool',tool}),context(existing,{selectedIds:['one']}));assert.deepEqual(r.selectedIds,['one']);}
+  blocked(plan({kind:'tool',tool:'pen'},{kind:'select',target:{query:'Задача'}}),context(existing,{selectedIds:['one']}));
+  blocked(plan({kind:'tool',tool:'pen'},cmd({kind:'move',query:'',direction:'right'},true)),context(existing,{selectedIds:['one']}));
+  r=ready(plan({kind:'tool',tool:'pen'},{kind:'ink-setting',tool:'pen',size:4},{kind:'camera',action:'fit-all'}),context(existing,{selectedIds:['one']}));assert.deepEqual(r.selectedIds,[]);assert.equal(r.tool,'pen');
+
   blocked(plan({kind:'select',target:'all'}),context(existing,{canEdit:false}));
   blocked(plan(cmd({kind:'create-fraction',numerator:-1,denominator:3,mode:'circle'})),ctx);
   blocked(plan(cmd({kind:'resize',query:'Задача',direction:'larger',percent:Infinity})),ctx);
@@ -107,7 +116,7 @@ try {
   assert.deepEqual([sh.x,sh.y,sh.width,sh.height,sh.shapeType,sh.color,sh.text],[200,300,200,100,'rectangle','#ff8800','Схема']);
   assert.equal(ink.kind,'pen');assert.equal(ink.color,'#00ffaa');assert.equal(ink.weight,6.5);assert.equal(ink.createdBy,'teacher');
   assert.deepEqual(ink.points.map(p=>({x:ink.x+p.x,y:ink.y+p.y})),exact.actions[5].points);
-  assert.deepEqual(r.settings,[{kind:'ink-setting',tool:'pen',color:'#00ffaa',size:6.5}]);assert.equal(r.tool,'pen');assert.deepEqual(r.cameraParameters,{dx:100,dy:-45});
+  assert.deepEqual(r.settings,[{kind:'ink-setting',tool:'pen',color:'#00ffaa',size:6.5}]);assert.equal(r.tool,'pen');assert.deepEqual(r.selectedIds,[]);assert.deepEqual(r.cameraParameters,{dx:100,dy:-45});
   assert.equal(validate(r,existing,[]),false);assert.equal(validate(r,existing,['one'],true),false);assert.equal(validate(r,existing,[],true),true);
   const packed=packDocumentInk({version:1,title:'QA',view:{x:0,y:0,zoom:1},items:r.nextItems.slice(-2)});
   const reloaded=expandDocumentInk(parseDocument(JSON.stringify(packed)));assert.deepEqual(reloaded,[sh,ink]);

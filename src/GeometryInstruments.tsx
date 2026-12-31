@@ -19,6 +19,14 @@ const labels:Record<InstrumentType,string>={
 const dimensions:Record<InstrumentType,[number,number]>={
  ruler:[410,88],triangle:[340,260],protractor:[360,205]
 };
+/** Native toolbar placement shared by the explicit board-assistant entry. */
+export function sharedInstrumentPlacement(type:InstrumentType,view:View,rect:{width:number;height:number},count:number):{point:Point;scale:number}|null{
+ if(![rect.width,rect.height,view.x,view.y,view.zoom,count].every(Number.isFinite)||rect.width<=0||rect.height<=0||view.zoom<=0||count<0)return null;
+ const [width,height]=dimensions[type],zoom=Math.max(.01,view.zoom);
+ const scale=Math.max(.25,Math.min(1,(rect.width-70)/(width*zoom),(rect.height-140)/(height*zoom)));
+ const offset=(count%6)*35;
+ return {point:{x:(rect.width/2-view.x+offset)/zoom,y:(rect.height/2-view.y+offset)/zoom},scale};
+}
 const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
 const angleTo=(x:number,y:number,point:Point)=>Math.atan2(y-point.y,x-point.x)*180/Math.PI;
 
@@ -248,16 +256,11 @@ export default function GeometryInstruments({
   setMenuPosition({left,top});setOpen(value=>!value);
  };
  const add=(type:InstrumentType)=>{
-  const [width,height]=dimensions[type];
   const rect=boardRef.current?.getBoundingClientRect();
   if(!rect||!editable)return;
-  const zoom=Math.max(.01,view.zoom);
-  const scale=Math.max(.25,Math.min(1,(rect.width-70)/(width*zoom),(rect.height-140)/(height*zoom)));
-  const offset=(instruments.length%6)*35;
-  onAdd(type,{
-    x:(rect.width/2-view.x+offset)/zoom,
-    y:(rect.height/2-view.y+offset)/zoom
-  },scale);
+  const placement=sharedInstrumentPlacement(type,view,rect,instruments.length);
+  if(!placement)return;
+  onAdd(type,placement.point,placement.scale);
   setOpen(false);
  };
  return <>
