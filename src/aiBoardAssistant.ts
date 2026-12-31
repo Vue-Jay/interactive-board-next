@@ -696,7 +696,7 @@ export function createBoardAssistantObject(
     return {
       id: createId(), kind: "quiz", x: center.x - width / 2, y: center.y - height / 2, width, height,
       text: command.question.slice(0, 1500), quizOptions: command.options.map(option => option.slice(0, 500)),
-      quizCorrect: command.correct, quizSelected: -1, quizRevealed: false,
+      quizCorrect: command.correct, quizRevealed: false,
       quizExplanation: command.explanation.slice(0, 1200), fontSize: 16, color: "#5355c9",
     };
   }

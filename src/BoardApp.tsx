@@ -109,6 +109,8 @@ import { clearAiBoardTransfer, peekAiBoardTransfer, recordLocalAiGeneration } fr
 import { createAiBoardItems } from "./aiBoardTransfer";
 import { assistantContextItems, boardItemsForAiDraft, isCurriculumCreationRequest, prepareBoardAiDraft, type BoardAiPreparedDraft } from "./aiBoardDraftFlow";
 import BoardAiDraftPreview from "./BoardAiDraftPreview";
+import { parseObjectResponseRequest, resolveObjectResponseRequest } from "./aiBoardObjectResponseRequest";
+import { prepareObjectResponse, validateObjectResponse, verifyObjectResponseReadback, renderedObjectResponseTarget, type ResponseContext, type ResponsePrepared } from "./aiBoardObjectResponse";
 import { canInvokeBoardEditorEntry, parseBoardEditorEntry, resolveSubjectEditorTool, resolveSelectedEditorTarget, resolveSubjectWorksheetDestination } from "./aiBoardSubjectEntry";
 import { boardItemBounds, createBoardAssistantObject, findBoardItems, parseBoardAssistantCommand, summarizeBoard, summarizeBoardActivity } from "./aiBoardAssistant";
 import { resolveBoardTutorTurn, type TutorDialogue } from "./aiBoardTutor";
@@ -2308,6 +2310,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const aiAssistantRun=useRef(0);
   const aiTutorDialogue=useRef<TutorDialogue|null>(null);
   const pendingBoardAgentPlan=useRef<{prepared:BoardAgentReady;scope:string;permissions:string;view:string;localSettings:string;expires:number}|null>(null);
+  const pendingObjectResponse=useRef<{prepared:Extract<ResponsePrepared,{status:"ready"}>;scope:string;expires:number}|null>(null);
   const aiAssistantInFlight=useRef(false);
   const aiGenerationInFlight=useRef(false);
   const discardAiDraft=()=>{
@@ -2315,7 +2318,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     aiDraftScope.current="";setBoardAiDraft(null);setBoardAiError("");setBoardAiGenerating(false);
   };
   const closeBoardAi=()=>{
-    ++aiAssistantRun.current;aiAssistantInFlight.current=false;aiTutorDialogue.current=null;pendingBoardAgentPlan.current=null;setBoardAssistantBusy(false);
+    ++aiAssistantRun.current;aiAssistantInFlight.current=false;aiTutorDialogue.current=null;pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;setBoardAssistantBusy(false);
     discardAiDraft();setBoardAiOpen(false);
   };
   const aiRenderedScope=useRef(aiScope);
@@ -5079,6 +5082,28 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if(!current()||layoutEditing||gesture.current||editing||saveBlocked||boardResumePendingRef.current)throw Error("Доска пока не готова к изменению. Повторите после восстановления.");
       if(!commit(next))throw Error("Команда не изменила доску: проверьте права, синхронизацию или состояние объектов.");
     }
+    // Resolve the actual rendered selected item separately from the durable
+    // write baseline. Live preview/changed study content must never substitute
+    // a different answer/row/point for the user's explicit selection.
+    const responseContext=():ResponseContext=>{
+      const ids=agentSelectionRef.current.slice(),id=ids.length===1?ids[0]:undefined;
+      const durable=id?itemsRef.current.find(item=>item.id===id):undefined;
+      const rendered=renderedObjectResponseTarget(committedDisplayItems,remoteLiveItems,remoteObjectPoses,id);
+      const safe=Boolean(current()&&canEdit&&!layoutEditing&&!presentation&&!gesture.current&&!eraserSession.current&&!editing&&!saveBlocked&&!boardResumePendingRef.current&&!agentEditorEvidence.current.length&&!pendingMathItem&&!pendingStudyItem&&!subjectBoardSolution&&!studyOpen&&!boardAiDraft&&!linkMediaOpen&&!tableSaveInFlight.current&&!checklistSaving.current);
+      return {items:itemsRef.current,selectedIds:ids,boardId:boardSummary.id,membershipEpoch:membershipWrite.current.epoch,canEdit:safe,isStudent,isBoardOwner,actorId:authUser.id,canEditCoordinate:!!durable&&isCoordinatePointGraph(durable)&&!durable.locked&&!structurallyLockedForStudent(durable),createId,renderedItem:rendered};
+    };
+    const executeResponse=(prepared:Extract<ResponsePrepared,{status:"ready"}>,confirmed:boolean)=>{
+      const context=responseContext();
+      if(!validateObjectResponse(prepared,context,confirmed)){respond("Видимое задание, выделение или права изменились. Повторите точную команду; ничего не применено.");return;}
+      if(!prepared.changed){respond("Ничего не изменено: выбранный объект уже находится в указанном состоянии.");return;}
+      // Reject any unrequested normalization side effect BEFORE the native
+      // commit. The private preparation's sealed result remains authoritative.
+      const normalized=stampNewBoardItemAuthors(itemsRef.current,syncBoundConnectors(prepared.nextItems),authUser.id);
+      if(!verifyObjectResponseReadback(prepared,normalized)||!commit(prepared.nextItems,{immediatePaint:true})||!verifyObjectResponseReadback(prepared,itemsRef.current)){
+        respond("Не удалось подтвердить точный результат по локальной модели. Проверьте доску; повтор автоматически не выполняется.");return;
+      }
+      respond(`${prepared.receipt}. Изменение проверено локально; серверное сохранение отдельно.`);
+    };
     const planPermissions=()=>JSON.stringify([roleCapabilities,canEdit,canChangeObjectLocks,isStudent,isBoardOwner]);
     const planLocalSettings=()=>JSON.stringify([agentInkSettingsRef.current,viewerToolRef.current]);
     const executePlan=async(prepared:BoardAgentReady,confirmed:boolean)=>{
@@ -5144,17 +5169,37 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     };
     try{
       if(/^(?:выполни|подтверди)\s+план[.!]?$/iu.test(prompt)){
+        const response=pendingObjectResponse.current;pendingObjectResponse.current=null;
         const pending=pendingBoardAgentPlan.current;pendingBoardAgentPlan.current=null;aiTutorDialogue.current=null;
+        if(response){if(response.scope!==scope||Date.now()>response.expires){respond("План устарел. Повторите команду; ничего не изменено.");return;}executeResponse(response.prepared,true);return;}
         if(!pending){respond("Нет подготовленного плана. Сначала опишите действия.");return;}
         if(pending.scope!==scope||pending.permissions!==planPermissions()||pending.view!==JSON.stringify(viewRef.current)||pending.localSettings!==planLocalSettings()||Date.now()>pending.expires){respond("План устарел или изменились права, вид доски либо настройки инструмента. Подготовьте новый план; ничего не изменено.");return;}
         await executePlan(pending.prepared,true);return;
       }
       if(/^(?:отмени|отменить)\s+план[.!]?$/iu.test(prompt)){
-        const hadPlan=!!pendingBoardAgentPlan.current;pendingBoardAgentPlan.current=null;aiTutorDialogue.current=null;
+        const hadPlan=!!pendingBoardAgentPlan.current||!!pendingObjectResponse.current;pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;aiTutorDialogue.current=null;
         respond(hadPlan?"План отменён. Ничего не изменено.":"Нет подготовленного плана.");return;
       }
       // A new unrelated request invalidates an older prepared plan.
-      pendingBoardAgentPlan.current=null;
+      pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;
+      const responseRequest=parseObjectResponseRequest(prompt);
+      if(responseRequest){
+        aiTutorDialogue.current=null;
+        if(responseRequest.kind==="clarify"){respond(responseRequest.message);return;}
+        const context=responseContext(),intent=resolveObjectResponseRequest(responseRequest,context.renderedItem);
+        if(!intent){respond("Выберите один видимый учебный объект и укажите точный номер пункта или однозначную метку точки.");return;}
+        const prepared=prepareObjectResponse(intent,context);
+        if(prepared.status==="blocked"){respond(prepared.message);return;}
+        if(prepared.needsConfirmation&&prepared.changed){
+          pendingObjectResponse.current={prepared,scope,expires:Date.now()+120000};
+          // Never put answer keys, worksheet definitions, or private staged
+          // document snapshots into the user's prompt/receipt.
+          const detail=intent.kind==="quiz-reset"?"Сбросить выбранный ответ мини-теста.":intent.kind==="quiz-reveal"?"Показать ответ на доске.":"Открыть шторку или уменьшить её непрозрачность.";
+          respond(`План подготовлен. Ещё ничего не изменено.\n${detail}\nПодтвердите «Выполни план» или «Отмени план»; срок 2 минуты.`);return;
+        }
+        if(!prepared.changed){respond("Ничего не изменено: выбранный объект уже находится в указанном состоянии.");return;}
+        executeResponse(prepared,false);return;
+      }
       const entryRequest=parseBoardEditorEntry(prompt);
       if(entryRequest){
         if(entryRequest.kind==="clarify"){respond(entryRequest.message);return;}
@@ -5236,7 +5281,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         respond("Управление скрытием и блокировкой объектов доступно преподавателю.");return;
       }
       if(command.kind==="help"){
-        respond("Я могу искать и анализировать элементы и историю; создавать все основные типы объектов; загружать изображения и PDF; редактировать найденные элементы: переименовывать, двигать, менять размер, поворачивать, блокировать, скрывать, копировать, удалять с подтверждением, менять порядок слоёв, группировать, выравнивать и распределять. Также можно отменять и повторять действия и готовить задания. Новые команды: «выдели все объекты», «сними выделение», «выбери карандаш», «приблизь доску», «перемести выделенное вправо». Можно выбрать любой доступный инструмент панели командой «выбери инструмент …»; выбор Фото/PDF или Видео сам по себе ничего не загружает. Точные действия: «установи масштаб доски 150%», «нарисуй круг с центром (100; 200) радиусом 40», «покрась выделенное в красный цвет». Координаты относятся к самой доске, размеры — к габаритам объекта (у круга — диаметр габарита), а не математической системе координат. Предметный редактор можно открыть командой «открой предметный инструмент Координатная плоскость» на доске соответствующего предмета или «открой редактор выделенного». Это открытие редактора, а не автоматическое заполнение. Произвольные жесты ластиком, загрузка без выбора файла и нераспознанные действия не выполняются автоматически. Для составного запроса используйте «выполни по шагам: …; затем …», проверьте план и подтвердите. Учебные вопросы: «реши 2x + 3 = 11», «объясни правило -тся и -ться», «реши выделенное», «реши задание 2» (из выделенного списка), «поясни шаг 1», «подскажи задание 2», «мой ответ: 4». Я решаю только поддерживаемые виды задач локально. Примеры: «создай график функции: y = x^2 - 4x + 3», «найди формулу плотности», «поверни треугольник на 45° вправо», «сгруппируй выделенное», «выровняй выделенное по левому краю», «скрой старую схему», «покажи скрытую схему», «перемести формулу на передний план», «добавь изображение», «создай дробь: 3/4».");
+        respond("Я могу искать и анализировать элементы и историю; создавать все основные типы объектов; загружать изображения и PDF; редактировать найденные элементы: переименовывать, двигать, менять размер, поворачивать, блокировать, скрывать, копировать, удалять с подтверждением, менять порядок слоёв, группировать, выравнивать и распределять. Также можно отменять и повторять действия и готовить задания. Новые команды: «выдели все объекты», «сними выделение», «выбери карандаш», «приблизь доску», «перемести выделенное вправо». Можно выбрать любой доступный инструмент панели командой «выбери инструмент …»; выбор Фото/PDF или Видео сам по себе ничего не загружает. Точные действия: «установи масштаб доски 150%», «нарисуй круг с центром (100; 200) радиусом 40», «покрась выделенное в красный цвет». Координаты относятся к самой доске, размеры — к габаритам объекта (у круга — диаметр габарита), а не математической системе координат. Предметный редактор можно открыть командой «открой предметный инструмент Координатная плоскость» на доске соответствующего предмета или «открой редактор выделенного». Это открытие редактора, а не автоматическое заполнение. Отдельные учебные действия: «отметь пункт 2», «выбери вариант 2», «покажи обратную сторону карточки», «открой шторку», «добавь точку (2; 3) на выделенной координатной плоскости». Сначала выделите нужный объект. Произвольные жесты ластиком, загрузка без выбора файла и нераспознанные действия не выполняются автоматически. Для составного запроса используйте «выполни по шагам: …; затем …», проверьте план и подтвердите. Учебные вопросы: «реши 2x + 3 = 11», «объясни правило -тся и -ться», «реши выделенное», «реши задание 2» (из выделенного списка), «поясни шаг 1», «подскажи задание 2», «мой ответ: 4». Я решаю только поддерживаемые виды задач локально. Примеры: «создай график функции: y = x^2 - 4x + 3», «найди формулу плотности», «поверни треугольник на 45° вправо», «сгруппируй выделенное», «выровняй выделенное по левому краю», «скрой старую схему», «покажи скрытую схему», «перемести формулу на передний план», «добавь изображение», «создай дробь: 3/4».");
       }else if(command.kind==="analyze"){
         respond(summarizeBoard(assistantItems));
       }else if(command.kind==="find"){
@@ -11952,7 +11997,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             <header><div className="board-ai-title"><Icon name="robot" size={22}/><div><strong>AI-помощник по доске</strong><span>Команды, решения задач и учебные материалы</span></div></div><button type="button" onClick={closeBoardAi} aria-label="Закрыть">×</button></header>
             <nav className="board-ai-mode-tabs" aria-label="Режим помощника">
               <button type="button" className={boardAiMode==="assistant"?"active":""} disabled={boardAiGenerating} onClick={()=>setBoardAiMode("assistant")}>Работа с доской</button>
-              <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments||boardAssistantBusy} onClick={()=>{pendingBoardAgentPlan.current=null;aiTutorDialogue.current=null;setBoardAiMode("assignment")}}>Подготовить задание</button>
+              <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments||boardAssistantBusy} onClick={()=>{pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;aiTutorDialogue.current=null;setBoardAiMode("assignment")}}>Подготовить задание</button>
             </nav>
             {boardAiMode==="assistant"?<div className="board-ai-assistant">
               <div className="board-ai-chat-log" role="log" aria-live="polite">
@@ -11963,7 +12008,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               {!boardAssistantMessages.length&&<div className="board-ai-suggestions">
                 {["Реши 2x + 3 = 11","Объясни правило -тся и -ться","Реши выделенное","Подскажи, как решить 2x + 3 = 11","Сводка доски","Покажи историю изменений","Найди формулу на доске","Создай формулу: F = ma","Создай таблицу: Величина | Обозначение; Сила | F","Создай фрейм: План урока",...(canCreateAssignments?["Подготовь 3 задания по математике на дроби"]:[])].map(prompt=><button type="button" key={prompt} onClick={()=>void runBoardAssistant(prompt)}>{prompt}</button>)}
               </div>}
-              {pendingBoardAgentPlan.current&&<div className="board-ai-plan-actions" role="group" aria-label="Подтверждение плана"><button type="button" className="secondary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Отмени план")}>Отменить план</button><button type="button" className="primary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Выполни план")}>Выполнить план</button></div>}
+              {(pendingBoardAgentPlan.current||pendingObjectResponse.current)&&<div className="board-ai-plan-actions" role="group" aria-label="Подтверждение плана"><button type="button" className="secondary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Отмени план")}>Отменить план</button><button type="button" className="primary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Выполни план")}>Выполнить план</button></div>}
               <form className="board-ai-chat-compose" onSubmit={event=>{event.preventDefault();void runBoardAssistant(boardAssistantInput)}}>
                 <input value={boardAssistantInput} onChange={event=>setBoardAssistantInput(event.target.value)} placeholder="Задача, вопрос или команда…" aria-label="Команда для помощника"/>
                 <button type="submit" className="primary" disabled={!boardAssistantInput.trim()||boardAssistantBusy||boardAiGenerating}>{boardAssistantBusy?"…":"Отправить"}</button>
