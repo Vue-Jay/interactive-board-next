@@ -181,7 +181,15 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
       const step=`Шаг ${index+1}`;
       if(action.kind==='tool'){
         if(tool||!tools.has(action.tool)||!context.canUseTool(action.tool))return blocked(`${step}: инструмент недоступен.`);
-        tool=action.tool;receipt.push(`${step}: выбран инструмент «${toolLabels[tool]}».`);continue;
+        tool=action.tool;
+        // Native BoardApp clears object selection when switching away from
+        // select/lasso. Stage that exact UI effect instead of expecting a
+        // stale selection after the tool-change layout/effect cycle.
+        if(tool!=='select'&&tool!=='lasso'){
+          if(plan.actions.slice(index+1).some(later=>later.kind!=='camera'&&later.kind!=='ink-setting'))return blocked(`${step}: после выбора инструмента рисования или создания допустимы только настройки кисти и вид камеры. Выберите этот инструмент после изменения объектов.`);
+          selectedIds=[];
+        }
+        receipt.push(`${step}: выбран инструмент «${toolLabels[tool]}»${tool!=='select'&&tool!=='lasso'?'; выделение снято':''}.`);continue;
       }
       if(action.kind==='camera'){
         if(!cameras.has(action.action)||camera||index!==plan.actions.length-1)return blocked(`${step}: действие камеры должно быть единственным и последним в плане.`);
