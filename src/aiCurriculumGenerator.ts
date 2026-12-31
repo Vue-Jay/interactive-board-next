@@ -309,7 +309,11 @@ export function parseCurriculumRequest(
 }
 
 export function generateCurriculumAi(tool: CurriculumAiTool, topic: string, level: CurriculumAiLevel, count: number, selectedSubject = ""): CurriculumAiResult {
-  const request = parseCurriculumRequest(topic, selectedSubject, count, level, tool);
+  return generateCurriculumAiFromRequest(parseCurriculumRequest(topic, selectedSubject, count, level, tool));
+}
+
+/** A form-selected format must not be re-inferred from the words in its topic. */
+export function generateCurriculumAiFromRequest(request: ParsedCurriculumRequest): CurriculumAiResult {
   const subject = request.subject;
   const clean = request.topic;
   const safeCount = request.count;

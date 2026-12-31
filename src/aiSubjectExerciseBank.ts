@@ -43,7 +43,7 @@ export function generateSubjectExerciseVariant(subject: string, topic: string, v
 /** Challenge tasks use the ordinary assignment flow and keep open or unfamiliar topics source-safe. */
 export function generateSubjectChallengeExercise(subject: string, topic: string, index: number): SubjectExercise {
   const normalizedTopic = topic.toLocaleLowerCase("ru-RU");
-  if (subject === "Физика" && /сохранени[яе]\s+энерги/.test(normalizedTopic)) {
+  if (subject === "Физика" && /сохранени[яе]\s+(?:механическ[а-яё]*\s+)?энерги/.test(normalizedTopic)) {
     const variant = index % 3;
     if (variant === 0) return {
       prompt: "Санки съезжают без трения с горки высотой 3 м, имея у вершины скорость 4 м/с. Найди скорость у подножия. Прими g = 10 м/с² и покажи, как меняются кинетическая и потенциальная энергии.",
@@ -58,7 +58,7 @@ export function generateSubjectChallengeExercise(subject: string, topic: string,
       answer: "Энергия пружины перешла в кинетическую: kx²/2 = mv²/2. При x = 0,10 м: v = x√(k/m) = 0,10√200 ≈ 1,41 м/с.",
     };
   }
-  if (subject === "Химия" && /окислительно.?восстанов|электронн.*баланс/.test(normalizedTopic)) {
+  if (subject === "Химия" && /окислени.*восстановлен|окислительно.?восстанов|электронн.*баланс/.test(normalizedTopic)) {
     const variants: SubjectExercise[] = [
       {
         prompt: "В реакции Fe₂O₃ + CO → Fe + CO₂ расставь коэффициенты методом электронного баланса. Укажи, какой элемент окисляется, какой восстанавливается, а также окислитель и восстановитель.",
@@ -161,6 +161,10 @@ export function generateSubjectExercise(subject: string, topic: string, level: C
   const basic = level === "easy";
 
   if (subject === "Физика") {
+    // Ordinary requests for difficult energy problems should supply numerical conditions, not ask the learner to invent them.
+    if (advanced && /сохранени[яе]\s+(?:механическ[а-яё]*\s+)?энерги/.test(t)) {
+      return generateSubjectChallengeExercise(subject, topic, index);
+    }
     if (/силы тяжести[, ]+упругости и трения/.test(t)) {
       const mode = index % 3;
       if (mode === 0) {
@@ -180,8 +184,8 @@ export function generateSubjectExercise(subject: string, topic: string, level: C
       return { prompt: `Два тела массами ${mass1} кг движутся по одной прямой: первое со скоростью ${velocity1} м/с, второе покоится. После абсолютно неупругого столкновения они движутся вместе. Найди их общую скорость.`, answer: `По закону сохранения импульса (m₁ + m₂)v = m₁v₁ + m₂v₂. Поэтому v = (${mass1}·${velocity1} + ${mass2}·0)/(${mass1} + ${mass2}) = ${finalVelocity} м/с.` };
     }
     if (/идеальный газ и уравнение менделеева/.test(t)) {
-      const amount = 1 + (index % 4), volumeLitres = 24.9 * amount, pressureKpa = 8.31 * amount * 300 / (volumeLitres / 1000) / 1000;
-      return { prompt: `В сосуде находится ${amount} моль идеального газа при температуре 300 К. Объём сосуда ${volumeLitres.toLocaleString("ru-RU")} л. Найди давление по уравнению Менделеева — Клапейрона; R = 8,31 Дж/(моль·К).`, answer: `pV = nRT, поэтому p = nRT/V = ${amount}·8,31·300/${(volumeLitres / 1000).toLocaleString("ru-RU")} ≈ ${pressureKpa.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} кПа.` };
+      const amount = 1 + (index % 4), volumeLitres = 24.9 * amount, volumeM3 = volumeLitres / 1000, pressurePa = 8.31 * amount * 300 / volumeM3;
+      return { prompt: `В сосуде находится ${amount} моль идеального газа при температуре 300 К. Объём сосуда ${volumeLitres.toLocaleString("ru-RU")} л. Найди давление по уравнению Менделеева — Клапейрона; R = 8,31 Дж/(моль·К).`, answer: `pV = nRT, поэтому p = nRT/V = ${amount}·8,31·300/${volumeM3.toLocaleString("ru-RU", { maximumFractionDigits: 4 })} ≈ ${pressurePa.toLocaleString("ru-RU", { maximumFractionDigits: 0 })} Па ≈ ${(pressurePa / 1000).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} кПа.` };
     }
     if (/газовые законы и изопроцессы/.test(t)) {
       const p1 = 100 + 50 * (index % 3), v1 = 2 + (index % 4), v2 = v1 * 2, p2 = p1 / 2;
@@ -560,6 +564,10 @@ export function generateSubjectExercise(subject: string, topic: string, level: C
   }
 
   if (subject === "Химия") {
+    // Specific redox analysis must precede the generic reaction-balancing matcher.
+    if (/окислени.*восстановлен|окислительно.?восстанов|электронн.*баланс/.test(t)) {
+      return generateSubjectChallengeExercise(subject, topic, index);
+    }
     if (/молярн.*масс|масс.*молярн/.test(t)) {
       const compounds = [
         ["H₂O", "воды", 18, "2·1 + 16 = 18"], ["CO₂", "углекислого газа", 44, "12 + 2·16 = 44"],
@@ -607,6 +615,7 @@ export function generateSubjectExercise(subject: string, topic: string, level: C
       const tasks = [
         { prompt: "Расставь коэффициенты: H₂ + O₂ → H₂O. Проверь число атомов каждого элемента слева и справа.", answer: "2H₂ + O₂ → 2H₂O. Слева и справа по 4 атома H и 2 атома O." },
         { prompt: "Расставь коэффициенты: N₂ + H₂ → NH₃. Проверь число атомов до и после реакции.", answer: "N₂ + 3H₂ → 2NH₃. Слева и справа по 2 атома N и 6 атомов H." },
+        { prompt: "Расставь коэффициенты: Mg + O₂ → MgO. Проверь число атомов до и после реакции.", answer: "2Mg + O₂ → 2MgO. Слева и справа по 2 атома Mg и по 2 атома O." },
       ];
       return choose(tasks, index);
     }
@@ -631,9 +640,6 @@ export function generateSubjectExercise(subject: string, topic: string, level: C
     if (/растворимост|раствор.*насыщен|растворы и раствор/.test(t)) {
       const solubility = 36, water = 50, dissolved = solubility * water / 100;
       return { prompt: `При данной температуре растворимость соли равна 36 г на 100 г воды. Сколько соли можно растворить в ${water} г воды до насыщения?`, answer: `По пропорции m(соли) = 36 · ${water} / 100 = ${dissolved} г. Это расчёт по условию; растворимость зависит от температуры.` };
-    }
-    if (/окислени.*восстановлен|окислительно.?восстанов|электронн.*баланс/.test(t)) {
-      return { prompt: "В реакции Fe₂O₃ + 3CO → 2Fe + 3CO₂ определи, какой элемент восстанавливается и какой реагент является восстановителем.", answer: "Степень окисления Fe меняется с +3 в Fe₂O₃ до 0 в Fe: железо восстанавливается. Углерод в CO меняется с +2 до +4 в CO₂ и окисляется; CO — восстановитель." };
     }
     if (/кислород.*горен|горен.*кислород/.test(t)) {
       return { prompt: "Расставь коэффициенты в реакции горения магния: Mg + O₂ → MgO. Проверь баланс атомов.", answer: "2Mg + O₂ → 2MgO. С обеих сторон по 2 атома Mg и по 2 атома O." };
@@ -1048,7 +1054,7 @@ export function generateSubjectExercise(subject: string, topic: string, level: C
       return { prompt: `Разбери числительное в сочетании «${phrase}»: определи разряд, строение и падеж; проверь нормативную форму.`, answer };
     }
     if (/морфология.*местоим|значен.*местоимени|местоимени.*значен|склонени.*местоим|морфолог.*местоим|норм.*местоимен/.test(t)) {
-      const examples = [["подойти к нему", "«нему» — личное местоимение 3-го лица, дательный падеж; после предлога появляется начальное н"], ["рассказать о себе", "«себе» — возвратное местоимение, дательный падеж; у него нет формы именительного падежа"], ["каждый выбрал свою книгу", "«каждый» — определительное местоимение, «свою» — притяжательное; форма «свою» согласуется с существительным «книгу»"]] as const;
+      const examples = [["подойти к нему", "«нему» — личное местоимение 3-го лица, дательный падеж; после предлога появляется начальное н"], ["рассказать о себе", "«себе» — возвратное местоимение, предложный падеж (рассказать о ком? о себе); у него нет формы именительного падежа"], ["каждый выбрал свою книгу", "«каждый» — определительное местоимение, именительный падеж; «свою» — притяжательное местоимение, винительный падеж; форма «свою» согласуется с существительным «книгу»"]] as const;
       const [phrase, answer] = choose([...examples], index);
       return { prompt: `Определи разряд и падеж местоимения в сочетании «${phrase}». Проверь нормативную форму.`, answer };
     }
@@ -1058,7 +1064,7 @@ export function generateSubjectExercise(subject: string, topic: string, level: C
       return { prompt: `Определи разряд и грамматическую форму наречия в сочетании «${phrase}».`, answer };
     }
     if (/морфология.*причасти|причасти.*(?:настоящего|прошедшего) времени|действительн.*страдательн.*причасти|склонени.*причасти|морфолог.*причасти/.test(t)) {
-      const examples = [["строящийся дом", "«строящийся» — действительное причастие настоящего времени, возвратное, полное; образовано от «строиться»"], ["письмо написано", "«написано» — краткое страдательное причастие прошедшего времени, средний род, единственное число; в предложении входит в сказуемое"], ["прочитанной книге", "«прочитанной» — полное страдательное причастие прошедшего времени, женский род, единственное число, предложный падеж"]] as const;
+      const examples = [["строящийся дом уже виден", "«строящийся» — действительное причастие настоящего времени, возвратное, полное; мужской род, единственное число, именительный падеж; образовано от «строиться»"], ["письмо написано", "«написано» — краткое страдательное причастие прошедшего времени, средний род, единственное число; в предложении входит в сказуемое"], ["рассказать о прочитанной книге", "«прочитанной» — полное страдательное причастие прошедшего времени, женский род, единственное число, предложный падеж"]] as const;
       const [phrase, answer] = choose([...examples], index);
       return { prompt: `Определи разряд, время, залог, форму и грамматические признаки причастия в сочетании «${phrase}».`, answer };
     }
@@ -1076,7 +1082,7 @@ export function generateSubjectExercise(subject: string, topic: string, level: C
       return { prompt: `Определи союз в примере «${phrase}»: строение, разряд по значению и способ употребления.`, answer };
     }
     if (/союз.*союзн.*слов|союзн.*слов/.test(t)) {
-      const examples = [["Я знаю, что ты выбрал", "«что» — союзное слово, местоимение и дополнение в придаточной части: выбрал что? что"], ["Я знаю, что поезд уже прибыл", "«что» — подчинительный союз: соединяет части, не является членом придаточного предложения"], ["Мы вернулись туда, где начинался маршрут", "«где» — союзное слово, наречие места и обстоятельство в придаточной части"]] as const;
+      const examples = [["Я знаю, что именно ты выбрал", "«что» — союзное слово, местоимение и дополнение в придаточной части: выбрал что? что"], ["Я знаю, что поезд уже прибыл", "«что» — подчинительный союз: соединяет части, не является членом придаточного предложения"], ["Мы вернулись туда, где начинался маршрут", "«где» — союзное слово, наречие места и обстоятельство в придаточной части"]] as const;
       const [sentence, answer] = choose([...examples], index);
       return { prompt: `Определи, является ли выделяемое «что/где» союзом или союзным словом в примере «${sentence}». Проверь, выступает ли оно членом придаточного.`, answer };
     }

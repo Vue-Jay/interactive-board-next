@@ -13,6 +13,8 @@
     "test:ai-offline-cache": "node scripts/test-ai-offline-model-cache.mjs",
     "test:ai-offline-pwa": "node scripts/test-ai-offline-pwa.mjs",
     "test:ai-board-assistant": "node scripts/test-ai-board-assistant.mjs",
+    "test:ai-board-draft-flow": "node scripts/test-ai-board-draft-flow.mjs",
+    "test:ai-board-ux": "node scripts/test-ai-board-ux.mjs --preview",
     "test:ai-board-request": "node scripts/test-ai-board-request.mjs",
     "test:ai-board-ui": "node scripts/test-ai-board-ui-acceptance.mjs",
     "test:ai-request-acceptance": "node scripts/test-ai-request-acceptance.mjs",

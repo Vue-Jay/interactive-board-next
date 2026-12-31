@@ -73,6 +73,51 @@ for (const [prompt, shape] of [
   ["Добавь шестиугольник: фигура", "hexagon"],
 ]) assert.equal(api.parseBoardAssistantCommand(prompt).shape, shape, `Shape command failed: ${prompt}`);
 
+// Literal content must never trigger undo/history, steal object type, or
+// execute a trailing imperative embedded in an educational prompt.
+const literalIntentCases = [
+  ["Создай текст: не отменить действие", { kind: "create-text", text: "не отменить действие" }],
+  ["Напиши текст: undo", { kind: "create-text", text: "undo" }],
+  ["Создай текст: повтори действие", { kind: "create-text", text: "повтори действие" }],
+  ["Создай текст: история урока", { kind: "create-text", text: "история урока" }],
+  ["Напиши текст: найди объект", { kind: "create-text", text: "найди объект" }],
+  ["Создай заметку: круг и формула", { kind: "create-sticky", text: "круг и формула" }],
+  ["Создай текст: таблица, круг, график", { kind: "create-text", text: "таблица, круг, график" }],
+  ["Создай список: прочитай текст; найди объект; повтори действие", { kind: "create-checklist", text: "прочитай текст; найди объект; повтори действие" }],
+  ["Создай текст: «удали старую схему»", { kind: "create-text", text: "удали старую схему" }],
+  ["Создай текст с формулой плотности", { kind: "create-text", text: "с формулой плотности" }],
+  ["Создай формулу -x", { kind: "create-formula", text: "-x" }],
+  ["Создай фрейм: круг и таблица", { kind: "create-frame", text: "круг и таблица" }],
+  ["Нарисуй треугольник: формула площади", { kind: "create-shape", shape: "triangle", text: "формула площади" }],
+  ["Найди заметку про историю урока", { kind: "find", query: "про историю урока" }],
+  ["Найди объект про скрытые схемы", { kind: "find", query: "про скрытые схемы" }],
+  ["Пожалуйста, отмени последнее действие", { kind: "undo" }],
+  ["Покажи историю изменений", { kind: "history" }],
+  ["Создай 1 олимпиадную задачу по математике на площадь треугольника", { kind: "unknown" }],
+  ["Сделай 3 задания по математике на площадь круга", { kind: "unknown" }],
+  ["Создай задание по русскому языку: прочитай текст, найди сказуемое и покажи ответ", { kind: "unknown" }],
+];
+for (const [prompt, expected] of literalIntentCases) assert.deepEqual(api.parseBoardAssistantCommand(prompt), expected, prompt);
+const ambiguousIntentCases = [
+  "Удали заметку, кроме синей", "Удали заметку или текст", "Удали формулу, не трогай заметки",
+  "Скрой объекты за исключением схемы", "Перемести круг либо квадрат вправо", "Сгруппируй заметки, не изменяй формулы",
+  "Не отменить последнее действие", "Не надо удалять заметку", "Как отменить последнее действие?", "Можно удалить заметку?",
+  "Отмени удаление заметки прошлого урока", "Удали старую заметку и отмени последнее действие",
+  "Перемести круг вправо, затем скопируй его", "Найди таблицу; удали заметку", "Создай стикер и удали старый текст",
+  "Отмени действие, а потом повтори действие", "Скрой схему и заблокируй заметку", "Создай текст: «Заметка»; удали старый текст",
+  "Переименуй заметку в новый текст, потом скопируй её", "Пожалуйста, не удали таблицу", "Восстанови удалённую заметку",
+  "Удали всё на доске", "Очисти доску", "Удали заметку с названием «Незакрытые кавычки", "Создай круговую диаграмму", "Создай диаграмму и удали заметку: А | 3; Б | 7",
+  "Создай круговую дробь", "Создай график функции", "Создай задание про круг, потом удали старую заметку", "Перемести формулу на передний план и потом поверни её",
+];
+for (const prompt of ambiguousIntentCases) {
+  const parsed = api.parseBoardAssistantCommand(prompt);
+  assert.equal(parsed.kind, "unknown", `Unsafe or compound command was not clarified: ${prompt}`);
+  assert.ok(parsed.reason, `Clarification must not fall through to curriculum generation: ${prompt}`);
+}
+assert.deepEqual(api.parseBoardAssistantCommand('Переименуй «X и удали Y» в Новый'), { kind: "rename", query: "«X и удали Y»", text: "Новый" });
+assert.deepEqual(api.parseBoardAssistantCommand("Удали «круг или квадрат»"), { kind: "delete", query: "«круг или квадрат»" });
+assert.deepEqual(api.parseBoardAssistantCommand("Создай текст: круг или квадрат"), { kind: "create-text", text: "круг или квадрат" });
+
 const items = [
   { id: "a", kind: "sticky", x: 10, y: 20, width: 100, height: 80, text: "Повторить теорему Пифагора", color: "#fff3a6" },
   { id: "b", kind: "checklist", x: 140, y: 40, width: 160, height: 120, text: "Геометрия", checklistItems: ["Построить треугольник", "Найти площадь"], checklistDone: [true, false] },
@@ -91,6 +136,21 @@ const tableRename = api.applyBoardAssistantMutation([
   { id: "named-table", kind: "table", x: 0, y: 0, width: 80, height: 60, text: "", tableRows: 2, tableCols: 2, tableCells: ["Баланс", "Сила"] },
 ], { kind: "rename", query: "Баланс", text: "Физика · таблица величин" });
 assert.equal(tableRename.items[0].name, "Физика · таблица величин", "Renaming a table should set a visible board-item label");
+// A confirmed/role-filtered selection is pinned by ID, even when another
+// matching object arrives or the originally selected object is renamed.
+const pinA = { id: "pin-a", kind: "sticky", x: 0, y: 0, width: 100, height: 80, text: "Старая заметка" };
+const pinB = { ...pinA, id: "pin-b", x: 200 };
+const pinCommand = { kind: "delete", query: "Старая заметка" };
+const firstPreview = api.applyBoardAssistantMutation([pinA], pinCommand);
+assert.equal(firstPreview.status, "confirmation-required");
+const pinned = api.applyBoardAssistantMutation([{ ...pinA, text: "Переименованная заметка" }, pinB], pinCommand, { confirmed: true, targetIds: firstPreview.selectedIds });
+assert.deepEqual(pinned.items, [pinB], "Confirmation must not delete an object newly matching the old query");
+assert.equal(api.applyBoardAssistantMutation([{ ...pinA, locked: true }, pinB], pinCommand, { confirmed: true, targetIds: [pinA.id] }).status, "unsupported");
+assert.equal(api.applyBoardAssistantMutation([{ ...pinA, hidden: true }, pinB], pinCommand, { confirmed: true, targetIds: [pinA.id] }).status, "not-found");
+assert.equal(api.applyBoardAssistantMutation([pinA, pinB], pinCommand, { confirmed: true, targetIds: [] }).status, "not-found");
+const pinShow = api.applyBoardAssistantMutation([{ ...pinA, hidden: true }, { ...pinB, hidden: true }], { kind: "show", query: "" }, { targetIds: [pinA.id] });
+assert.equal(pinShow.items[0].hidden, false); assert.equal(pinShow.items[1].hidden, true);
+
 const resizeItems = [
   { id: "resize-note", kind: "sticky", x: 100, y: 200, width: 200, height: 100, text: "Повторить теорему Пифагора" },
   { id: "untouched-note", kind: "sticky", x: 400, y: 500, width: 120, height: 80, text: "Оставить без изменений" },
