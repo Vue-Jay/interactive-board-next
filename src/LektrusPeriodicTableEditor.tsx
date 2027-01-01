@@ -1,3 +1,5 @@
+import BoardNativeDraftAssistant from "./BoardNativeDraftAssistant";
+import {periodicAssistant,periodicAssistantHelp} from "./aiBoardSubjectDraft";
 import {subjectEditorStyle} from "./lektrusSubjectAccent";
 import {useRef,useState} from "react";
 import LektrusPeriodicFloatingInfo from "./LektrusPeriodicFloatingInfo";
@@ -6,8 +8,8 @@ import type {Item} from "./boardModel";
 import {periodicElements,periodicFamilies,type ElementFamily} from "./lektrusPeriodicElements";
 import LektrusPeriodicTableView from "./LektrusPeriodicTableView";
 
-type Props={item:Item;onSave:(item:Item)=>void;onCancel:()=>void;onClose?:(item:Item)=>void};
-export default function LektrusPeriodicTableEditor({item,onSave,onCancel,onClose}:Props){
+type Props={item:Item;onSave:(item:Item)=>void;onCancel:()=>void;onClose?:(item:Item)=>void;assistantStage?:()=>boolean};
+export default function LektrusPeriodicTableEditor({item,onSave,onCancel,onClose,assistantStage}:Props){
   const previewAnchor=useRef<HTMLDivElement>(null);
   const [selected,setSelected]=useState<number[]>(()=>[...(item.sciencePeriodicHighlights??[])]);
   const [opened,setOpened]=useState<number[]>([]);
@@ -118,6 +120,14 @@ export default function LektrusPeriodicTableEditor({item,onSave,onCancel,onClose
             </div>
           </div>
         </div>
+        {assistantStage&&<BoardNativeDraftAssistant kind="subject" help={periodicAssistantHelp} apply={prompt=>{
+          const before={selected,layout,showNames,title},result=periodicAssistant(before,prompt);
+          if(!result.ok)return result.message;
+          if(result.next===before)return "Без изменений.";
+          if(!assistantStage())return "Объект изменился или недоступен. Черновик не изменён.";
+          setSelected(result.next.selected);setLayout(result.next.layout);setShowNames(result.next.showNames);setTitle(result.next.title);
+          return "Черновик изменён. Нажмите «Сохранить на доску».";
+        }}/>}
         <footer>
           <span role="status">{notice||"Никаких автоматических решений, только наглядная таблица."}</span>
           <button type="button" onClick={onCancel}>Отмена</button>

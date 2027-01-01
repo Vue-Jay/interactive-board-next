@@ -1,3 +1,5 @@
+import BoardNativeDraftAssistant from "./BoardNativeDraftAssistant";
+import {mechanicsAssistant,mechanicsAssistantHelp} from "./aiBoardSubjectDraft";
 import {subjectEditorStyle} from "./lektrusSubjectAccent";
 import {mergeEditedValue} from "./lektrusLiveEditorMerge";
 import {useEffect,useRef,useState,type PointerEvent as PE} from "react";
@@ -7,7 +9,7 @@ import LektrusMechanicsView,{mechanicsSvgPoint} from "./LektrusMechanicsView";
 import LektrusMechanicsToolIcon from "./LektrusMechanicsToolIcon";
 import {emptyMechanics,mechClamp,mechanicsId,mechanicsForceOrigin,mechanicsReattachForce,mechanicsValid,
  type MechanicsDocument,type MechanicsSelection,type MechanicsTool,type MechanicsBody,type MechanicsSupport,type MechanicsForce} from "./lektrusMechanicsModel";
-type Props={item:Item;onSave:(item:Item)=>void;onCancel:()=>void;onClose?:(item:Item)=>void;onLiveChange?:(before:MechanicsDocument,next:MechanicsDocument)=>void;shared?:boolean};
+type Props={item:Item;onSave:(item:Item)=>void;onCancel:()=>void;onClose?:(item:Item)=>void;onLiveChange?:(before:MechanicsDocument,next:MechanicsDocument)=>void;shared?:boolean;assistantApply?:(before:MechanicsDocument,next:MechanicsDocument)=>{ok:boolean;message:string}};
 type History={past:MechanicsDocument[];present:MechanicsDocument;future:MechanicsDocument[]};
 const tools:{id:MechanicsTool;name:string;hint:string}[]=[
  {id:"select",name:"Выбор",hint:"Выберите и перемещайте детали"},
@@ -21,7 +23,7 @@ const tools:{id:MechanicsTool;name:string;hint:string}[]=[
 const num=(v:string,fallback:number,low:number,high:number)=>{
  const n=Number(v);return Number.isFinite(n)?mechClamp(n,low,high):fallback;
 };
-export default function LektrusMechanicsEditor({item,onSave,onCancel,onClose,onLiveChange,shared=false}:Props){
+export default function LektrusMechanicsEditor({item,onSave,onCancel,onClose,onLiveChange,shared=false,assistantApply}:Props){
  const [history,setHistory]=useState<History>(()=>({past:[],present:item.scienceMechanics&&mechanicsValid(item.scienceMechanics)?item.scienceMechanics:emptyMechanics(),future:[]}));
  const doc=history.present;
   // The shared object is updated incrementally, while incoming peer edits
@@ -308,6 +310,18 @@ export default function LektrusMechanicsEditor({item,onSave,onCancel,onClose,onL
        <button type="button" className="lektrus-mechanics-danger" onClick={remove}>Удалить объект</button>
      </aside>}
    </div>
+   {assistantApply&&<BoardNativeDraftAssistant kind="subject" live={shared} help={mechanicsAssistantHelp} apply={prompt=>{
+    if(drag.current)return "Сначала завершите перетаскивание.";
+    const result=mechanicsAssistant(doc,selected,prompt);
+    if(!result.ok)return result.message;
+    if(result.next===doc)return "Без изменений.";
+    const status=assistantApply(doc,result.next);
+    if(status.ok){
+      livePrevious.current=result.next;
+      setHistory(h=>({past:shared?[]:[...h.past.slice(-59),h.present],present:result.next,future:[]}));
+    }
+    return status.message;
+   }}/>}
    <footer className="lektrus-mechanics-footer"><span>Редактируемые тела, опоры и силы · новые схемы создаются с чистого листа</span>
     <button type="button" onClick={shared?close:onCancel}>{shared?"Закрыть":"Отмена"}</button>
     <button type="button" className="primary" onClick={()=>onSave(saveItem())}>{shared?"Готово":"Сохранить на доску"}</button>
