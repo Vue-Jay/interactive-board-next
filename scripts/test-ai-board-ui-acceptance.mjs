@@ -190,25 +190,16 @@ try {
     await send(`создай заметку: ${name}`, /Создал заметку и выделил/i);
     if (index === 0) {
       const overlayState = await devtools.evaluate(`(() => {
-        const workspace = document.querySelector('.workspace.board-ai-open');
-        const visible = selector => {
-          const element = workspace?.querySelector(selector);
-          return Boolean(element && getComputedStyle(element).display !== 'none' && getComputedStyle(element).visibility !== 'hidden');
-        };
-        return JSON.stringify({
-          workspaceHasAssistantState: Boolean(workspace),
-          selectionToolbarVisible: visible('.selection-toolbar-screen'),
-          quickPropertiesVisible: visible('.lectris-quick-properties'),
-          objectInspectorVisible: visible('.lectris-object-inspector'),
-          assistantVisible: Boolean(workspace?.querySelector('.board-ai-panel')),
-        });
+        const workspace=document.querySelector('.workspace.board-ai-open'),panel=workspace?.querySelector('.board-ai-panel'),board=workspace?.querySelector('section.board');
+        const a=panel?.getBoundingClientRect(),b=board?.getBoundingClientRect(),overlap=(u,v)=>!!u&&!!v&&u.left<v.right&&u.right>v.left&&u.top<v.bottom&&u.bottom>v.top;
+        return JSON.stringify({workspaceHasAssistantState:!!workspace,assistantVisible:!!panel,nonmodal:panel?.getAttribute('aria-modal')!== 'true',boardUncovered:!overlap(a,b),boardWidth:b?.width??0,panelWidth:a?.width??0});
       })()`);
-      const state = JSON.parse(overlayState);
-      assert.equal(state.workspaceHasAssistantState, true, 'Opening the AI assistant should mark the board workspace as modal');
-      assert.equal(state.assistantVisible, true, 'The assistant must stay visible while its chat is active');
-      assert.equal(state.selectionToolbarVisible, false, 'Object selection toolbar must not cover assistant chat');
-      assert.equal(state.quickPropertiesVisible, false, 'Quick object properties must not cover assistant chat');
-      assert.equal(state.objectInspectorVisible, false, 'Object inspector must not cover assistant chat');
+      const state=JSON.parse(overlayState);
+      assert.equal(state.workspaceHasAssistantState,true,'Opening assistant marks the workspace');
+      assert.equal(state.assistantVisible,true,'Assistant stays visible while chat is active');
+      assert.equal(state.nonmodal,true,'Assistant no longer blocks board as a modal');
+      assert.equal(state.boardUncovered,true,'Dock/drawer must reserve actual canvas space');
+      assert.ok(state.boardWidth>state.panelWidth,'Desktop canvas retains majority of the viewport');
     }
   }
   for (const suffix of ["ALPHA", "BRAVO", "CHARLIE"]) await send(`создай заметку: E2E_BOARD_CONTROL_${suffix}`, /Создал заметку и выделил/i);

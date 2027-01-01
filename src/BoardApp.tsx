@@ -1,4 +1,5 @@
 import type {OcrResult} from "./aiBoardOcr";
+import {useBoardAiPanelLayout} from "./boardAiPanelLayout";
 import {FORMULA_PHOTO_ENABLED,makeFormulaPhotoSource,type FormulaPhotoSource} from "./aiBoardFormulaPhoto";
 import BoardFormulaPhotoReview from "./BoardFormulaPhotoReview";
 import {ocrCriticalTokens} from "./aiBoardOcrRaster";
@@ -2301,6 +2302,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const [boardAiOpen,setBoardAiOpen]=useState(false);
+  const [boardAiCollapsed,setBoardAiCollapsed]=useState(false);
+  const boardAiWorkspace=useRef<HTMLElement>(null);
+  const aiPanel=useBoardAiPanelLayout(boardAiOpen,boardAiCollapsed,boardAiWorkspace);
+  const aiHistoryScroll=useRef<HTMLDivElement>(null),aiHistoryAtBottom=useRef(true);
   const [boardAiMode,setBoardAiMode]=useState<"assistant"|"assignment">("assistant");
   const [boardAssistantInput,setBoardAssistantInput]=useState("");
   const [boardAssistantBusy,setBoardAssistantBusy]=useState(false);
@@ -2345,8 +2350,27 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const closeBoardAi=()=>{
     clearBoardOcr();
     ++aiAssistantRun.current;aiAssistantInFlight.current=false;aiTutorDialogue.current=null;pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;setBoardAssistantBusy(false);
-    discardAiDraft();setBoardAiOpen(false);
+    discardAiDraft();setBoardAiCollapsed(false);setBoardAiOpen(false);
   };
+  const collapseBoardAi=()=>{
+    // Ordinary prepared plans/drafts and conversation survive collapse. OCR
+    // requires an actually visible source/review, not a hidden drawer token.
+    if(ocrReview.current||ocrAbort.current||pendingExperiment.current?.imageFence){
+      if(ocrView?.status==="running"||ocrView?.status==="review"||pendingExperiment.current?.imageFence)setNotice("Сверка изображения отменена при сворачивании помощника.");
+      clearBoardOcr();if(pendingExperiment.current?.imageFence)pendingExperiment.current=null;
+    }
+    if(document.activeElement instanceof HTMLElement&&document.activeElement.closest(".board-ai-panel"))document.activeElement.blur();
+    setBoardAiCollapsed(true);
+  };
+  const openBoardAi=()=>{
+    if(!showBoardAi)return;
+    if(boardAiOpen){setBoardAiCollapsed(false);return;}
+    finishEdit();setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode("assistant");discardAiDraft();setBoardAiCollapsed(false);setBoardAiOpen(true);
+  };
+  useLayoutEffect(()=>{
+    if(!boardAiOpen||boardAiCollapsed||!aiHistoryAtBottom.current)return;
+    const node=aiHistoryScroll.current;if(node)node.scrollTop=node.scrollHeight;
+  },[boardAiOpen,boardAiCollapsed,boardAssistantMessages.length,boardAssistantBusy,ocrView?.status]);
   const aiRenderedScope=useRef(aiScope);
   useLayoutEffect(()=>{
     // Clear private assistant state synchronously before paint, and never
@@ -3236,6 +3260,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // staged assumption. A modal/draft is never counted as a saved lesson.
   const agentEditorEvidence=useRef<string[]>([]);
   agentEditorEvidence.current=[editing,imageCropEditorId,linkMediaOpen?linkMediaEditId:null,tableEditorId,checklistEditorId,quizEditorId,flashcardEditorId,graphEditorId,chartEditorItem?.id,formulaEditorId,frameNotesEditorId,fractionEditorId,scienceEditorItem?.id,schoolEditorItem?.id,circuitEditorItem?.id,periodicEditorItem?.id,atomEditorItem?.id,subjectBoardEditor?`${subjectBoardEditor.boardId}:${subjectBoardEditor.entryId}`:null].filter((v):v is string=>typeof v==="string");
+  const aiNativeModalOpen=!!(linkMediaOpen||tableEditorId||checklistEditorId||quizEditorId||flashcardEditorId||graphEditorId||chartEditorItem||formulaEditorId||frameNotesEditorId||fractionEditorId||scienceEditorItem||schoolEditorItem||circuitEditorItem||periodicEditorItem||atomEditorItem||subjectBoardEditor);
+  useLayoutEffect(()=>{if(boardAiOpen&&aiNativeModalOpen&&!aiAssistantInFlight.current)closeBoardAi();},[boardAiOpen,aiNativeModalOpen]);
   const [draft, setDraft] = useState("");
   const draftRef = useRef("");
   const textEditSession=useRef<TextEditSession|null>(null);
@@ -3558,7 +3584,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const boardResumePendingRef=useRef(false);
   const ocrSelected=selected.length===1&&items.filter(item=>item.id===selected[0]).length===1?items.find(item=>item.id===selected[0]&&item.kind==="image"&&item.assetId):undefined;
   const ocrDisplayed=ocrSelected?visibleOcrImageTarget(committedDisplayItems,remoteLiveItems,remoteObjectPoses,ocrSelected.id):undefined;
-  const ocrSourceKey=boardAiOpen&&boardAiMode==="assistant"&&canEdit&&!isStudent&&roleCapabilities.canUseTeacherTools&&!demoMode&&!rollbackEditor&&!layoutEditing&&!presentation&&!saveBlocked&&!boardResumePendingRef.current&&!objectEditorOpen&&!agentEditorEvidence.current.length&&!gesture.current&&!eraserSession.current&&ocrSelected&&ocrDisplayed&&JSON.stringify(ocrSelected)===JSON.stringify(ocrDisplayed)?
+  const ocrSourceKey=boardAiOpen&&!boardAiCollapsed&&boardAiMode==="assistant"&&canEdit&&!isStudent&&roleCapabilities.canUseTeacherTools&&!demoMode&&!rollbackEditor&&!layoutEditing&&!presentation&&!saveBlocked&&!boardResumePendingRef.current&&!objectEditorOpen&&!agentEditorEvidence.current.length&&!gesture.current&&!eraserSession.current&&ocrSelected&&ocrDisplayed&&JSON.stringify(ocrSelected)===JSON.stringify(ocrDisplayed)?
     JSON.stringify([aiScope,membershipWrite.current.epoch,view,boardViewportSize,ocrSelected]):"";
   if(ocrSourceKeyRef.current!==ocrSourceKey){ocrSourceKeyRef.current=ocrSourceKey;++ocrGeneration.current;}
   useLayoutEffect(()=>{clearBoardOcr();},[ocrSourceKey]);
@@ -5196,7 +5222,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const run=++aiAssistantRun.current,scope=aiScopeRef.current;
     aiAssistantInFlight.current=true;
     const current=()=>boardMounted.current&&aiAssistantRun.current===run&&aiScopeRef.current===scope&&membershipCanSend();
-    setBoardAssistantInput("");
+    aiHistoryAtBottom.current=true;setBoardAssistantInput("");
     setBoardAssistantMessages(messages=>[...messages,{id:createId(),role:"user" as const,text:prompt}].slice(-30));
     setBoardAssistantBusy(true);
     const respond=(text:string)=>{if(current())setBoardAssistantMessages(messages=>[...messages,{id:createId(),role:"assistant" as const,text}].slice(-30));};
@@ -7130,6 +7156,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const keyDown = (e: KeyboardEvent) => {
       const target = e.target instanceof Element ? e.target : null;
       if (
+        target?.closest(".board-ai-panel,.board-ai-resize-handle") ||
         editing ||
         target?.closest(
           'input,textarea,select,[contenteditable="true"],[role="textbox"]',
@@ -7327,7 +7354,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const pasteFromSystem = (event: ClipboardEvent) => {
       if(!canEdit)return;
       const target = event.target instanceof Element ? event.target : null;
-      if (editing || target?.closest('input,textarea,select,[contenteditable="true"]')) return;
+      if (editing || target?.closest('.board-ai-panel,.board-ai-resize-handle,input,textarea,select,[contenteditable="true"]')) return;
       const clipboardData = event.clipboardData;
       if (!clipboardData) return;
       const imageFiles = Array.from(clipboardData.files).filter((file) => file.type.startsWith("image/"));
@@ -11219,7 +11246,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           />
         </div>
       </header>
-      <main className={`workspace lectris-layout-${lectrisLayout} lectris-tools-${lectrisPanelLayout.toolbarSide} lectris-quick-${lectrisPanelLayout.quickPosition} lectris-inspector-${lectrisPanelLayout.inspectorSide} lectris-editor-${lectrisPanelLayout.editorPosition}${boardAiOpen?" board-ai-open":""}`} style={{"--lectris-inspector-width":`${lectrisPanelLayout.inspectorWidth}px`} as CSSProperties}>
+      <main ref={boardAiWorkspace} className={`workspace lectris-layout-${lectrisLayout} lectris-tools-${lectrisPanelLayout.toolbarSide} lectris-quick-${lectrisPanelLayout.quickPosition} lectris-inspector-${lectrisPanelLayout.inspectorSide} lectris-editor-${lectrisPanelLayout.editorPosition}${showBoardAi&&boardAiOpen&&aiRenderedScope.current===aiScope?` board-ai-open board-ai-${aiPanel.layout.mode}${boardAiCollapsed?" board-ai-collapsed":""}`:""}`} style={{"--lectris-inspector-width":`${lectrisPanelLayout.inspectorWidth}px`,"--board-ai-reserve-right":`${aiPanel.layout.reserveRight}px`,"--board-ai-reserve-bottom":`${aiPanel.layout.reserveBottom}px`} as CSSProperties}>
         {canEdit&&backgroundMenuOpen&&backgroundMenuDetached&&backgroundSettingsPanel}
         {(!boardRealtimeAwake||boardResumePending)&&<div className="lektrus-board-idle-indicator" role="status" aria-live="polite">
           {boardResumePending?"Подключаемся и сверяем изменения доски…":"Соединение приостановлено · коснитесь доски для продолжения"}
@@ -12233,7 +12260,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <button type="button" className={`mobile-tools-more ${mobileToolsOpen?"active":""}`} aria-label="Все инструменты" title="Все инструменты" aria-expanded={mobileToolsOpen} onClick={()=>setMobileToolsOpen(v=>!v)}><Icon name={mobileToolsOpen?"chevron-left":"plus"} size={20}/></button>
         </nav>}
         {canEdit&&mobileToolsOpen&&<section className="mobile-tools-sheet" aria-label="Все инструменты">
-          <div className="mobile-tools-sheet-head"><strong>Инструменты</strong><div className="mobile-tools-sheet-head-actions"><button type="button" title="Настроить основные инструменты" aria-label="Настроить основные инструменты" onClick={()=>{setMobileToolsOpen(false);setLectrisCustomizeOpen(true)}}><Icon name="settings" size={18}/></button>{showBoardAi&&<button type="button" onClick={()=>{setMobileToolsOpen(false);setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode(("assistant"));discardAiDraft();setBoardAiOpen(true)}} aria-label="AI-помощник" title="AI-помощник"><Icon name="robot" size={18}/></button>}<button type="button" className="mobile-command-search" onClick={()=>{setMobileToolsOpen(false);setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}} aria-label="Найти инструмент" title="Найти инструмент"><Icon name="search" size={18}/></button><button type="button" onClick={()=>setMobileToolsOpen(false)} aria-label="Закрыть">×</button></div></div>
+          <div className="mobile-tools-sheet-head"><strong>Инструменты</strong><div className="mobile-tools-sheet-head-actions"><button type="button" title="Настроить основные инструменты" aria-label="Настроить основные инструменты" onClick={()=>{setMobileToolsOpen(false);setLectrisCustomizeOpen(true)}}><Icon name="settings" size={18}/></button>{showBoardAi&&<button type="button" onClick={()=>{setMobileToolsOpen(false);openBoardAi()}} aria-label="AI-помощник" title="AI-помощник"><Icon name="robot" size={18}/></button>}<button type="button" className="mobile-command-search" onClick={()=>{setMobileToolsOpen(false);setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}} aria-label="Найти инструмент" title="Найти инструмент"><Icon name="search" size={18}/></button><button type="button" onClick={()=>setMobileToolsOpen(false)} aria-label="Закрыть">×</button></div></div>
           <div className="mobile-tools-groups">
             {mobileToolGroups.map(group=>({...group,label:!realBoardUI&&group.tools.includes("linkmedia")?"Фото / PDF":group.label,tools:group.tools.filter(id=>id!=="formula"&&toolAllowedForRole(id))})).filter(group=>group.tools.length>0).map(group=><div className="mobile-tools-group" key={group.label}><span>{group.label}</span>{["Текст","Фигуры","Таблицы и диаграммы"].includes(group.label)?<div className="lektrus-mobile-elements-catalogue"><LektrusElementsCatalogue {...elementCatalogueProps} mode={group.label==="Текст"?"text":group.label==="Фигуры"?"shapes":"data"}/></div>:<div>{group.tools.map(id=>{const t=tools.find(x=>x.id===id)!;return <button key={id} type="button" className={tool===id?"active":""} title={id==="linkmedia"?"Видео прикрепляется по ссылке":t.label} aria-label={id==="linkmedia"?"Видео":t.label} onClick={()=>{finishEdit();if(id==="eraser")setSpace(false);setTool(id);setMobileToolsOpen(false)}}><Icon name={t.icon} size={19}/><small>{toolShortLabel[id]}</small></button>})}</div>}</div>)}
           </div>
@@ -12257,7 +12284,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <button type="button" className="toolbar-more" aria-label={desktopToolsExpanded?"Закрыть меню инструментов":"Открыть все инструменты"} title={desktopToolsExpanded?"Закрыть меню инструментов":"Ещё инструменты"} aria-controls="lektrus-tool-overflow" aria-haspopup="dialog" onClick={()=>setDesktopToolsExpanded(v=>!v)} aria-expanded={desktopToolsExpanded}>
             <Icon name={desktopToolsExpanded?"chevron-left":"plus"} size={16}/><span className="tool-tooltip">{desktopToolsExpanded?"Свернуть":"Ещё инструменты"}</span>
           </button>
-          {showBoardAi&&<button type="button" className="toolbar-ai-button" title="AI-помощник по доске" aria-label="AI-помощник по доске" onClick={()=>{finishEdit();setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode(("assistant"));discardAiDraft();setBoardAiOpen(true)}}>
+          {showBoardAi&&<button type="button" className="toolbar-ai-button" title="AI-помощник по доске" aria-label="AI-помощник по доске" onClick={openBoardAi} aria-expanded={boardAiOpen&&!boardAiCollapsed}>
             <Icon name="robot" size={18}/><span className="tool-tooltip">AI-помощник</span>
           </button>}
           <button type="button" className="toolbar-command-search" title="Найти инструмент · Ctrl+K" aria-label="Найти инструмент" onClick={()=>{setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}}>
@@ -12313,14 +12340,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <div><Icon name="media" size={17}/><span><b>На согласовании</b><small>{pendingAttachmentRequests.length===1?pendingAttachmentRequests[0].name:`Вложений: ${pendingAttachmentRequests.length}`}</small></span></div>
           <button onClick={()=>{for(const request of pendingAttachmentRequests)sendAttachmentRequest(request);setNotice("Запрос повторно отправлен преподавателю")}}>Отправить снова</button>
         </aside>}
-        {showBoardAi&&boardAiOpen&&aiRenderedScope.current===aiScope&&<div className="board-ai-overlay" onPointerDown={e=>{if(e.target===e.currentTarget)closeBoardAi()}}>
-          <section className={`board-ai-panel ${boardAiMode==="assistant"?"has-assistant":""}`} role="dialog" aria-modal="true" aria-label="AI-помощник по доске">
-            <header><div className="board-ai-title"><Icon name="robot" size={22}/><div><strong>AI-помощник по доске</strong><span>Команды, решения задач и учебные материалы</span></div></div><button type="button" onClick={closeBoardAi} aria-label="Закрыть">×</button></header>
-            <nav className="board-ai-mode-tabs" aria-label="Режим помощника">
+        {showBoardAi&&boardAiOpen&&aiRenderedScope.current===aiScope&&<div className={`board-ai-overlay board-ai-dock-${aiPanel.layout.mode}${aiPanel.layout.height<250?" is-short":""}${boardAiCollapsed?" is-collapsed":""}`} style={{left:aiPanel.layout.left,top:aiPanel.layout.top,width:aiPanel.layout.width,height:aiPanel.layout.height}}>
+          <section className={`board-ai-panel ${boardAiMode==="assistant"?"has-assistant":""}`} role="complementary" aria-label="AI-помощник по доске" onKeyDown={e=>{if(e.key==="Escape"&&!e.nativeEvent.isComposing){e.preventDefault();e.stopPropagation();if(!boardAiCollapsed)collapseBoardAi();}}}>
+            {!boardAiCollapsed&&<div className="board-ai-resize-handle" role="separator" aria-label="Размер панели помощника" aria-orientation={aiPanel.layout.mode==="side"?"vertical":"horizontal"} aria-valuemin={aiPanel.layout.minSize} aria-valuemax={aiPanel.layout.maxSize} aria-valuenow={Math.round(aiPanel.layout.size)} tabIndex={0} {...aiPanel.resize}/>}
+            <header><div className="board-ai-title"><Icon name="robot" size={20}/><div><strong>Помощник</strong><span>{pendingBoardAgentPlan.current||pendingObjectResponse.current||pendingExperiment.current?"План ждёт подтверждения":boardAiGenerating||boardAssistantBusy?"Выполняется запрос…":"Работа с доской"}</span></div></div><button type="button" onClick={()=>boardAiCollapsed?setBoardAiCollapsed(false):collapseBoardAi()} aria-expanded={!boardAiCollapsed} aria-label={boardAiCollapsed?"Развернуть помощника":"Свернуть помощника"} title={boardAiCollapsed?(pendingBoardAgentPlan.current||pendingObjectResponse.current||pendingExperiment.current?"Развернуть помощника · план ждёт подтверждения":"Развернуть помощника"):"Свернуть помощника"}>{boardAiCollapsed?"+":"−"}{boardAiCollapsed&&(pendingBoardAgentPlan.current||pendingObjectResponse.current||pendingExperiment.current||boardAssistantBusy||boardAiGenerating)&&<span className="board-ai-collapsed-indicator" aria-hidden="true"/>}</button>{!boardAiCollapsed&&<button type="button" onClick={closeBoardAi} aria-label="Закрыть" title="Закрыть помощника">×</button>}</header>
+            {!boardAiCollapsed&&<><nav className="board-ai-mode-tabs" aria-label="Режим помощника">
               <button type="button" className={boardAiMode==="assistant"?"active":""} disabled={boardAiGenerating} onClick={()=>setBoardAiMode("assistant")}>Работа с доской</button>
               <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments||boardAssistantBusy} onClick={()=>{pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;aiTutorDialogue.current=null;clearBoardOcr();setBoardAiMode("assignment")}}>Подготовить задание</button>
             </nav>
             {boardAiMode==="assistant"?<div className="board-ai-assistant">
+              <div className="board-ai-history-scroll" ref={aiHistoryScroll} onScroll={e=>{const v=e.currentTarget;aiHistoryAtBottom.current=v.scrollHeight-v.scrollTop-v.clientHeight<50;}}>
               <div className="board-ai-chat-log" role="log" aria-live="polite">
                 {!boardAssistantMessages.length&&<div className="board-ai-chat-intro"><b>Чем помочь?</b><span>Задайте учебный вопрос, попросите пошаговое решение или выделите формулу с условием или список и укажите номер задания. Можно также управлять объектами и готовить задания.</span></div>}
                 {boardAssistantMessages.map(message=><div key={message.id} className={`board-ai-chat-message ${message.role}`}><small>{message.role==="user"?"Вы":"Помощник"}</small><p>{message.text}</p></div>)}
@@ -12329,7 +12358,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               {!boardAssistantMessages.length&&<div className="board-ai-suggestions">
                 {["Реши 2x + 3 = 11","Объясни правило -тся и -ться","Реши выделенное","Подскажи, как решить 2x + 3 = 11","Сводка доски","Покажи историю изменений","Найди формулу на доске","Создай формулу: F = ma","Создай таблицу: Величина | Обозначение; Сила | F","Создай фрейм: План урока",...(canCreateAssignments?["Подготовь 3 задания по математике на дроби"]:[])].map(prompt=><button type="button" key={prompt} onClick={()=>void runBoardAssistant(prompt)}>{prompt}</button>)}
               </div>}
-              {(pendingBoardAgentPlan.current||pendingObjectResponse.current||pendingExperiment.current)&&<div className="board-ai-plan-actions" role="group" aria-label="Подтверждение плана"><button type="button" className="secondary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Отмени план")}>Отменить план</button><button type="button" className="primary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Выполни план")}>Выполнить план</button></div>}
+
               {ocrSourceKey&&<div className="board-ai-ocr">
                 {!ocrView&&<button type="button" className="secondary" disabled={boardAssistantBusy} onClick={()=>void startBoardOcr()}>Распознать текст выделенного изображения</button>}
                 {ocrView?.status==="running"&&<><p role="status">Локальное распознавание… {Math.round((ocrView.progress??0)*100)}%</p><button type="button" onClick={clearBoardOcr}>Отменить распознавание</button></>}
@@ -12344,12 +12373,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   <label><input type="checkbox" checked={ocrView.checked===true} onChange={event=>setOcrView({...ocrView,checked:event.target.checked})}/> Сверил текст с видимой областью изображения</label>
                   <div><button type="button" onClick={clearBoardOcr}>Отмена</button><button type="button" disabled={!ocrView.checked||!ocrView.text.trim()||boardAssistantBusy} onClick={()=>void applyReviewedOcr("solve")}>Проверил текст · решить</button>{lectrisBoardOrganization.subject==="Физика"&&<button type="button" disabled={!ocrView.checked||!ocrView.text.trim()||boardAssistantBusy} onClick={()=>void applyReviewedOcr("model")}>Проверил текст · подготовить модель</button>}</div></>}
               </div>}
+              </div>
+              {(pendingBoardAgentPlan.current||pendingObjectResponse.current||pendingExperiment.current)&&<div className="board-ai-plan-actions" role="group" aria-label="Подтверждение плана"><button type="button" className="secondary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Отмени план")}>Отменить план</button><button type="button" className="primary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Выполни план")}>Выполнить план</button></div>}
               <form className="board-ai-chat-compose" onSubmit={event=>{event.preventDefault();void runBoardAssistant(boardAssistantInput)}}>
                 <input value={boardAssistantInput} onChange={event=>setBoardAssistantInput(event.target.value)} placeholder="Задача, вопрос или команда…" aria-label="Команда для помощника"/>
                 <button type="submit" className="primary" disabled={!boardAssistantInput.trim()||boardAssistantBusy||boardAiGenerating}>{boardAssistantBusy?"…":"Отправить"}</button>
               </form>
               <small className="board-ai-local-note">Работает локально. Поддерживает отдельные виды учебных задач и уточнения по шагам; непроверенные ответы не выдумывает. Команды могут менять доску.</small>
-            </div>:<>
+            </div>:<div className="board-ai-assignment-body">
             {(canCreateAssignments)&&<>
             <div className="board-ai-types" aria-label="Формат учебного материала">
               {([["assignment","Задание"],["quiz","Проверочная"],["flashcards","Карточки"]] as const).map(([kind,label])=><button type="button" key={kind} aria-pressed={boardAiTool===kind} className={boardAiTool===kind?"active":""} onClick={()=>{discardAiDraft();setBoardAiTool(kind)}}>{label}</button>)}
@@ -12361,7 +12392,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             {boardAiGenerating?<div className="board-ai-empty" role="status"><Icon name="robot" size={30}/><b>Готовим черновик…</b><span>Генерация выполняется на устройстве.</span><button type="button" onClick={discardAiDraft}>Отменить</button></div>:boardAiDraft?<BoardAiDraftPreview draft={boardAiDraft} error={boardAiError} onEditItem={(index,value)=>editAiDraft("items",index,value)} onEditAnswer={(index,value)=>editAiDraft("answers",index,value)} onToggleAnswers={includeAnswers=>{setBoardAiError("");setBoardAiDraft(draft=>draft?{...draft,includeAnswers}:null)}} onInsert={insertBoardAi} onDiscard={discardAiDraft} disabled={!canEdit||!canCreateAssignments||boardAssistantBusy}/>:<div className="board-ai-empty"><Icon name="robot" size={30}/><b>Что подготовить?</b><span>Укажите тему, выберите формат и создайте черновик.</span></div>}
             <footer><button className="secondary" disabled={boardAiTopic.trim().length<2||boardAiGenerating||boardAssistantBusy} onClick={()=>void generateBoardAi()}>{boardAiDraft?"Сгенерировать заново":"Сгенерировать"}</button></footer>
             </>}
-            </>}
+            </div>}</>}
           </section>
         </div>}
         <section
@@ -12377,6 +12408,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             backgroundImage:"none",
           } as CSSProperties}
           onPointerDownCapture={(e) => {
+            const aiFocus=document.activeElement;if(aiFocus instanceof HTMLElement&&aiFocus.closest(".board-ai-panel"))aiFocus.blur();
             motion.begin();
             const target=e.target as HTMLElement;
 
@@ -13458,7 +13490,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               onClosePolygon={()=>updateBoardGeometry(singleSelected,{item:closeFreeSketchBoard(singleSelected)})}
               onToggle={field=>commit(itemsRef.current.map(item=>item.id===singleSelected.id?{...item,[field]:item[field]===false}:item))}
             />}
-          {selectionScreenBounds && selectedItems.length > 0 && !objectEditorOpen && !boardAiOpen && (
+          {selectionScreenBounds && selectedItems.length > 0 && !objectEditorOpen && (
             <div
               ref={selectionToolbarRef}
               className={`selection-toolbar-screen ${singleSelected?.kind==="graph"?"lektrus-graph-selection-toolbar":""}`}

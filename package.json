@@ -28,6 +28,7 @@
     "test:ai-board-native-draft": "node scripts/test-ai-board-native-draft.mjs",
     "test:ai-board-object-response": "node scripts/test-ai-board-object-response.mjs",
     "test:ai-board-agent-browser": "node scripts/test-ai-board-agent-browser.mjs",
+    "test:ai-board-panel-layout": "node scripts/test-ai-board-panel-layout.mjs",
     "test:ai-board-ux": "node scripts/test-ai-board-ux.mjs --preview",
     "test:ai-board-request": "node scripts/test-ai-board-request.mjs",
     "test:ai-board-ui": "node scripts/test-ai-board-ui-acceptance.mjs",

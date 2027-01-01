@@ -52,8 +52,8 @@ try{
   await call("Page.navigate",{url:base+"/board/"+boardId});
   await wait("!!document.querySelector('.toolbar-ai-button')","Editable real board didn't expose assistant");
   const checkGeometry=async(width,height)=>{
-    const g=await evalJs(`(()=>{const p=document.querySelector('.board-ai-panel'),r=p.getBoundingClientRect(),form=p.querySelector('.board-ai-chat-compose'),elements=[...p.querySelectorAll('button,input,textarea,select')].filter(e=>e.getBoundingClientRect().width>0);return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,scrollWidth:p.scrollWidth,width:p.clientWidth,height:p.clientHeight,form:!!form,targets:elements.every(e=>e.getBoundingClientRect().left>=r.left-1&&e.getBoundingClientRect().right<=r.right+1),scrollable:getComputedStyle(p).overflowY}})()`);
-    assert.ok(g.left>=-1&&g.right<=width+1&&g.top>=-1&&g.bottom<=height+1&&g.scrollWidth<=g.width+2&&g.targets&&g.scrollable==="auto",JSON.stringify({width,height,g}));
+    const g=await evalJs(`(()=>{const p=document.querySelector('.board-ai-panel'),r=p.getBoundingClientRect(),form=p.querySelector('.board-ai-chat-compose'),elements=[...p.querySelectorAll('button,input,textarea,select')].filter(e=>e.getBoundingClientRect().width>0);return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,scrollWidth:p.scrollWidth,width:p.clientWidth,height:p.clientHeight,form:!!form,targets:elements.every(e=>e.getBoundingClientRect().left>=r.left-1&&e.getBoundingClientRect().right<=r.right+1),scrollable:getComputedStyle(p.querySelector(".board-ai-history-scroll,.board-ai-assignment-body")??p).overflowY,panelScrollable:getComputedStyle(p).overflowY}})()`);
+    assert.ok(g.left>=-1&&g.right<=width+1&&g.top>=-1&&g.bottom<=height+1&&g.scrollWidth<=g.width+2&&g.targets&&(g.scrollable==="auto"||g.panelScrollable==="auto"),JSON.stringify({width,height,g}));
     return g;
   };
   // Actual desktop/mobile UI entry, then test a keyboard-short viewport as well.
@@ -112,7 +112,7 @@ try{
     await click('.board-ai-draft-actions .secondary');
     await wait("!document.querySelector('.board-ai-draft')","Natural draft cancellation failed");
     await input('.board-ai-field input',"5 задач по математике, дроби, 5 класс");
-    await click('.board-ai-panel>footer button.secondary');
+    await click('.board-ai-assignment-body>footer button.secondary');
     await wait("!!document.querySelector('.board-ai-draft')","Generation did not show editable draft");
     await checkGeometry(390,844);
     const draftSelector=".board-ai-draft-items textarea";
@@ -136,7 +136,7 @@ try{
     await click(".board-ai-draft-actions .secondary");
     await wait("!document.querySelector('.board-ai-draft')","Discard did not clear draft");
     assert.equal(await boardHasNewItem(),false,"Discard changed board");
-    await click('.board-ai-panel>footer button.secondary');
+    await click('.board-ai-assignment-body>footer button.secondary');
     await wait("!!document.querySelector('.board-ai-draft')","Generation after discard failed");
     await input(draftSelector,"Проверенная задача для теста");
     await click(".board-ai-draft-actions .primary");

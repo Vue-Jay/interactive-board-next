@@ -7659,8 +7659,6 @@ option{background:#fff;color:#343741}
   .board-ai-chat-log{min-height:84px;max-height:180px}
 }
 
-/* Keep selection controls out of the assistant's modal chat while it is active. */
-.workspace.board-ai-open :is(.selection-toolbar-screen,.lectris-quick-properties,.lectris-object-inspector){display:none!important}
 
 /* v198 · student permissions and teacher media approval */
 .student-board-mode,.teacher-approval-badge{position:fixed;top:58px;right:12px;z-index:1150;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.94);border:1px solid #dfe2ea;box-shadow:0 3px 14px rgba(30,34,50,.08);font-size:11px;color:#666b78}.teacher-approval-badge{color:#4547a8;font-weight:650}
@@ -8869,3 +8867,65 @@ html body .app.viewer-mode .workspace .board-controls{left:calc(12px + var(--lek
 .board-formula-photo-selection{position:absolute;border:2px solid #3158c9;background:#3158c91c;box-sizing:border-box;pointer-events:none}
 .board-formula-photo-candidate{display:grid;gap:4px;padding:4px;border:1px solid #d5dce7;border-radius:6px}
 .board-formula-photo-review textarea{width:100%;min-height:70px;box-sizing:border-box}
+
+/* Assistant is a non-modal work surface. Reserve physical canvas space,
+   never intercept pointers outside the compact panel or blur the board. */
+.workspace.board-ai-open.board-ai-side{width:calc(100% - var(--board-ai-reserve-right,0px))!important;max-width:calc(100% - var(--board-ai-reserve-right,0px))!important;align-self:flex-start;margin-right:auto!important}
+.workspace.board-ai-open.board-ai-bottom:not(.board-ai-collapsed)>.board{bottom:var(--board-ai-reserve-bottom,0px)!important}
+.workspace.board-ai-open.board-ai-bottom:not(.board-ai-collapsed)>.toolbar.compact-toolbar{max-height:max(42px,calc(100% - var(--board-ai-reserve-bottom,0px) - 20px))!important}
+.board-ai-overlay.board-ai-dock-side,.board-ai-overlay.board-ai-dock-bottom{position:fixed;inset:auto;z-index:900;display:block;padding:0;overflow:visible;pointer-events:none;background:transparent;backdrop-filter:none;isolation:isolate}
+.board-ai-overlay .board-ai-panel,.board-ai-overlay .board-ai-panel.has-assistant{position:relative;width:100%;height:100%;min-width:0;max-width:100%;max-height:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;overflow:hidden;padding:9px 10px 8px;pointer-events:auto;border-radius:12px;box-shadow:0 4px 18px rgba(30,34,50,.12);background:var(--lt-surface,#fff)}
+.board-ai-dock-side .board-ai-panel{border-radius:0 0 0 10px;border-right:0}
+.board-ai-dock-bottom .board-ai-panel{border-radius:15px 15px 0 0;padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+.board-ai-panel>header{flex:0 0 auto;align-items:center;gap:5px;min-height:40px}
+.board-ai-panel>header .board-ai-title{flex:1;min-width:0;gap:6px;overflow:hidden}
+.board-ai-panel>header .board-ai-title>div{min-width:0}
+.board-ai-panel>header .board-ai-title strong{font-size:15px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.board-ai-panel>header .board-ai-title span{font-size:11px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.board-ai-panel>header>button{margin:0;flex:0 0 38px;width:38px;height:40px;border-radius:8px;line-height:1}
+.board-ai-panel>.board-ai-mode-tabs{margin:0;flex:0 0 auto;border-radius:9px;gap:4px;padding:3px}
+.board-ai-panel>.board-ai-mode-tabs button{min-height:36px;font-size:12px;line-height:1.15}
+.board-ai-panel .board-ai-assistant{flex:1 1 0;min-height:0;min-width:0;display:flex;flex-direction:column;gap:6px;overflow:hidden}
+.board-ai-history-scroll,.board-ai-assignment-body{flex:1 1 0;min-height:0;min-width:0;overflow:auto;overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y;scroll-padding:8px}
+.board-ai-history-scroll{display:flex;flex-direction:column;gap:7px}
+.board-ai-history-scroll .board-ai-chat-log{flex:none;min-height:90px;max-height:none;overflow:visible;padding:7px;gap:6px}
+.board-ai-history-scroll .board-ai-chat-intro{padding:10px;font-size:12px;line-height:1.35}
+.board-ai-history-scroll .board-ai-chat-message{padding:7px 8px;max-width:95%}
+.board-ai-history-scroll .board-ai-suggestions{gap:4px}
+.board-ai-history-scroll .board-ai-suggestions button{min-height:30px;font-size:11px;padding:4px 8px}
+.board-ai-history-scroll .board-ai-ocr{max-height:none;overflow:visible}
+.board-ai-history-scroll .board-ai-ocr textarea{font-size:16px}
+.board-ai-panel .board-ai-plan-actions{flex:0 0 auto;display:flex;gap:5px;flex-wrap:wrap;border-top:1px solid var(--lt-line,#dce5f2);padding-top:5px}
+.board-ai-panel .board-ai-plan-actions button{flex:1 1 auto;min-height:38px;border-radius:8px;padding:4px 7px;font-size:12px;cursor:pointer}
+.board-ai-panel .board-ai-plan-actions .secondary{background:var(--lt-subtle,#f1f5fb);color:var(--lt-secondary,#536176)}
+.board-ai-panel .board-ai-plan-actions .primary{background:var(--lt-primary,#3658c8);color:var(--lt-on-primary,#fff)}
+.board-ai-panel .board-ai-plan-actions button:disabled{opacity:.5;cursor:not-allowed}
+.board-ai-panel .board-ai-chat-compose{flex:0 0 auto;gap:5px;background:var(--lt-surface,#fff);padding:2px 0}
+.board-ai-panel .board-ai-chat-compose input{min-height:40px;height:40px;padding:0 8px;font-size:16px}
+.board-ai-panel .board-ai-chat-compose button{min-height:40px;padding:0 9px;font-size:12px}
+.board-ai-panel .board-ai-local-note{flex:none;font-size:10px;line-height:1.2}
+.board-ai-assignment-body>.board-ai-types{margin:8px 0}
+.board-ai-assignment-body>.board-ai-field{margin:6px 0}
+.board-ai-assignment-body>footer{display:flex;justify-content:flex-end;margin:10px 0}
+.board-ai-assignment-body>footer button{padding:8px 12px;border-radius:8px;background:var(--lt-subtle,#f1f5fb);color:var(--lt-text,#172b49);min-height:40px}
+.board-ai-resize-handle{position:absolute;z-index:2;touch-action:none;pointer-events:auto;background:transparent;border-radius:4px}
+.board-ai-dock-side .board-ai-resize-handle{width:10px;left:0;top:50px;bottom:8px;cursor:col-resize}
+.board-ai-dock-bottom .board-ai-resize-handle{height:10px;top:0;left:25%;right:25%;cursor:row-resize}
+.board-ai-resize-handle:after{content:"";position:absolute;border-radius:4px;background:var(--lt-line,#c8ceda)}
+.board-ai-dock-side .board-ai-resize-handle:after{width:3px;height:38px;left:3px;top:calc(50% - 19px)}
+.board-ai-dock-bottom .board-ai-resize-handle:after{height:3px;width:44px;top:3px;left:calc(50% - 22px)}
+.board-ai-resize-handle:focus-visible{outline:2px solid var(--lt-focus,#6582ed)}
+.board-ai-overlay.is-collapsed .board-ai-panel{padding:2px;justify-content:center;overflow:hidden;gap:0;box-shadow:0 2px 12px rgba(30,34,50,.16)}
+.board-ai-overlay.is-collapsed header{min-height:0;height:100%}
+.board-ai-dock-side.is-collapsed .board-ai-title{display:none}
+.board-ai-dock-side.is-collapsed header>button{width:42px;flex-basis:42px;height:42px;font-size:24px}
+.board-ai-dock-bottom.is-collapsed header{gap:4px;padding-left:4px}
+.board-ai-dock-bottom.is-collapsed .board-ai-title>svg{display:none}
+.board-ai-overlay.is-short:not(.is-collapsed) .board-ai-panel{overflow:auto;scroll-padding:6px;overscroll-behavior:contain}
+.board-ai-overlay.is-short:not(.is-collapsed) .board-ai-assistant,.board-ai-overlay.is-short:not(.is-collapsed) .board-ai-assignment-body{flex:0 0 auto;overflow:visible;min-height:110px}
+.board-ai-overlay.is-short:not(.is-collapsed) .board-ai-history-scroll{max-height:100px;min-height:45px;flex:0 1 auto}
+.board-ai-overlay.is-short .board-ai-local-note{display:none}
+@media(pointer:coarse){.board-ai-panel>header>button{min-height:44px;flex-basis:42px;width:42px}.board-ai-panel .board-ai-chat-compose button,.board-ai-panel .board-ai-chat-compose input{min-height:44px}}
+
+.board-ai-overlay.is-collapsed header>button{position:relative}
+.board-ai-collapsed-indicator{position:absolute;width:8px;height:8px;border-radius:50%;right:4px;top:4px;background:var(--lt-primary,#3658c8);border:1px solid var(--lt-raised,#fff)}
