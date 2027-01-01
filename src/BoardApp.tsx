@@ -1,3 +1,4 @@
+import {parseBoardBoundConnectorRequest} from './aiBoardBoundConnectors';
 import {parseBoardClipboardRequest,copyBoardClipboard,validateBoardClipboardSlot,clipboardSourceStillCurrent,advanceBoardClipboard,type ClipboardContext,type ClipboardSlot} from './aiBoardClipboard';
 import {parseBoardNativeCoreRequest,type NativeCoreContext} from './aiBoardNativeCore';
 import type {OcrResult} from "./aiBoardOcr";
@@ -5429,6 +5430,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
       // A new unrelated request invalidates an older prepared plan.
       pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;
+      const boundRequest=parseBoardBoundConnectorRequest(prompt);
+      if(boundRequest){
+        if(boundRequest.kind==='clarify'){respond(boundRequest.message);return;}
+        const nativeCore=nativeCoreContext(),rect=board.current?.getBoundingClientRect();if(!nativeCore||!rect){respond("Видимая доска или редактор пока недоступны. Ничего не изменено.");return;}
+        const prepared=prepareBoardAgentPlan({actions:[boundRequest.action],summary:[prompt],needsConfirmation:true},{items:itemsRef.current,visibleItems:items=>assistantContextItems(items,true),selectedIds:agentSelectionRef.current,center:world({x:rect.width/2,y:rect.height/2}),createId,canEdit,isStudent,canChangeObjectLocks,actorId:authUser.id,isBoardOwner,canCreateKind:kind=>canUseBoardCreationTool(kind,roleCapabilities),canUseTool:toolAllowedForRole,nativeCore});
+        if(prepared.status==='blocked'){respond(prepared.message);return;}
+        pendingBoardAgentPlan.current={prepared,scope,permissions:planPermissions(),view:JSON.stringify(viewRef.current),localSettings:planLocalSettings(),expires:Date.now()+120000};respond(`План подготовлен. Ещё ничего не изменено.\n${prepared.receipt.join("\n")}\nПодтвердите «Выполни план» или «Отмени план»; срок 2 минуты.`);return;
+      }
       const clipboardRequest=parseBoardClipboardRequest(prompt);
       if(clipboardRequest){
         if(clipboardRequest==='clear'){assistantClipboard.current=null;respond("Буфер доски очищен. Документ не изменялся.");return;}
@@ -5580,7 +5589,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const rect=board.current?.getBoundingClientRect();
         if(!current()||gesture.current||editing||!rect){respond("Завершите активное действие на доске и повторите запрос.");return;}
         const plan={...agentPlan.plan,needsConfirmation:agentPlan.plan.needsConfirmation||agentPlan.plan.actions.length>1};
-        const prepared=prepareBoardAgentPlan(plan,{items:itemsRef.current,visibleItems:items=>assistantContextItems(items,true),selectedIds:agentSelectionRef.current,center:world({x:rect.width/2,y:rect.height/2}),createId,canEdit,isStudent,canChangeObjectLocks,actorId:authUser.id,isBoardOwner,canCreateKind:kind=>canUseBoardCreationTool(kind,roleCapabilities),canUseTool:toolAllowedForRole,inkPreferences:agentInkSettingsRef.current.inkPreferences});
+        const prepared=prepareBoardAgentPlan(plan,{items:itemsRef.current,visibleItems:items=>assistantContextItems(items,true),selectedIds:agentSelectionRef.current,center:world({x:rect.width/2,y:rect.height/2}),createId,canEdit,isStudent,canChangeObjectLocks,actorId:authUser.id,isBoardOwner,canCreateKind:kind=>canUseBoardCreationTool(kind,roleCapabilities),canUseTool:toolAllowedForRole,inkPreferences:agentInkSettingsRef.current.inkPreferences,nativeCore:plan.actions.some(action=>action.kind==='position'||action.kind==='board-command'&&action.command.kind==='move')?nativeCoreContext():undefined});
         if(prepared.status==="blocked"){respond(prepared.message);return;}
         if(prepared.needsConfirmation){
           pendingBoardAgentPlan.current={prepared,scope,permissions:planPermissions(),view:JSON.stringify(viewRef.current),localSettings:planLocalSettings(),expires:Date.now()+120000};

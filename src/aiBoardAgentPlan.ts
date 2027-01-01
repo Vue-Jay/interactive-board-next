@@ -1,3 +1,4 @@
+import type {BoundConnectorAction} from './aiBoardBoundConnectors';
 import type { NativeCoreAction } from './aiBoardNativeCore';
 import type { BoardAssistantCommand } from './aiBoardAssistant';
 import { parseBoardAssistantCommand } from './aiBoardAssistant';
@@ -7,6 +8,7 @@ import type { Point, ShapeType } from './boardModel';
 
 export type BoardAgentAction =
   | NativeCoreAction
+  | BoundConnectorAction
   | {kind:'clipboard-paste'}
   | {kind:'board-command'; command:BoardAssistantCommand; selectedTarget?:boolean}
   | {kind:'select'; target:'all'|'none'|{query:string}}

@@ -1,3 +1,4 @@
+import {stageBoundConnector,validateBoundConnectorTranslation} from './aiBoardBoundConnectors';
 import {prepareBoardClipboardPaste,type ClipboardSlot,type ClipboardContext} from './aiBoardClipboard';
 import {stageNativeCoreAction,type NativeCoreContext} from './aiBoardNativeCore';
 import { stroke,parseDocument,type Item,type Point } from './boardModel';
@@ -183,6 +184,12 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
     };
     for(const [index,action] of plan.actions.entries()){
       const step=`Шаг ${index+1}`;
+      if(action.kind==='bound-connector'){
+        if(plan.actions.length!==1||!context.nativeCore||!context.canUseTool('connector')||!context.canCreateKind('connector'))return blocked('Привязанный соединитель требует отдельной команды доступного редактора.');
+        const native=stageBoundConnector(action,staged,selectedIds,context.nativeCore,context.isStudent,freshId);if(typeof native==='string')return blocked(native);
+        const issue=stageUpdate(native.next,native.affected);if(issue)return blocked(issue);
+        selectedIds=native.selectedIds;receipt.push(native.receipt);nativeStamp=context.nativeCore.stamp;mutationCount++;hasDelete=true;continue;
+      }
       if(action.kind==='clipboard-paste'){
         if(plan.actions.length!==1||!context.nativeCore||!context.clipboard)return blocked('Буфер доски недоступен.');
         const source=context.clipboard.context;if(source.items!==context.items||!same(source.selectedIds,context.selectedIds)||source.actorId!==context.actorId||source.isStudent!==context.isStudent||source.canEdit!==context.canEdit)return blocked('Состояние буфера изменилось.');
@@ -281,7 +288,12 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
           const resized={...item,width:action.width,height:action.height};next=item.kind==='sticky'?resizeStickerInk(item,resized,true):resized;
           receipt.push(`${step}: размер ${action.width}×${action.height}, левый верхний угол сохранён.`);
         }
-        const issue=stageUpdate(staged.map(other=>other.id===item.id?next:other),new Set([item.id]));if(issue)return blocked(`${step}: ${issue}`);
+        const nextItems=staged.map(other=>other.id===item.id?next:other),targetIds=new Set([item.id]);
+        if(action.kind==='position'){
+          const derived=validateBoundConnectorTranslation(staged,nextItems,targetIds,context.nativeCore,context.isStudent);if(typeof derived==='string')return blocked(`${step}: ${derived}`);
+          if(derived.ids.length){if(plan.actions.length!==1||!context.nativeCore)return blocked('Перемещайте связанные цели отдельной точной командой.');for(const id of derived.ids)targetIds.add(id);nativeStamp=context.nativeCore.stamp;hasDelete=true;receipt[receipt.length-1]+=` Зависимых линий последует за целями: ${derived.ids.length}.`;}
+        }
+        const issue=stageUpdate(nextItems,targetIds);if(issue)return blocked(`${step}: ${issue}`);
         mutationCount++;continue;
       }
       if(action.kind==='style'){
@@ -394,6 +406,11 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
         nextItems=result.items.map(item=>{const original=sourceByCopy.get(item.id);return original?{...item,x:original.x+40,y:original.y+40,...(item.kind==='frame'?{presentationOrder:frameOrder++}:{})}:item;});
         for(const id of result.selectedIds)targetIds.add(id);
       }
+      let dependentCount=0;
+      if(mutation.kind==='move'){
+        const derived=validateBoundConnectorTranslation(before,nextItems,targetIds,context.nativeCore,context.isStudent);if(typeof derived==='string')return blocked(`${step}: ${derived}`);
+        if(derived.ids.length){if(plan.actions.length!==1||!context.nativeCore)return blocked('Перемещайте связанные цели отдельной точной командой.');dependentCount=derived.ids.length;for(const id of derived.ids)targetIds.add(id);nativeStamp=context.nativeCore.stamp;hasDelete=true;}
+      }
       const issue=stageUpdate(nextItems,targetIds);
       if(issue)return blocked(`${step}: ${issue}`);
       const localChanges=actualChangeIds(before,staged).size;
@@ -401,7 +418,7 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
       selectedIds=mutation.kind==='delete'||mutation.kind==='hide'?[]:result.selectedIds.slice();
       mutationCount++;
       const labels:Partial<Record<BoardAssistantMutationCommand['kind'],string>>={rename:'изменение текста',move:'перемещение',resize:'размер',delete:'удаление',duplicate:'копирование',rotate:'поворот','reset-rotation':'сброс поворота',layer:'слои',lock:'блокировка',unlock:'разблокировка',hide:'скрытие',show:'показ',group:'группировка',ungroup:'разгруппировка',align:'выравнивание',distribute:'распределение',equalize:'уравнивание размеров'};
-      receipt.push(`${step}: ${labels[mutation.kind]} — ${!localChanges&&!reordered?'уже в запрошенном состоянии':`целей ${targets.length}, изменено объектов ${localChanges}${reordered?', порядок слоёв изменён':''}`}.`);
+      receipt.push(`${step}: ${labels[mutation.kind]} — ${!localChanges&&!reordered?'уже в запрошенном состоянии':`целей ${targets.length}, изменено объектов ${localChanges}${reordered?', порядок слоёв изменён':''}`}.${dependentCount?` Зависимых линий последует за целями: ${dependentCount}.`:''}`);
     }
     const finalIds=new Set(staged.map(item=>item.id));
     const removedIds=context.items.filter(item=>!finalIds.has(item.id)).map(item=>item.id);
