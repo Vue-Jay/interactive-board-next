@@ -1,3 +1,4 @@
+import {stageFrameAction} from './aiBoardFrameActions';
 import {stageBoundConnector,validateBoundConnectorTranslation} from './aiBoardBoundConnectors';
 import {prepareBoardClipboardPaste,type ClipboardSlot,type ClipboardContext} from './aiBoardClipboard';
 import {stageNativeCoreAction,type NativeCoreContext} from './aiBoardNativeCore';
@@ -184,6 +185,12 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
     };
     for(const [index,action] of plan.actions.entries()){
       const step=`Шаг ${index+1}`;
+      if(action.kind==='frame-action'){
+        if(plan.actions.length!==1||!context.nativeCore||!context.canUseTool('frame')||!context.canCreateKind('frame'))return blocked('Фрейм требует отдельной команды доступного редактора.');
+        const native=stageFrameAction(action,staged,selectedIds,context.nativeCore,context.isStudent);if(typeof native==='string')return blocked(native);
+        const issue=stageUpdate(native.next,native.affected);if(issue)return blocked(issue);
+        selectedIds=native.selectedIds;receipt.push(native.receipt);nativeStamp=context.nativeCore.stamp;mutationCount++;hasDelete=native.confirm;continue;
+      }
       if(action.kind==='bound-connector'){
         if(plan.actions.length!==1||!context.nativeCore||!context.canUseTool('connector')||!context.canCreateKind('connector'))return blocked('Привязанный соединитель требует отдельной команды доступного редактора.');
         const native=stageBoundConnector(action,staged,selectedIds,context.nativeCore,context.isStudent,freshId);if(typeof native==='string')return blocked(native);

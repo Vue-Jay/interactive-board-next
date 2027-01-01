@@ -1,3 +1,4 @@
+import {parseBoardFrameRequest} from './aiBoardFrameActions';
 import {parseBoardBoundConnectorRequest} from './aiBoardBoundConnectors';
 import {parseBoardClipboardRequest,copyBoardClipboard,validateBoardClipboardSlot,clipboardSourceStillCurrent,advanceBoardClipboard,type ClipboardContext,type ClipboardSlot} from './aiBoardClipboard';
 import {parseBoardNativeCoreRequest,type NativeCoreContext} from './aiBoardNativeCore';
@@ -5430,6 +5431,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
       // A new unrelated request invalidates an older prepared plan.
       pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;
+      const frameRequest=parseBoardFrameRequest(prompt);
+      if(frameRequest){
+        if(frameRequest.kind==='clarify'){respond(frameRequest.message);return;}
+        const nativeCore=nativeCoreContext(),rect=board.current?.getBoundingClientRect();if(!nativeCore||!rect){respond("Видимая доска или редактор пока недоступны. Ничего не изменено.");return;}
+        const prepared=prepareBoardAgentPlan({actions:[frameRequest.action],summary:[prompt],needsConfirmation:false},{items:itemsRef.current,visibleItems:items=>assistantContextItems(items,true),selectedIds:agentSelectionRef.current,center:world({x:rect.width/2,y:rect.height/2}),createId,canEdit,isStudent,canChangeObjectLocks,actorId:authUser.id,isBoardOwner,canCreateKind:kind=>canUseBoardCreationTool(kind,roleCapabilities),canUseTool:toolAllowedForRole,nativeCore});
+        if(prepared.status==='blocked'){respond(prepared.message);return;}
+        if(prepared.needsConfirmation){pendingBoardAgentPlan.current={prepared,scope,permissions:planPermissions(),view:JSON.stringify(viewRef.current),localSettings:planLocalSettings(),expires:Date.now()+120000};respond(`План подготовлен. Ещё ничего не изменено.\n${prepared.receipt.join("\n")}\nПодтвердите «Выполни план» или «Отмени план»; срок 2 минуты.`);return;}
+        await executePlan(prepared,false);return;
+      }
       const boundRequest=parseBoardBoundConnectorRequest(prompt);
       if(boundRequest){
         if(boundRequest.kind==='clarify'){respond(boundRequest.message);return;}
