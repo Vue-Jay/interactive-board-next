@@ -425,3 +425,13 @@ html.lektrus-native-app .lektrus-lab-bench.is-compact-fullscreen:not(.is-drawer-
     display:none!important;
   }
 }
+
+/* A mobile side assistant reserves horizontal board space. Limit the native
+   selection action strip to that remaining space; its existing horizontal
+   scroll keeps all ordinary controls reachable. Popover behavior is unchanged. */
+@media (min-width:640px) and (max-width:1100px) and (orientation:landscape) {
+  html body .workspace.board-ai-open.board-ai-side:not(.board-ai-collapsed) .selection-toolbar-screen {
+    box-sizing:border-box!important;
+    max-width:max(80px,calc(100vw - var(--board-ai-reserve-right,0px) - 96px - var(--lektrus-safe-left) - var(--lektrus-safe-right)))!important;
+  }
+}
