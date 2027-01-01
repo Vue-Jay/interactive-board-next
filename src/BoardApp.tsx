@@ -1,3 +1,4 @@
+import {parseBoardSelectionRequest,prepareBoardSelection} from './aiBoardSelection';
 import {parseBoardStyleBackgroundRequest,validateBoardBackgroundAction,type BackgroundState,type BackgroundContext} from './aiBoardStyleBackground';
 import {parseBoardFrameRequest} from './aiBoardFrameActions';
 import {parseBoardBoundConnectorRequest} from './aiBoardBoundConnectors';
@@ -3134,6 +3135,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // from its starting position to its final position after pointer release.
   type RemotePose=BoardObjectPose&{clientId:string;seq:number;updatedAt:number;finished:boolean};
   const [remoteObjectPoses,setRemoteObjectPoses]=useState<Record<string,RemotePose>>({});
+  // Use current render evidence during any asynchronous selection readback,
+  // not the render closure that originally processed the chat command.
+  const selectionDisplayEvidence=useRef({committedDisplayItems,remoteLiveItems,remoteObjectPoses});
+  selectionDisplayEvidence.current={committedDisplayItems,remoteLiveItems,remoteObjectPoses};
   useLayoutEffect(()=>{
     const slot=assistantClipboard.current;if(!slot)return;
     const shown=assistantContextItems(committedDisplayItems,true),visible=new Set(shown.map(item=>item.id));
@@ -5463,6 +5468,31 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
       // A new unrelated request invalidates an older prepared plan.
       pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;
+      const selectionRequest=parseBoardSelectionRequest(prompt);
+      if(selectionRequest){
+        if(selectionRequest.kind==='clarify'){respond(selectionRequest.message);return;}
+        const native=nativeCoreContext(),host=board.current;
+        if(!native||!host||!toolAllowedForRole('select')||!boardViewportSize.width||!boardViewportSize.height){respond("Видимая доска пока недоступна.");return;}
+        // Ordinary objects are actually mounted; batched ink uses the same
+        // current render entries and viewport instead of a fictional DOM node.
+        const hostRect=host.getBoundingClientRect(),renderedIds=new Set<string>();
+        for(const node of host.querySelectorAll<HTMLElement>('[data-object]')){const r=node.getBoundingClientRect(),id=node.dataset.object;if(id&&r.width>0&&r.height>0&&r.right>hostRect.left&&r.left<hostRect.right&&r.bottom>hostRect.top&&r.top<hostRect.bottom&&getComputedStyle(node).visibility!=='hidden'&&getComputedStyle(node).display!=='none')renderedIds.add(id);}
+        for(const layer of renderEntries)if(layer.kind==='ink')for(const stroke of layer.strokes)renderedIds.add(stroke.id);
+        // The native core stamp includes selected PDF metadata; selection is
+        // the intended effect here, so compare only its invariant context.
+        const selectionStamp=(value:NativeCoreContext|undefined)=>value?JSON.stringify(JSON.parse(value.stamp).slice(0,5)):null;
+        const contextStamp=selectionStamp(native);
+        const displayUnchanged=()=>selectionDisplayEvidence.current.committedDisplayItems===committedDisplayItems&&Object.keys(selectionDisplayEvidence.current.remoteLiveItems).length===0&&Object.keys(selectionDisplayEvidence.current.remoteObjectPoses).length===0;
+        const before=JSON.stringify(itemsRef.current),beforeSelection=JSON.stringify(agentSelectionRef.current),oldHistory=history.current,oldLength=oldHistory.length,oldIndex=index.current,oldPersonal=personalHistory.current,oldPersonalLength=oldPersonal.entries.length,oldPersonalCursor=oldPersonal.cursor;
+        const prepared=prepareBoardSelection(selectionRequest.request,itemsRef.current,agentSelectionRef.current,{native,renderedIds,canSelect:true});
+        if(typeof prepared==='string'){respond(prepared);return;}
+        if(!current()||!displayUnchanged()||selectionStamp(nativeCoreContext())!==contextStamp||JSON.stringify(itemsRef.current)!==before||JSON.stringify(agentSelectionRef.current)!==beforeSelection){respond("Видимая область или выделение изменились; повторите запрос.");return;}
+        if(prepared.describe){respond(prepared.receipt);return;}
+        setSpace(false);setTool("select");setSelected(prepared.selectedIds);
+        await new Promise<void>(resolve=>window.setTimeout(resolve,100));if(!current())return;
+        if(!displayUnchanged()||selectionStamp(nativeCoreContext())!==contextStamp||JSON.stringify(itemsRef.current)!==before||JSON.stringify(agentSelectionRef.current)!==JSON.stringify(prepared.selectedIds)||viewerToolRef.current!=='select'||history.current!==oldHistory||history.current.length!==oldLength||index.current!==oldIndex||personalHistory.current!==oldPersonal||personalHistory.current.entries.length!==oldPersonalLength||personalHistory.current.cursor!==oldPersonalCursor){respond("Точное локальное выделение не подтверждено. Проверьте доску; повторять автоматически не буду.");return;}
+        respond(prepared.receipt+" Выделение проверено локально; документ и история изменений не изменялись.");return;
+      }
       const styleRequest=parseBoardStyleBackgroundRequest(prompt);
       if(styleRequest){
         if(styleRequest.kind==='clarify'){respond(styleRequest.message);return;}
