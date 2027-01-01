@@ -435,3 +435,13 @@ html.lektrus-native-app .lektrus-lab-bench.is-compact-fullscreen:not(.is-drawer-
     max-width:max(80px,calc(100vw - var(--board-ai-reserve-right,0px) - 96px - var(--lektrus-safe-left) - var(--lektrus-safe-right)))!important;
   }
 }
+
+/* Only compact AI native selection popup surfaces are portaled outside the
+   horizontally scrolling action strip. Their measured host/anchor bounds
+   keep them inside the remaining canvas, independent of the assistant dock. */
+.compact-selection-menu-portal{position:absolute;z-index:2501;box-sizing:border-box;display:flex;flex-direction:column;min-height:0;overflow:hidden;border:1px solid var(--lt-line,#d5dfed);border-radius:10px;background:var(--lt-raised,#fff);color:var(--lt-text,#172b49);box-shadow:0 6px 24px #172b4933;pointer-events:auto}
+.compact-selection-menu-portal>header{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:2px 6px;font-size:12px;flex:none}
+.compact-selection-menu-portal>header button{min-width:36px;min-height:36px;border-radius:6px;color:inherit;background:var(--lt-subtle,#f1f5fb)}
+.compact-selection-menu-portal>.compact-selection-menu-body{position:static!important;inset:auto!important;transform:none!important;box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;min-height:0!important;max-height:none!important;margin:0!important;flex:1 1 auto;overflow:auto!important;overscroll-behavior:contain;touch-action:pan-y!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:transparent!important}
+.compact-selection-menu-portal>.object-color-popover{grid-template-columns:repeat(3,minmax(0,1fr));align-content:start;justify-items:center}
+.compact-selection-menu-portal>.selection-more-menu{display:flex!important;flex-direction:column}

@@ -13,6 +13,7 @@ import {parseBoardClipboardRequest,copyBoardClipboard,validateBoardClipboardSlot
 import {parseBoardNativeCoreRequest,type NativeCoreContext} from './aiBoardNativeCore';
 import type {OcrResult} from "./aiBoardOcr";
 import {useBoardAiPanelLayout} from "./boardAiPanelLayout";
+import CompactSelectionMenu from "./CompactSelectionMenu";
 import {FORMULA_PHOTO_ENABLED,makeFormulaPhotoSource,type FormulaPhotoSource} from "./aiBoardFormulaPhoto";
 import BoardFormulaPhotoReview from "./BoardFormulaPhotoReview";
 import {ocrCriticalTokens} from "./aiBoardOcrRaster";
@@ -3341,6 +3342,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   useEffect(()=>{if(!canUseMathSubjects){setSubjectToolsOpen(false);setSubjectToolsAnchor(null)}},[canUseMathSubjects]);
   const toggleSubjectTools=(anchor:HTMLElement)=>{if(!canUseMathSubjects)return;setSubjectToolsAnchor(anchor);setSubjectToolsOpen(open=>!open);setMobileToolsOpen(false);setDesktopToolsExpanded(false)};
   const [colorMenuOpen,setColorMenuOpen]=useState(false);
+  const colorMenuAnchor=useRef<HTMLButtonElement>(null),selectionMoreAnchor=useRef<HTMLElement>(null),selectionMoreDetails=useRef<HTMLDetailsElement>(null);
+  const colorMenuOwner=useId(),selectionMoreOwner=useId();
+  const [selectionMoreOpen,setSelectionMoreOpen]=useState(false);
+  const closeSelectionMore=()=>{if(selectionMoreDetails.current)selectionMoreDetails.current.open=false;setSelectionMoreOpen(false);};
+
   // "Ещё" is a transient floating menu, not a persistent expansion of the rail.
   const [desktopToolsExpanded,setDesktopToolsExpanded]=useState(false);
   const [desktopToolSection,setDesktopToolSection]=useState("create");
@@ -7859,6 +7865,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     event.stopPropagation();
   };
 
+  const compactSelectionMenus=boardAiOpen&&!boardAiCollapsed&&aiPanel.layout.mode==="side"&&window.innerWidth>=640&&window.innerWidth<=1100&&window.innerWidth>window.innerHeight;
+  const compactMenuSelectionKey=selected.join("|");
+  const wasCompactSelectionMenus=useRef(false);
+  useLayoutEffect(()=>{
+    const was=wasCompactSelectionMenus.current;wasCompactSelectionMenus.current=compactSelectionMenus;
+    if(!compactSelectionMenus&&!was)return;
+    setColorMenuOpen(false);
+    if(selectionMoreDetails.current)selectionMoreDetails.current.open=false;
+    setSelectionMoreOpen(false);
+  },[compactSelectionMenus,compactMenuSelectionKey]);
   const selectedConnectorEndpoints = singleSelected?.kind === "connector" && singleSelected.connectorStart && singleSelected.connectorEnd ? {
     start: { x: (singleSelected.x + singleSelected.connectorStart.x) * view.zoom + view.x, y: (singleSelected.y + singleSelected.connectorStart.y) * view.zoom + view.y },
     end: { x: (singleSelected.x + singleSelected.connectorEnd.x) * view.zoom + view.x, y: (singleSelected.y + singleSelected.connectorEnd.y) * view.zoom + view.y },
@@ -13986,7 +14002,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               )}
 
               {(singleSelected?.kind === "text" || singleSelected?.kind === "sticky" || singleSelected?.kind === "shape" || singleSelected?.kind === "frame" || singleSelected?.kind === "formula" || singleSelected?.kind === "checklist" || singleSelected?.kind === "quiz" || singleSelected?.kind === "flashcard" || singleSelected?.kind === "cover" || singleSelected?.kind === "connector") && !selectionLocked && !structurallyLockedForStudent(singleSelected) && (
-                <span className="object-color-menu"><button type="button" className="object-color-trigger" onClick={()=>setColorMenuOpen(v=>!v)} title="Цвет"><span style={{background:singleSelected.color??"#5355c9"}}/>Цвет</button>{colorMenuOpen&&<span className="object-color-popover">{(singleSelected.kind==="sticky"?["#fff3a6","#ffd9de","#dff5c8","#dcecff","#eadcff","#ffffff"]:["#202124","#5355c9","#2f855a","#d97706","#dc4c64","#8b5cf6","#0ea5e9","#64748b","#ffffff"]).map(value=><button type="button" key={value} className="object-color-square" style={{background:value}} onClick={()=>{recolorSelected(value);setColorMenuOpen(false)}} aria-label={`Цвет ${value}`}/>)}</span>}</span>
+                <span className="object-color-menu" id={colorMenuOwner}><button ref={colorMenuAnchor} type="button" className="object-color-trigger" onClick={()=>setColorMenuOpen(v=>!v)} title="Цвет"><span style={{background:singleSelected.color??"#5355c9"}}/>Цвет</button>{colorMenuOpen&&<CompactSelectionMenu compact={compactSelectionMenus} open={colorMenuOpen} owner={colorMenuOwner} host={board} anchor={colorMenuAnchor} railRight={lectrisPanelLayout.toolbarSide==="right"} className="object-color-popover" tag="span" close={()=>setColorMenuOpen(false)}>{(singleSelected.kind==="sticky"?["#fff3a6","#ffd9de","#dff5c8","#dcecff","#eadcff","#ffffff"]:["#202124","#5355c9","#2f855a","#d97706","#dc4c64","#8b5cf6","#0ea5e9","#64748b","#ffffff"]).map(value=><button type="button" key={value} className="object-color-square" style={{background:value}} onClick={()=>{recolorSelected(value);setColorMenuOpen(false)}} aria-label={`Цвет ${value}`}/>)}</CompactSelectionMenu>}</span>
               )}
               {(singleSelected?.kind === "text" || singleSelected?.kind === "formula" || singleSelected?.kind === "table" || singleSelected?.kind === "checklist" || singleSelected?.kind === "quiz" || singleSelected?.kind === "flashcard" || singleSelected?.kind === "cover") && !selectionLocked && !structurallyLockedForStudent(singleSelected) && (
                 <span className="font-size-controls" title={singleSelected.kind === "formula" ? "Размер формулы" : singleSelected.kind === "table" ? "Размер текста таблицы" : singleSelected.kind === "checklist" ? "Размер текста чек-листа" : singleSelected.kind === "quiz" ? "Размер текста вопроса" : singleSelected.kind === "flashcard" ? "Размер текста карточки" : singleSelected.kind === "cover" ? "Размер текста шторки" : "Размер текста"}>
@@ -14029,12 +14045,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 </>
               )}
 
-              <details className="selection-more" data-dismiss-outside onToggle={event=>{
+              <details ref={selectionMoreDetails} id={selectionMoreOwner} className="selection-more" data-dismiss-outside onToggle={event=>{
                 const details=event.currentTarget;
-                details.closest(".selection-toolbar-screen")?.classList.toggle("is-more-open",details.open);
+                setSelectionMoreOpen(details.open);
+                  details.closest(".selection-toolbar-screen")?.classList.toggle("is-more-open",details.open&&!compactSelectionMenus);
               }}>
-                <summary title="Ещё действия" aria-label="Ещё действия"><Icon name="more" size={17} /></summary>
-                <div className="selection-more-menu">
+                <summary ref={selectionMoreAnchor} title="Ещё действия" aria-label="Ещё действия"><Icon name="more" size={17} /></summary>
+                <CompactSelectionMenu compact={compactSelectionMenus} open={selectionMoreOpen} owner={selectionMoreOwner} host={board} anchor={selectionMoreAnchor} railRight={lectrisPanelLayout.toolbarSide==="right"} className="selection-more-menu" close={closeSelectionMore}>
                   {singleSelected?.kind === "text" && !selectionLocked && (
                     <span className="text-format-controls selection-text-format-section" title="Форматирование текста">
                       <button type="button" className={singleSelected.fontWeight === "bold" ? "active" : ""} onClick={() => setSelectedTextStyle({ fontWeight: singleSelected.fontWeight === "bold" ? "normal" : "bold" })} title="Полужирный"><b>B</b></button>
@@ -14112,7 +14129,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                       </div>
                     </>
                   )}
-                </div>
+                </CompactSelectionMenu>
               </details>
 
               <button className="selection-toolbar-danger icon-action" disabled={selectionLocked} onClick={deleteSelected} title="Удалить · Delete"><Icon name="trash" size={16} /></button>
