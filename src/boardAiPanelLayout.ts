@@ -8,9 +8,10 @@ export function boardAiPanelLayout(input:AiPanelMetrics,collapsed:boolean,prefer
  const l=clamp(finite(input.visualLeft,0),0,w-1),t=clamp(finite(input.visualTop,0),0,h-1),r=clamp(l+Math.max(1,finite(input.visualWidth,w)),l+1,w),b=clamp(t+Math.max(1,finite(input.visualHeight,h)),t+1,h);
  const availableWidth=r-l,mobile=input.coarse||availableWidth<960,side=(!mobile&&availableWidth>=960)||(availableWidth>=640&&(b-t)/availableWidth<.82);
  const wsTop=clamp(finite(input.workspaceTop,48),0,h),wsBottom=clamp(finite(input.workspaceBottom,h),wsTop,h);
- // The native mobile tool/zoom dock keeps its own bottom corridor; with the
- // keyboard visible, the composer instead sits just above visualViewport.
- const keyboard=h-b>70,navGap=mobile&&!keyboard?64:4;
+ // The bottom drawer and mobile controls share a vertical corridor. A side
+ // dock reserves a separate horizontal canvas, so reclaim its safe height
+ // for scrolling the full preview without hiding the confirmation controls.
+ const keyboard=h-b>70,navGap=mobile&&!keyboard&&!side?64:4;
  const topLimit=Math.min(Math.max(t,wsTop),b-1),bottom=Math.max(topLimit+1,Math.min(wsBottom,b)-Math.min(navGap,Math.max(0,b-topLimit-80)));
  const availableHeight=Math.max(1,bottom-topLimit);
  if(side){

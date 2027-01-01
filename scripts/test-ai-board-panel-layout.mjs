@@ -15,6 +15,7 @@ try{
  for(const w of [320,360,390,430]){const v=m(w,320,true),a=check(v,false,350,420);assert.ok(v.workspaceBottom-a.reserveBottom-v.workspaceTop>=72);ok();}
  const portrait=check(m(390,844,true));assert.equal(portrait.mode,'bottom');assert.ok(844-portrait.reserveBottom>=portrait.top-1);assert.equal(check(m(390,844,true),true).reserveBottom,0);ok();
  const landscape=check(m(844,390,true));assert.equal(landscape.mode,'side');assert.ok(844-landscape.reserveRight>=400);ok();
+ const actualLandscape=check(m(844,390,true,390,84));assert.equal(actualLandscape.height,302);assert.equal(actualLandscape.top+actualLandscape.height,386);assert.equal(check(m(844,390,true,240,84)).top+check(m(844,390,true,240,84)).height,236);ok();
  const keyboard=check(m(390,844,true,360));assert.equal(keyboard.mode,'bottom');assert.ok(keyboard.top+keyboard.height<=360);assert.ok(keyboard.height>=120);ok();
  const short=check(m(390,844,true,200));assert.ok(short.height<=200-48);ok();
  const badPref=check(desk,false,NaN,Infinity);assert.equal(badPref.width,350);ok();
