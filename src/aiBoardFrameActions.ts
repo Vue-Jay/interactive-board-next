@@ -1,7 +1,7 @@
 import {parseDocument,type Item} from './boardModel';
 import {assistantContextItems} from './aiBoardDraftFlow';
 import type {NativeCoreContext,NativeCoreStage} from './aiBoardNativeCore';
-export type FrameAction={kind:'frame-action';mode:'select-contents'|'fit'}|{kind:'frame-action';mode:'aspect';ratio:'16:9'|'4:3'|'A4'}|{kind:'frame-action';mode:'order';direction:-1|1};
+export type FrameAction={kind:'frame-action';mode:'select-contents'}|{kind:'frame-action';mode:'fit'}|{kind:'frame-action';mode:'aspect';ratio:'16:9'|'4:3'|'A4'}|{kind:'frame-action';mode:'order';direction:-1|1};
 export type FrameRequest={kind:'action';action:FrameAction}|{kind:'clarify';message:string}|null;
 export function parseBoardFrameRequest(raw:string):FrameRequest{
  const s=raw.trim().replace(/[.!]$/u,'').trim();
