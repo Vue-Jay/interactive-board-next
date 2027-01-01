@@ -40,7 +40,7 @@ export type BoardAgentCameraParameters={dx?:number;dy?:number;zoom?:number};
 export type BoardAgentReady={
   status:'ready'; nextItems:Item[];selectedIds:string[];tool?:BoardAgentTool;camera?:BoardAgentCamera;
   changed:boolean;receipt:string[];baseline:string;expectedSnapshot:string;expectedEffectsSnapshot:string;needsConfirmation:boolean;removedIds:string[];
-  cameraParameters?:BoardAgentCameraParameters;settings?:BoardAgentInkSetting[];nativeStamp?:string;nativeErase?:boolean;clipboardToken?:string;clipboardOrdinal?:number;background?:BackgroundPrepared;richText?:boolean;
+  cameraParameters?:BoardAgentCameraParameters;settings?:BoardAgentInkSetting[];nativeStamp?:string;nativeErase?:boolean;clipboardToken?:string;clipboardOrdinal?:number;background?:BackgroundPrepared;richText?:boolean;nativeCompound?:'text';
 };
 export type BoardAgentExecutionResult=BoardAgentReady|{status:'blocked';message:string};
 
@@ -64,7 +64,7 @@ const textStyleKeys=new Set(['fontWeight','fontStyle','textAlign']);
 const frameChildren=(frame:Item,items:readonly Item[])=>items.filter(item=>item.id!==frame.id&&item.kind!=='frame'&&!item.hidden&&item.x+item.width/2>=frame.x&&item.x+item.width/2<=frame.x+frame.width&&item.y+item.height/2>=frame.y&&item.y+item.height/2<=frame.y+frame.height);
 const styleKeys=new Set(['color','fontSize','fontWeight','fontStyle','textAlign','weight']);
 const textDefaults={textAlign:'left',fontWeight:'normal',fontStyle:'normal',textDecoration:'none',textList:'none',lineHeight:1.45} as const;
-const effectsSnapshot=(result:Pick<BoardAgentReady,'selectedIds'|'tool'|'camera'|'cameraParameters'|'settings'|'changed'|'needsConfirmation'|'removedIds'|'receipt'|'nativeStamp'|'nativeErase'|'clipboardToken'|'clipboardOrdinal'|'background'|'richText'>)=>JSON.stringify([result.selectedIds,result.tool??null,result.camera??null,result.cameraParameters??null,result.settings??[],result.changed,result.needsConfirmation,result.removedIds,result.receipt,result.nativeStamp??null,result.nativeErase??false,result.clipboardToken??null,result.clipboardOrdinal??null,result.background??null,result.richText??false]);
+const effectsSnapshot=(result:Pick<BoardAgentReady,'selectedIds'|'tool'|'camera'|'cameraParameters'|'settings'|'changed'|'needsConfirmation'|'removedIds'|'receipt'|'nativeStamp'|'nativeErase'|'clipboardToken'|'clipboardOrdinal'|'background'|'richText'|'nativeCompound'>)=>JSON.stringify([result.selectedIds,result.tool??null,result.camera??null,result.cameraParameters??null,result.settings??[],result.changed,result.needsConfirmation,result.removedIds,result.receipt,result.nativeStamp??null,result.nativeErase??false,result.clipboardToken??null,result.clipboardOrdinal??null,result.background??null,result.richText??false,result.nativeCompound??null]);
 function sameWorldPath(item:Item,path:readonly Point[]){return item.points?.length===path.length&&item.points.every((point,i)=>Math.abs(item.x+point.x-path[i].x)<=1e-8&&Math.abs(item.y+point.y-path[i].y)<=1e-8);}
 function canonicalForNew(item:Item):Item|null {
   // New exact geometry must survive the real document parser unchanged in
@@ -139,6 +139,16 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
     if(![context.center.x,context.center.y].every(Number.isFinite)||context.items.length>10000||!unique(context.items.map(item=>item.id))||!unique(context.selectedIds))return blocked('Не удалось однозначно определить состояние доски.');
     const baseline=snapshot(context.items,context.selectedIds);
     if(baseline.length>8_000_000)return blocked('Состояние доски слишком велико для безопасного составного действия.');
+    const nativeTextCompound=plan.nativeCompound==='text';
+    const compoundFields=new Set(['color','fontSize','fontWeight','fontStyle','textAlign','textDecoration','textList','lineHeight']);
+    const valueOf=(item:Item,key:string)=>item[key as keyof Item]??({...textDefaults,color:'#202124',fontSize:20} as Record<string,unknown>)[key];
+    let compoundTarget:Item|undefined;
+    if(nativeTextCompound){
+      const native=context.nativeCore,v=native?.viewport,id=context.selectedIds.length===1?context.selectedIds[0]:undefined;
+      compoundTarget=context.items.find(item=>item.id===id);
+      if(!native||!native.stamp||!v||!Object.values(v).every(Number.isFinite)||!compoundTarget||compoundTarget.kind!=='text'||!/^[A-Za-z0-9:_-]{1,80}$/.test(compoundTarget.id)||native.textTarget?.id!==id||!native.visibleIds.has(id!)||!context.visibleItems(context.items).some(i=>i.id===id)||!native.canTransform(compoundTarget)||compoundTarget.hidden||compoundTarget.locked||compoundTarget.groupId||compoundTarget.rotation||!finiteGeometry(compoundTarget)||context.isStudent&&compoundTarget.createdBy!==context.actorId||compoundTarget.x<v.left||compoundTarget.y<v.top||compoundTarget.x+compoundTarget.width>v.right||compoundTarget.y+compoundTarget.height>v.bottom||context.items.some(i=>i.kind==='connector'&&(i.connectorStartBinding?.itemId===id||i.connectorEndBinding?.itemId===id)||i.kind==='frame'&&frameChildren(i,context.items).some(child=>child.id===id)))return blocked('Выберите один полностью видимый обычный текст вне группы, фрейма и связанных объектов.');
+      if(plan.actions.length<2||plan.actions.length>5||!plan.actions.some(a=>a.kind==='rich-text')||!plan.actions.every(a=>a.kind==='rich-text'||a.kind==='style'&&a.target==='selected-text'&&Object.keys(a.patch??{}).length===1&&Object.keys(a.patch??{}).every(k=>['color','fontSize','fontWeight','fontStyle','textAlign'].includes(k))))return blocked('В таком плане допустимы только 2–5 команд оформления одного текста.');
+    }else if(plan.nativeCompound!==undefined||plan.actions.length>1&&plan.actions.some(a=>a.kind==='rich-text'))return blocked('Составное нативное оформление требует отдельного точного плана.');
     let staged=context.items.slice();
     let selectedIds=context.selectedIds.slice();
     let tool:BoardAgentTool|undefined;
@@ -188,10 +198,11 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
     for(const [index,action] of plan.actions.entries()){
       const step=`Шаг ${index+1}`;
       if(action.kind==='rich-text'){
-        if(plan.actions.length!==1||!context.nativeCore)return blocked('Оформление текста требует отдельной команды доступного редактора.');
+        if(plan.actions.length!==1&&!nativeTextCompound||!context.nativeCore)return blocked('Оформление текста требует отдельной команды доступного редактора.');
         const native=stageRichText(action,staged,selectedIds,context.nativeCore,context.isStudent,context.actorId);if(typeof native==='string')return blocked(native);
+        if(nativeTextCompound&&!native.affected.size)return blocked(`${step}: текст уже имеет это оформление. Весь план оставлен без изменений.`);
         const issue=stageUpdate(native.next,native.affected);if(issue)return blocked(issue);
-        selectedIds=native.selectedIds;receipt.push(native.receipt);nativeStamp=context.nativeCore.stamp;richText=true;mutationCount++;continue;
+        selectedIds=native.selectedIds;receipt.push(nativeTextCompound?`${step} (предпросмотр): ${{textDecoration:'подчёркивание',textList:'список',lineHeight:'межстрочный интервал'}[action.field]} → ${action.value}.`:native.receipt);nativeStamp=context.nativeCore.stamp;richText=true;mutationCount++;continue;
       }
       if(action.kind==='background-action'){
         if(plan.actions.length!==1||!context.nativeCore||!context.background)return blocked('Фон требует отдельной команды доступного редактора.');
@@ -341,6 +352,7 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
               if(!sameWorldPath(rebuilt,path)||!worldRect(rebuilt.x,rebuilt.y,rebuilt.width,rebuilt.height))return blocked(`${step}: штрих нельзя переформировать без потери точности.`);next={...next,...rebuilt,text:item.text};
             }else return blocked(`${step}: толщина линии недоступна для одного из объектов.`);
           }
+          if(nativeTextCompound&&Object.keys(patch).every(k=>same(valueOf(item,k),valueOf(next,k))))return blocked(`${step}: текст уже имеет это оформление. Весь план оставлен без изменений.`);
           // Persisted data must retain each requested style field, not silently
           // drop or round it when the real document is reopened.
           const reloaded=canonicalForNew(next);
@@ -348,7 +360,7 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
           updates.set(item.id,next);
         }
         const issue=stageUpdate(staged.map(item=>updates.get(item.id)??item),new Set(updates.keys()));if(issue)return blocked(`${step}: ${issue}`);
-        mutationCount++;receipt.push(`${step}: оформление применено к ${updates.size} выбранным объектам.`);continue;
+        mutationCount++;receipt.push(nativeTextCompound?`${step} (предпросмотр): ${Object.entries(patch).map(([field,value])=>`${({color:'цвет',fontSize:'размер шрифта',fontWeight:'насыщенность',fontStyle:'начертание',textAlign:'выравнивание'} as Record<string,string>)[field]??field} → ${value}`).join(', ')}.`:`${step}: оформление применено к ${updates.size} выбранным объектам.`);continue;
       }
       if(action.kind!=='board-command'||!action.command||!commandIsWellFormed(action.command))return blocked(`${step}: действие не поддерживается.`);
       const command=action.command;
@@ -440,6 +452,12 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
       const labels:Partial<Record<BoardAssistantMutationCommand['kind'],string>>={rename:'изменение текста',move:'перемещение',resize:'размер',delete:'удаление',duplicate:'копирование',rotate:'поворот','reset-rotation':'сброс поворота',layer:'слои',lock:'блокировка',unlock:'разблокировка',hide:'скрытие',show:'показ',group:'группировка',ungroup:'разгруппировка',align:'выравнивание',distribute:'распределение',equalize:'уравнивание размеров'};
       receipt.push(`${step}: ${labels[mutation.kind]} — ${!localChanges&&!reordered?'уже в запрошенном состоянии':`целей ${targets.length}, изменено объектов ${localChanges}${reordered?', порядок слоёв изменён':''}`}.${dependentCount?` Зависимых линий последует за целями: ${dependentCount}.`:''}`);
     }
+    if(nativeTextCompound&&compoundTarget){
+      const result=staged.find(i=>i.id===compoundTarget!.id),before=compoundTarget;
+      if(!result||selectedIds.length!==1||selectedIds[0]!==before.id||staged.length!==context.items.length||staged.some((i,index)=>i.id!==context.items[index].id||i.id!==before.id&&!same(i,context.items[index]))||[...new Set([...Object.keys(before),...Object.keys(result)])].some(k=>!compoundFields.has(k)&&!same(before[k as keyof Item],result[k as keyof Item])))return blocked('План затронул бы данные вне оформления одного текста.');
+      if([...compoundFields].every(k=>same(valueOf(before,k),valueOf(result,k))))return blocked('Итоговое оформление совпадает с исходным. Ничего не изменено.');
+      receipt.unshift(`Все ${plan.actions.length} шагов подготовлены для одного текста (ID ${before.id}); будет применён только итоговый стиль, одним изменением доски.`);
+    }
     const finalIds=new Set(staged.map(item=>item.id));
     const removedIds=context.items.filter(item=>!finalIds.has(item.id)).map(item=>item.id);
     // Re-check the aggregate transition against the same central gates. In
@@ -447,7 +465,7 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
     // by first copying/unlocking/renaming an object then deleting it.
     if(blockedBoardItemRemovals(context.items,staged,context.actorId,context.isStudent,context.isBoardOwner).length||blockedBoardImageCrops(context.items,staged,context.actorId,context.isStudent,context.isBoardOwner).length||context.isStudent&&!context.isBoardOwner&&blockedStudentObjectEdits(context.items,staged,context.actorId).length)return blocked('Итоговый переход нарушает доступные права. Ничего не изменено.');
     const changed=!same(context.items,staged);
-    const prepared:Omit<BoardAgentReady,'expectedEffectsSnapshot'>={status:'ready',nextItems:staged,selectedIds,tool,camera,cameraParameters,settings:settings.length?settings:undefined,nativeStamp,nativeErase,clipboardToken,clipboardOrdinal,background,richText,changed,receipt,baseline,expectedSnapshot:JSON.stringify(staged),needsConfirmation:plan.needsConfirmation||hasDelete||removedIds.length>0||(plan.actions.length>1&&(mutationCount>0||settings.length>0)),removedIds};
+    const prepared:Omit<BoardAgentReady,'expectedEffectsSnapshot'>={status:'ready',nextItems:staged,selectedIds,tool,camera,cameraParameters,settings:settings.length?settings:undefined,nativeStamp,nativeErase,clipboardToken,clipboardOrdinal,background,richText,nativeCompound:nativeTextCompound?'text':undefined,changed,receipt,baseline,expectedSnapshot:JSON.stringify(staged),needsConfirmation:nativeTextCompound||plan.needsConfirmation||hasDelete||removedIds.length>0||(plan.actions.length>1&&(mutationCount>0||settings.length>0)),removedIds};
     return {...prepared,expectedEffectsSnapshot:effectsSnapshot(prepared)};
   }catch{return blocked('Не удалось безопасно подготовить все действия. Ничего не изменено.');}
 }

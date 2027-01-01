@@ -1,6 +1,6 @@
 import {parseContextualBoardAction} from './aiBoardActionContext';
 import {parseBoardSelectionRequest} from './aiBoardSelection';
-import type {RichTextAction,BackgroundAction} from './aiBoardStyleBackground';
+import {parseBoardStyleBackgroundRequest,type RichTextAction,type BackgroundAction} from './aiBoardStyleBackground';
 import type {FrameAction} from './aiBoardFrameActions';
 import type {BoundConnectorAction} from './aiBoardBoundConnectors';
 import type { NativeCoreAction } from './aiBoardNativeCore';
@@ -27,7 +27,7 @@ export type BoardAgentAction =
   | {kind:'ink-setting';tool:'pen'|'marker'|'eraser';color?:string;size?:number}
   | {kind:'position';x:number;y:number}
   | {kind:'size';width:number;height:number};
-export type BoardAgentPlan={actions:BoardAgentAction[];summary:string[];needsConfirmation:boolean};
+export type BoardAgentPlan={actions:BoardAgentAction[];summary:string[];needsConfirmation:boolean;nativeCompound?:'text'};
 export type BoardAgentPlanResult={kind:'plan';plan:BoardAgentPlan}|{kind:'clarify';message:string}|null;
 
 const clarify=(message:string):NonNullable<BoardAgentPlanResult>=>({kind:'clarify',message});
@@ -63,7 +63,7 @@ function maskQuotes(text:string):{mask:string;balanced:boolean}{
   }
   return {mask,balanced:!closing};
 }
-const startsAction=/^(?:опиши|выдели|выбери|сними|снять|переключи|переключись|включи|приблизь|отдали|умести|сбрось|покажи|создай|добавь|размести|нарисуй|напиши|вставь|найди|отыщи|переименуй|измени|удали|удалить|убери|скопируй|дублируй|дублировать|перемести|сдвинь|увеличь|уменьши|расширь|сузь|сделай|поверни|подними|опусти|заблокируй|разблокируй|скрой|спрячь|восстанови|сгруппируй|разгруппируй|объедини|разъедини|выровняй|распредели|отмени|повтори|очисти|загрузи|прикрепи|покрась|перекрась|установи|поставь|прокрути)(?=$|[\s:,.!?])/iu;
+const startsAction=/^(?:подчеркни|зачеркни|опиши|выдели|выбери|сними|снять|переключи|переключись|включи|приблизь|отдали|умести|сбрось|покажи|создай|добавь|размести|нарисуй|напиши|вставь|найди|отыщи|переименуй|измени|удали|удалить|убери|скопируй|дублируй|дублировать|перемести|сдвинь|увеличь|уменьши|расширь|сузь|сделай|поверни|подними|опусти|заблокируй|разблокируй|скрой|спрячь|восстанови|сгруппируй|разгруппируй|объедини|разъедини|выровняй|распредели|отмени|повтори|очисти|загрузи|прикрепи|покрась|перекрась|установи|поставь|прокрути)(?=$|[\s:,.!?])/iu;
 const cannotScope=/\b(?:or|except)\b|(?:^|[\s,])(?:кроме|за исключением|или|либо|не трогай|не изменяй|не надо|не нужно|не удаляй|если|при условии)(?=$|[\s,.!?])/iu;
 const deictic=/^(?:(?:его|её|ее|их|это|этот|эту|эти|ему|ей|данный|новый|новую|последний|последнюю)(?:\s+(?:объект|элемент|фигуру|текст))?|(?:только что )?созданн[а-яё]*(?:\s+(?:объект[а-яё]*|фигур[а-яё]*|элемент[а-яё]*))?)$/iu;
 const selected=/^(?:выделенн(?:ое|ый|ые)|выбранн(?:ое|ый|ые))(?:\s+(?:объект(?:ы)?|элемент(?:ы)?))?$/iu;
@@ -354,10 +354,16 @@ export function parseBoardAgentPlan(prompt:string):BoardAgentPlanResult{
   for(const part of parts){
     if(parseContextualBoardAction(part))return clarify('Контекстную команду выполняйте отдельно после проверенного точного выделения. Ничего не изменено.');
     if(parseBoardSelectionRequest(part))return clarify('Точное выделение по типу, области, ID или описание геометрии выполняйте отдельной командой. Ничего не изменено.');
+    if(multi){const rich=parseBoardStyleBackgroundRequest(part);if(rich){if(rich.kind==='clarify'||rich.action.kind!=='rich-text'||!prefixed)return clarify('В составном оформлении допустимы только точные команды одного текста. Ничего не изменено.');actions.push(rich.action);continue;}}
     const action=makeAction(part,multi);
     if(!action)return multi?clarify('Не распознал один из шагов. Ничего не изменю.'):null;
     if(typeof action==='string')return multi||Boolean(unsupportedSpatialIntent(part))||isNamedMutation(part)||/(?:^|\s)(?:выделенн|выбранн)[а-яё]*(?=\s|$)/iu.test(maskQuotes(part).mask)||/^(?:выдели|выбери|включи|переключи|приблизь|отдали|умести|сбрось выделение|сними выделение)/iu.test(part)?clarify(action):null;
     actions.push(action);
+  }
+  if(actions.some(action=>action.kind==='rich-text')){
+    const eligible=(action:BoardAgentAction)=>action.kind==='rich-text'||action.kind==='style'&&action.target==='selected-text'&&Object.keys(action.patch).length===1&&Object.keys(action.patch).every(key=>['color','fontSize','fontWeight','fontStyle','textAlign'].includes(key));
+    if(!prefixed||actions.length<2||actions.length>5||!actions.every(eligible))return clarify('Составное оформление: 2–5 точных шагов только одного выбранного текста, без других действий. Ничего не изменено.');
+    return {kind:'plan',plan:{actions,summary:parts,needsConfirmation:true,nativeCompound:'text'}};
   }
   if(actions.some((action,index)=>action.kind==='camera'&&index!==actions.length-1))return clarify('Изменение масштаба или показ области должны быть последним шагом.');
   if(actions.some(a=>a.kind==='board-command'&&a.command.kind==='delete')&&actions.some(a=>a.kind==='select'&&a.target==='all'))return clarify('Не объединяю выбор всей доски с удалением. Выделите только конкретные объекты.');
