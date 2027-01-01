@@ -1,6 +1,7 @@
 import type {Item,Point} from "./boardModel";
 import {boardTone,entryBelongsToSubject,isSubjectBoard} from "./LektrusSubjectBoard";
 import {makeSciencePresetItem} from "./lektrusSciencePresets";
+import {identifyReaction,substances} from "./lektrusReactionDatabase";
 export function parseLabPreparationRequest(prompt:string):{kind:"numbered";index:number}|{kind:"clarify"}|null{
  const s=prompt.trim().replace(/ё/gi,"е");
  const m=s.match(/^подготовь(?:те)? (?:все для реакции|виртуальную лабораторию для реакции) в (?:задаче|задании) (?:№\s*)?(\d{1,2})[.!]?$/iu);
@@ -38,21 +39,55 @@ export function numberedLabCondition(item:Item,index:number):string|undefined{
  const matches=rows.flatMap(row=>row&&Number(row[1])===index?[row[2].trim()]:[]);
  return matches.length===1&&matches[0].length<=1000?matches[0]:undefined;
 }
-/** Strict allowlist: educational reagent identities only, no product,
- * quantities, loaded reagents, experiment protocol or automatic simulation. */
-export function recognizeLabReaction(condition:string):boolean{
- if(condition.length>1000||/[\r\n]/.test(condition)||containsKey(condition))return false;
+/** Finite allowlist of native virtual reference cases, not predictive chemistry.
+ * Neither quantities, reaction procedures nor products are extracted. A neutral
+ * reference is accepted only when the condition explicitly asks to compare. */
+const supportedLabCases=[
+ {ids:["CaCl2","Na2CO3"],status:"reaction",names:["хлорида кальция с карбонатом натрия","карбоната натрия с хлоридом кальция"]},
+ {ids:["CH3COOH","NaHCO3"],status:"reaction",names:["уксусной кислоты с гидрокарбонатом натрия","гидрокарбоната натрия с уксусной кислотой"]},
+ {ids:["NaCl","KCl"],status:"none"},
+ {ids:["NaCl","Na2SO4"],status:"none"},
+ {ids:["KCl","Na2SO4"],status:"none"},
+ {ids:["NaCl","K2SO4"],status:"none"},
+] as const;
+const toSubscript=(s:string)=>s.replace(/\d/g,v=>"₀₁₂₃₄₅₆₇₈₉"[Number(v)]);
+function supportedLabCase(condition:string){
+ if(condition.length>1000||/[\r\n]/.test(condition)||containsKey(condition))return null;
  const s=condition.trim().replace(/[.!]$/,"").replace(/[₀₁₂₃₄₅₆₇₈₉]/g,v=>String("₀₁₂₃₄₅₆₇₈₉".indexOf(v)));
- return /^(?:(?:запишите уравнение|рассмотрите)\s+)?реакци(?:я|и|ю)\s+хлорида кальция\s+с\s+карбонатом натрия$/iu.test(s)||
- /^(?:реакция\s+)?(?:CaCl2\s*\+\s*Na2CO3|Na2CO3\s*\+\s*CaCl2)$/.test(s);
+ const comparison=s.match(/^(?:сравните|сравни|проверьте наличие реакции между|проверь наличие реакции между)\s+(.+)$/iu)?.[1];
+ const positive=s.match(/^(?:реакция\s+)?(.+)$/u)?.[1];
+ const named=s.match(/^(?:(?:запишите уравнение|рассмотрите)\s+)?реакци(?:я|и|ю)\s+(.+)$/iu)?.[1].toLowerCase();
+ for(const row of supportedLabCases){
+   const formulaPair=(value:string|undefined)=>{
+     if(!value)return false;
+     const parts=value.split(/\s*(?:\+|\s+и\s+)\s*/u);
+     return parts.length===2&&new Set(parts).size===2&&row.ids.every(id=>parts.includes(id));
+   };
+   if(row.status==="none"?!formulaPair(comparison):!formulaPair(positive)&&!formulaPair(comparison)&&!(named&&row.names.some(name=>name===named)))continue;
+   const native=identifyReaction([...row.ids],"aqueous");
+   const data=native.caseData;
+   if(native.status!==row.status||!data||data.confidence!=="curated"||data.environment!=="aqueous"||data.reactants.length!==2||!row.ids.every(id=>data.reactants.includes(id)))return null;
+   const labels=row.ids.map(id=>substances.find(value=>value.id===id));
+   if(labels.some(value=>!value))return null;
+   return {status:row.status,formulas:row.ids.map(toSubscript),labels:labels.map(value=>`${toSubscript(value!.formula)} — ${value!.name.toLowerCase()}`)};
+ }
+ return null;
 }
+export function recognizeLabReaction(condition:string):boolean{return supportedLabCase(condition)!==null;}
 export function buildLabPreparation(condition:string,index:number,center:Point,createId:()=>string):{items:Item[];preview:string[]}|null{
- if(!recognizeLabReaction(condition)||!Number.isInteger(index)||index<1||index>40)return null;
+ const recognized=supportedLabCase(condition);
+ if(!recognized||!Number.isInteger(index)||index<1||index>40)return null;
  const bench=makeSciencePresetItem("chem-experiment-free",center.x,center.y,createId);
  const lab=bench.scienceLabBench;
- if(!lab||lab.simulationPaused!==true||lab.vessels.some(v=>v.reagents.length||v.observed)||lab.event!==0)return null;
+ // Only the native untouched preset is permitted. An upstream change that
+ // inserts active apparatus, material or state must fail closed here.
+ if(!lab||lab.simulationPaused!==true||lab.event!==0||lab.mode!=="reactions"||lab.vessels.length!==1||
+   Object.keys(lab).some(key=>!["vessels","selectedId","event","mode","settings","simulationPaused"].includes(key))||
+   lab.vessels.some(v=>v.kind!=="beaker"||v.reagents.length||v.observed||Object.keys(v).some(key=>!["id","kind","x","y","reagents","environment","observed"].includes(key))))return null;
  const list:Item={id:createId(),kind:"checklist",x:bench.x+bench.width+32,y:bench.y,width:440,height:270,
    text:`Задание ${index} · виртуальные реагенты (не загружены)`,fontSize:18,color:"#5355c9",
-   checklistItems:["CaCl₂ — хлорид кальция","Na₂CO₃ — карбонат натрия","Пустая виртуальная посуда; симуляция на паузе"],checklistDone:[false,false,false]};
- return {items:[bench,list],preview:[`Задание ${index}: распознаны только обозначения двух виртуальных реагентов — CaCl₂ и Na₂CO₃.`,"Создам новый пустой виртуальный лабораторный стол на паузе и отдельный список реагентов.","Реагенты не загружены; дозировки, нагрев, смешивание и запуск не выполняются. Не инструкция для реального опыта."]};
+   checklistItems:[...recognized.labels,"Пустая виртуальная посуда; симуляция на паузе"],checklistDone:[false,false,false]};
+ return {items:[bench,list],preview:[`Задание ${index}: распознаны только обозначения двух виртуальных реагентов — ${recognized.formulas.join(" и ")}.`,
+   ...(recognized.status==="none"?["В базе есть проверенная виртуальная пара для сравнения; не утверждаю, что произойдёт реакция."]:[]),
+   "Создам новый пустой виртуальный лабораторный стол на паузе и отдельный список реагентов.","Реагенты не загружены; дозировки, нагрев, смешивание и запуск не выполняются. Не инструкция для реального опыта."]};
 }
