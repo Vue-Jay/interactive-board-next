@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createServer} from 'vite';
+import ts from 'typescript';
+const server=await createServer({configFile:'./vite.config.ts',server:{middlewareMode:true},appType:'custom'});
+let count=0;const ok=()=>count++;
+try{
+ const {FORMULA_PHOTO_ENABLED,formulaRegionFromPoints,makeFormulaPhotoSource,validFormulaRegion,validateFormulaPhotoReply}=await server.ssrLoadModule('/src/aiBoardFormulaPhoto.ts');
+ const source={boardId:'00000000-0000-4000-8000-000000000001',actorId:'00000000-0000-4000-8000-000000000002',objectId:'img',assetId:'asset',assetSha256:'a'.repeat(64),sourceRevision:7,configuredCrop:{x:.2,y:.1,width:.5,height:.8},sourceGeometry:{x:10,y:20,width:200,height:100,rotation:0}};
+ const region={x:.25,y:.25,width:.5,height:.5};assert.deepEqual(formulaRegionFromPoints({x:.75,y:.75},{x:.25,y:.25}),region);ok();
+ for(const a of [{x:-1,y:0},{x:1.1,y:.3},{x:NaN,y:0},{x:.25,y:.25}]){assert.equal(formulaRegionFromPoints(a,{x:.25,y:.25}),null);ok();}
+ assert.equal(validFormulaRegion({x:0,y:0,width:1,height:1}),true);assert.equal(validFormulaRegion({x:.8,y:0,width:.3,height:1}),false);ok();
+ assert.equal(FORMULA_PHOTO_ENABLED,false,'Default build must not enable optional worker');assert.equal(await makeFormulaPhotoSource({id:'img',kind:'image',assetId:'asset',x:10,y:20,width:200,height:100},source.boardId,source.actorId,7,new Blob(['synthetic'])),null);ok();
+ const nonce='00000000-0000-4000-8000-000000000003';const cand=raw=>({status:'candidate',raw,actual:raw,eos:true,warnings:[]});const blocked={status:'blocked',raw:null,actual:null,eos:false,warnings:['no_eos']};
+ const reply=(n=nonce)=>({v:1,status:'ok',identity:{requestNonce:n,boardId:source.boardId,objectId:source.objectId,assetSha256:source.assetSha256,sourceRevision:7,cropSha256:'b'.repeat(64),byteLength:123,width:100,height:40},models:{S:'23dbffb631c0c2c2609b88f95a4edd1f00966e3f',U:'e8f55f72013d544cbd6c27c576946ac63da247ed'},candidates:{S:cand('−12,3'),U:cand('12,3')},agreement:'disagreement',rawDisagreement:true,requiresReview:true,automaticAccept:false,warnings:[]});
+ const actual=JSON.parse(readFileSync('scripts/fixtures/formula-photo-worker-reply.json','utf8')),actualId=actual.identity;assert.ok(validateFormulaPhotoReply({...actual,rawDisagreement:true},{...source,boardId:actualId.boardId,objectId:actualId.objectId,assetSha256:actualId.assetSha256},actualId.requestNonce));ok();
+ const accepted=validateFormulaPhotoReply(reply(),source,nonce);assert.ok(accepted?.rawDisagreement&&Object.isFrozen(accepted)&&Object.isFrozen(accepted.candidates.S));assert.equal(accepted.candidates.S.raw,'−12,3');assert.equal(accepted.automaticAccept,false);ok();
+ const one={...reply(),candidates:{S:blocked,U:cand('12,3')},rawDisagreement:false,agreement:'blocked'};assert.equal(validateFormulaPhotoReply(one,source,nonce)?.candidates.S.status,'blocked');ok();
+ for(const invalid of [String.raw`\frac{1}`,String.raw`\sqrt{}`,String.raw`x^{}`,String.raw`x_{ }`,String.raw`\sqrt[]{x}`,String.raw`\frac{ }{2}`]){assert.equal(validateFormulaPhotoReply({...reply(),candidates:{S:cand(invalid),U:cand('y')}},source,nonce),null);ok();}
+ for(const patch of [{agreement:"agreement"},{candidates:{S:cand(" "),U:cand("y")}},{candidates:{S:cand("x<unk_1>"),U:cand("y")}},{candidates:{S:cand("x{"),U:cand("y")}},{automaticAccept:true},{requiresReview:false},{identity:{...reply().identity,requestNonce:'stale'}},{identity:{...reply().identity,sourceRevision:8}},{identity:{...reply().identity,assetSha256:'c'.repeat(64)}},{identity:{...reply().identity,width:9999}},{rawDisagreement:false},{models:{...reply().models,U:'fake'}},{candidates:{S:{...cand('x'),eos:false},U:cand('y')}},{candidates:{S:cand('a'.repeat(8193)),U:cand('y')}}]){assert.equal(validateFormulaPhotoReply({...reply(),...patch},source,nonce),null);ok();}
+ // Extract the exact metadata transport, using a synthetic API response only.
+ // No real process, host, user data or network request.
+ const file=readFileSync('src/aiBoardFormulaPhoto.ts','utf8'),code=file.slice(file.indexOf('export async function requestFormulaPhoto'));
+ let actor=source.actorId,current=true,calls=[],mutate=()=>{};
+ const request=new Function('FORMULA_PHOTO_ENABLED','getCachedSelfhostAccountId','validFormulaRegion','selfhostFormulaOcrRequest','validateFormulaPhotoReply','crypto',ts.transpileModule(code.replace('export async','async')+'\nreturn requestFormulaPhoto;', {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText)(true,()=>actor,validFormulaRegion,async(boardId,actorId,bodyText,signal,fence)=>{calls.push({boardId,actorId,bodyText});assert.ok(fence());const body=JSON.parse(bodyText);assert.deepEqual(Object.keys(body).sort(),['requestNonce','objectId','assetId','assetSha256','sourceRevision','configuredCrop','sourceGeometry','region'].sort());assert.equal(boardId,source.boardId);assert.equal(actorId,source.actorId);mutate();return reply(body.requestNonce);},validateFormulaPhotoReply,{randomUUID:()=>nonce});
+ const controller=new AbortController();assert.equal((await request(source,region,controller.signal,()=>current)).candidates.S.raw,'−12,3');ok();
+ actor='other';await assert.rejects(request(source,region,controller.signal,()=>current));assert.equal(calls.length,1);ok();actor=source.actorId;
+ current=false;await assert.rejects(request(source,region,controller.signal,()=>current));assert.equal(calls.length,1);ok();current=true;
+ mutate=()=>{current=false};await assert.rejects(request(source,region,controller.signal,()=>current));assert.equal(calls.length,2);ok();current=true;
+ mutate=()=>controller.abort();await assert.rejects(request(source,region,controller.signal,()=>current));assert.equal(calls.length,3);ok();
+ const api=readFileSync('src/selfhostApi.ts','utf8'),apiCode=api.slice(api.indexOf('export async function selfhostFormulaOcrRequest'),api.indexOf('export type MaintenanceStatus'));
+ let response,apiCalls=0;actor=source.actorId;current=true;
+ const apiRequest=new Function('getCachedSelfhostAccountId','selfhostSession','rawRequest',ts.transpileModule(apiCode.replace('export async','async')+'\nreturn selfhostFormulaOcrRequest;', {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText)(()=>actor,async()=>({user:{id:source.actorId},access_token:'synthetic'}),async(path,init,token)=>{apiCalls++;assert.equal(path,`/api/v1/boards/${source.boardId}/formula-ocr`);assert.equal(init.redirect,'error');assert.equal(token,'synthetic');return response;});
+ const apiSignal=new AbortController();response=new Response(JSON.stringify(reply()),{headers:{'content-type':'application/json'}});assert.deepEqual(await apiRequest(source.boardId,source.actorId,'{}',apiSignal.signal,()=>current),reply());ok();
+ response=new Response('x'.repeat(71*1024),{headers:{'content-type':'application/json'}});await assert.rejects(apiRequest(source.boardId,source.actorId,'{}',apiSignal.signal,()=>current));ok();
+ response=new Response('{}',{headers:{'content-type':'text/html'}});await assert.rejects(apiRequest(source.boardId,source.actorId,'{}',apiSignal.signal,()=>current));ok();
+ response=new Response('{}',{status:401,headers:{'content-type':'application/json'}});const beforeCalls=apiCalls;await assert.rejects(apiRequest(source.boardId,source.actorId,'{}',apiSignal.signal,()=>current));assert.equal(apiCalls,beforeCalls+1);ok();
+ let cancelled=false;response=new Response(new ReadableStream({pull(){return new Promise(()=>{});},cancel(){cancelled=true;}}),{headers:{'content-type':'application/json'}});const pending=apiRequest(source.boardId,source.actorId,'{}',apiSignal.signal,()=>current);await new Promise(r=>setTimeout(r,5));apiSignal.abort();await assert.rejects(pending);assert.ok(cancelled);ok();
+ const ui=readFileSync('src/BoardFormulaPhotoReview.tsx','utf8'),app=readFileSync('src/BoardApp.tsx','utf8');assert.match(ui,/useState\(""\).*setChecked/);assert.doesNotMatch(ui,/runBoardAssistant|resolveBoardTutorTurn|commit\(/);assert.match(ui,/if\(checked&&text\.trim\(\)&&currentRef\.current\(\)\)/);assert.match(app,/onUse=\{text=>setOcrView\(old=>old\?\.status==="review"\?\{\.\.\.old,text,checked:false\}:old\)\}/);ok();
+ console.log('Optional formula-photo source/metadata/candidate/review tests:',count);
+}finally{await server.close()}
