@@ -2,7 +2,7 @@ import type {Item,Point} from "./boardModel";
 import {boardTone,entryBelongsToSubject,isSubjectBoard} from "./LektrusSubjectBoard";
 import {makeSciencePresetItem} from "./lektrusSciencePresets";
 export function parseLabPreparationRequest(prompt:string):{kind:"numbered";index:number}|{kind:"clarify"}|null{
- const s=prompt.trim().replace(/ё/g,"е");
+ const s=prompt.trim().replace(/ё/gi,"е");
  const m=s.match(/^подготовь(?:те)? (?:все для реакции|виртуальную лабораторию для реакции) в (?:задаче|задании) (?:№\s*)?(\d{1,2})[.!]?$/iu);
  if(m){const index=Number(m[1]);return index>=1&&index<=40?{kind:"numbered",index}:{kind:"clarify"};}
  const word=s.match(/^подготовь(?:те)? (?:все для реакции|виртуальную лабораторию для реакции) в (первой|второй|третьей|четвертой|пятой|шестой|седьмой|восьмой|девятой|десятой) задаче[.!]?$/iu);
@@ -17,8 +17,10 @@ export function numberedLabCondition(item:Item,index:number):string|undefined{
    const entry=entries[index-1],value=entry?.prompt;
    // Read only the actual rendered condition. Other populated fields may
    // introduce constraints; don't silently drop them or inspect answers.
+   const title=entry?.title.trim()??"";
+   const titleNumber=title.match(/^(?:задача|задание)\s+(\d{1,2})$/iu);
    if(!entry||entry.kind!=="task"||entry.activity||Object.values(entry.details??{}).some(v=>v.trim())||
-     entry.title.trim()&&!/^(?:задача|задание)\s+\d{1,2}$/iu.test(entry.title.trim()))return undefined;
+     title&&(!titleNumber||Number(titleNumber[1])!==index))return undefined;
    return typeof value==="string"&&value.trim()&&value.length<=1000&&!containsKey(value)?value.trim():undefined;
  }
  if(item.kind==="checklist"){

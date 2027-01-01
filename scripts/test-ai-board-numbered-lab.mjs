@@ -12,14 +12,14 @@ try{
  const {parseExperimentRequest,parseExperimentCondition,buildExperiment}=await server.ssrLoadModule('/src/aiBoardExperiment.ts');
  const prompt='Подготовь всё для реакции в пятой задаче',condition='Реакция хлорида кальция с карбонатом натрия';
  let n=0,id=0;const makeId=()=>String(++id);
- assert.deepEqual(r(prompt),{kind:'numbered',index:5});assert.deepEqual(r('Подготовь все для реакции в задании № 5'),{kind:'numbered',index:5});assert.equal(r('Подготовь все для реакции в задаче 0').kind,'clarify');n+=3;
+ assert.deepEqual(r(prompt),{kind:'numbered',index:5});assert.deepEqual(r('Подготовь все для реакции в задании № 5'),{kind:'numbered',index:5});assert.equal(r('Подготовь все для реакции в задаче 0').kind,'clarify');assert.deepEqual(r('ПОДГОТОВЬ ВСЁ ДЛЯ РЕАКЦИИ В ПЯТОЙ ЗАДАЧЕ'),{kind:'numbered',index:5});n+=4;
  const item={id:'worksheet',kind:'checklist',x:0,y:0,width:400,height:300,text:'Задачи',checklistItems:['1','2','3','4',condition],checklistDone:[false,false,false,false,false]};
  assert.equal(c(item,5),condition);assert.equal(c(item,6),undefined);assert.equal(c({...item,hidden:true},5),undefined);assert.equal(c({...item,checklistItems:[...item.checklistItems.slice(0,4),condition+'\nОтвет: key']},5),undefined);n+=4;
  const text={...item,kind:'text',text:'Задача 4: Другое\nЗадача 5: '+condition};
  assert.equal(c(text,5),condition);assert.equal(c({...text,text:text.text+'\n5. '+condition},5),undefined);assert.equal(c({...text,text:text.text+'\nОтвет: key'},5),undefined);assert.equal(c({...text,text:text.text+'\nНе проводить эту реакцию.'},5),undefined);n+=4;
  const entry=(i,p)=>({...newSubjectBoardEntry('e'+i,'task','chemistry'),prompt:p,activity:undefined,details:{},answer:'private key',solution:'private solution'});
  const native={...item,kind:'graph',graphFigureId:'subject-board-chemistry',subjectBoardEntries:[entry(1,'one'),entry(2,'two'),entry(3,'three'),entry(4,'four'),entry(5,condition)]};
- assert.equal(c(native,5),condition);assert.equal(c({...native,subjectBoardEntries:[...native.subjectBoardEntries.slice(0,4),{...native.subjectBoardEntries[4],details:{given:'extra'}}]},5),undefined);n+=2;
+ assert.equal(c(native,5),condition);assert.equal(c({...native,subjectBoardEntries:[...native.subjectBoardEntries.slice(0,4),{...native.subjectBoardEntries[4],title:'Задача 4'}]},5),undefined);assert.equal(c({...native,subjectBoardEntries:[...native.subjectBoardEntries.slice(0,4),{...native.subjectBoardEntries[4],title:'Задача 5'}]},5),condition);n+=2;assert.equal(c({...native,subjectBoardEntries:[...native.subjectBoardEntries.slice(0,4),{...native.subjectBoardEntries[4],details:{given:'extra'}}]},5),undefined);n+=2;
  for(const v of ['CaCl2 + Na2CO3','Na₂CO₃ + CaCl₂',condition,'Запишите уравнение реакции хлорида кальция с карбонатом натрия']){assert.equal(recognize(v),true,v);n++;}
  for(const v of ['CaCl2 + Na2CO3; нагрейте','CaCl2 + Na2CO3 -> CaCO3','CaCl2 + Na2CO3, 10 мл','CaCl2 + Na2CO3\nОтвет: key','неизвестная реакция','CaCl2 + Na2CO3 + другое вещество']){assert.equal(recognize(v),false,v);n++;}
  const ready=b(condition,5,{x:300,y:300},makeId);
