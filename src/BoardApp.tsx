@@ -1,3 +1,4 @@
+import {parseExperimentRequest,parseExperimentCondition,buildExperiment,experimentExamples} from "./aiBoardExperiment";
 import {applyGraphAssistant,supportsGraphAssistant,graphAssistantHelp} from "./aiBoardGraphDraft";
 import BoardNativeDraftAssistant from "./BoardNativeDraftAssistant";
 import {applyNativeDraftCommand,type NativeDraft} from "./aiBoardNativeDraft";
@@ -2313,6 +2314,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const aiAssistantRun=useRef(0);
   const aiTutorDialogue=useRef<TutorDialogue|null>(null);
   const pendingBoardAgentPlan=useRef<{prepared:BoardAgentReady;scope:string;permissions:string;view:string;localSettings:string;expires:number}|null>(null);
+  const pendingExperiment=useRef<{item:Item;preview:string[];scope:string;epoch:number;baseline:string;selection:string;view:string;source?:{id:string;text:string};expires:number}|null>(null);
   const pendingObjectResponse=useRef<{prepared:Extract<ResponsePrepared,{status:"ready"}>;scope:string;expires:number}|null>(null);
   const aiAssistantInFlight=useRef(false);
   const aiGenerationInFlight=useRef(false);
@@ -2321,7 +2323,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     aiDraftScope.current="";setBoardAiDraft(null);setBoardAiError("");setBoardAiGenerating(false);
   };
   const closeBoardAi=()=>{
-    ++aiAssistantRun.current;aiAssistantInFlight.current=false;aiTutorDialogue.current=null;pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;setBoardAssistantBusy(false);
+    ++aiAssistantRun.current;aiAssistantInFlight.current=false;aiTutorDialogue.current=null;pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;setBoardAssistantBusy(false);
     discardAiDraft();setBoardAiOpen(false);
   };
   const aiRenderedScope=useRef(aiScope);
@@ -5198,7 +5200,28 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       respond(`План выполнен. Локальный результат проверен.\n${prepared.receipt.join("\n")}${prepared.changed?"\nИзменения переданы штатному сохранению; серверное подтверждение отдельно.":"\nДокумент не изменялся."}`);
     };
     try{
+      const experimentAllowed=()=>current()&&canEdit&&!isStudent&&roleCapabilities.canUseTeacherTools&&canUseBoardCreationTool("graph",roleCapabilities)&&!demoMode&&lectrisBoardOrganization.subject==="Физика"&&!layoutEditing&&!presentation&&!gesture.current&&!eraserSession.current&&!editing&&!saveBlocked&&!boardResumePendingRef.current&&!agentEditorEvidence.current.length&&!boardAiDraft&&!pendingMathItem&&!pendingStudyItem&&!studyOpen&&!linkMediaOpen;
+      const visibleCondition=(id:string)=>{
+        const durable=itemsRef.current.find(item=>item.id===id);
+        const shown=renderedObjectResponseTarget(committedDisplayItems,remoteLiveItems,remoteObjectPoses,id);
+        return durable&&shown&&["text","sticky"].includes(durable.kind)&&JSON.stringify(durable)===JSON.stringify(shown)&&typeof durable.text==="string"?durable.text:undefined;
+      };
       if(/^(?:выполни|подтверди)\s+план[.!]?$/iu.test(prompt)){
+        const experiment=pendingExperiment.current;pendingExperiment.current=null;
+        if(experiment){
+          if(!experimentAllowed()||experiment.scope!==scope||experiment.epoch!==membershipWrite.current.epoch||Date.now()>experiment.expires||
+            experiment.baseline!==JSON.stringify(itemsRef.current)||experiment.selection!==JSON.stringify(agentSelectionRef.current)||experiment.view!==JSON.stringify(viewRef.current)||
+            experiment.source&&visibleCondition(experiment.source.id)!==experiment.source.text||
+            itemsRef.current.some(item=>item.id===experiment.item.id)){
+            respond("Условия, доска или права изменились. Подготовьте опыт заново; ничего не добавлено.");return;
+          }
+          const expected=stampNewBoardItemAuthors(itemsRef.current,[experiment.item],authUser.id)[0];
+          if(!commit([...itemsRef.current,expected],{immediatePaint:true})||!acceptedLegacyEditorDraft(itemsRef.current.find(item=>item.id===expected.id),expected)){
+            respond("Не удалось подтвердить добавление модели локально. Проверьте доску.");return;
+          }
+          setTool("select");setSelected([expected.id]);
+          respond("Модель добавлена на доску и проверена локально. Серверное сохранение отдельно.\n"+experiment.preview.join("\n"));return;
+        }
         const response=pendingObjectResponse.current;pendingObjectResponse.current=null;
         const pending=pendingBoardAgentPlan.current;pendingBoardAgentPlan.current=null;aiTutorDialogue.current=null;
         if(response){if(response.scope!==scope||Date.now()>response.expires){respond("План устарел. Повторите команду; ничего не изменено.");return;}executeResponse(response.prepared,true);return;}
@@ -5207,11 +5230,32 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         await executePlan(pending.prepared,true);return;
       }
       if(/^(?:отмени|отменить)\s+план[.!]?$/iu.test(prompt)){
-        const hadPlan=!!pendingBoardAgentPlan.current||!!pendingObjectResponse.current;pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;aiTutorDialogue.current=null;
+        const hadPlan=!!pendingBoardAgentPlan.current||!!pendingObjectResponse.current||!!pendingExperiment.current;pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;aiTutorDialogue.current=null;
         respond(hadPlan?"План отменён. Ничего не изменено.":"Нет подготовленного плана.");return;
       }
       // A new unrelated request invalidates an older prepared plan.
-      pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;
+      pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;
+      const experimentRequest=parseExperimentRequest(prompt);
+      if(experimentRequest){
+        aiTutorDialogue.current=null;
+        if(experimentRequest.kind==="clarify"){respond("Укажите условие после «Смоделируй опыт:» или выберите видимый текст. "+experimentExamples);return;}
+        if(!experimentAllowed()){respond("Создание модели доступно преподавателю на доске предмета «Физика» без открытых редакторов. Ничего не изменено.");return;}
+        const id=experimentRequest.kind==="selected"&&agentSelectionRef.current.length===1?agentSelectionRef.current[0]:undefined;
+        const condition=experimentRequest.kind==="direct"?experimentRequest.condition:id?visibleCondition(id):undefined;
+        if(condition===undefined){respond("Выберите один видимый текст или стикер с условием. Изображения пока не распознаются.");return;}
+        const parsed=parseExperimentCondition(condition);
+        if(!parsed.ok){respond(parsed.message);return;}
+        const rect=board.current?.getBoundingClientRect();
+        if(!rect){respond("Доска ещё недоступна.");return;}
+        const center=world({x:rect.width/2,y:rect.height/2});
+        const made=buildExperiment(parsed.experiment,center,createId);
+        if(!made){respond("Не удалось построить проверяемую учебную модель.");return;}
+        let item:Item;
+        try{item=parseDocument(JSON.stringify({version:1,title:"Опыт",view:{x:0,y:0,zoom:1},items:[made.item]})).items[0];}
+        catch{respond("Модель не прошла проверку документа.");return;}
+        pendingExperiment.current={item,preview:made.preview,scope,epoch:membershipWrite.current.epoch,baseline:JSON.stringify(itemsRef.current),selection:JSON.stringify(agentSelectionRef.current),view:JSON.stringify(viewRef.current),...(id?{source:{id,text:condition}}:{}),expires:Date.now()+120000};
+        respond("План подготовлен. Ещё ничего не изменено.\n"+made.preview.join("\n")+"\nПодтвердите «Выполни план» или «Отмени план»; срок 2 минуты.");return;
+      }
       const responseRequest=parseObjectResponseRequest(prompt);
       if(responseRequest){
         aiTutorDialogue.current=null;
@@ -12162,7 +12206,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             <header><div className="board-ai-title"><Icon name="robot" size={22}/><div><strong>AI-помощник по доске</strong><span>Команды, решения задач и учебные материалы</span></div></div><button type="button" onClick={closeBoardAi} aria-label="Закрыть">×</button></header>
             <nav className="board-ai-mode-tabs" aria-label="Режим помощника">
               <button type="button" className={boardAiMode==="assistant"?"active":""} disabled={boardAiGenerating} onClick={()=>setBoardAiMode("assistant")}>Работа с доской</button>
-              <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments||boardAssistantBusy} onClick={()=>{pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;aiTutorDialogue.current=null;setBoardAiMode("assignment")}}>Подготовить задание</button>
+              <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments||boardAssistantBusy} onClick={()=>{pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;aiTutorDialogue.current=null;setBoardAiMode("assignment")}}>Подготовить задание</button>
             </nav>
             {boardAiMode==="assistant"?<div className="board-ai-assistant">
               <div className="board-ai-chat-log" role="log" aria-live="polite">
@@ -12173,7 +12217,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               {!boardAssistantMessages.length&&<div className="board-ai-suggestions">
                 {["Реши 2x + 3 = 11","Объясни правило -тся и -ться","Реши выделенное","Подскажи, как решить 2x + 3 = 11","Сводка доски","Покажи историю изменений","Найди формулу на доске","Создай формулу: F = ma","Создай таблицу: Величина | Обозначение; Сила | F","Создай фрейм: План урока",...(canCreateAssignments?["Подготовь 3 задания по математике на дроби"]:[])].map(prompt=><button type="button" key={prompt} onClick={()=>void runBoardAssistant(prompt)}>{prompt}</button>)}
               </div>}
-              {(pendingBoardAgentPlan.current||pendingObjectResponse.current)&&<div className="board-ai-plan-actions" role="group" aria-label="Подтверждение плана"><button type="button" className="secondary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Отмени план")}>Отменить план</button><button type="button" className="primary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Выполни план")}>Выполнить план</button></div>}
+              {(pendingBoardAgentPlan.current||pendingObjectResponse.current||pendingExperiment.current)&&<div className="board-ai-plan-actions" role="group" aria-label="Подтверждение плана"><button type="button" className="secondary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Отмени план")}>Отменить план</button><button type="button" className="primary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Выполни план")}>Выполнить план</button></div>}
               <form className="board-ai-chat-compose" onSubmit={event=>{event.preventDefault();void runBoardAssistant(boardAssistantInput)}}>
                 <input value={boardAssistantInput} onChange={event=>setBoardAssistantInput(event.target.value)} placeholder="Задача, вопрос или команда…" aria-label="Команда для помощника"/>
                 <button type="submit" className="primary" disabled={!boardAssistantInput.trim()||boardAssistantBusy||boardAiGenerating}>{boardAssistantBusy?"…":"Отправить"}</button>

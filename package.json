@@ -17,6 +17,7 @@
     "test:ai-board-tutor": "node scripts/test-ai-board-tutor.mjs && node scripts/test-ai-board-tutor-math.mjs && node scripts/test-ai-board-tutor-science.mjs",
     "test:ai-board-agent": "node scripts/test-ai-board-agent-plan.mjs && node scripts/test-ai-board-agent-execution.mjs",
     "test:ai-board-subject-entry": "node scripts/test-ai-board-subject-entry.mjs",
+    "test:ai-board-experiments": "node scripts/test-ai-board-experiments.mjs",
     "test:ai-board-subject-native": "node scripts/test-ai-board-subject-native.mjs",
     "test:ai-board-live-graph": "node scripts/test-ai-board-live-graph.mjs",
     "test:ai-board-native-draft": "node scripts/test-ai-board-native-draft.mjs",
