@@ -1,7 +1,10 @@
 /* Lektrus PWA: only the app shell and versioned public assets are cached.
    Board documents, invitations, authentication, Supabase and realtime are
    deliberately network-only. Offline access does NOT imply offline syncing. */
-const CACHE = "lektrus-shell-20261231-v16";
+const CACHE = "lektrus-shell-20270101-v17";
+// Exact public model assets only, lazily cached after first use. Neither
+// original board images nor OCR text is ever passed to this cache.
+const OCR_ASSETS=new Set(["guarded-worker.js","worker.min.js","core/tesseract-core-lstm.wasm.js","core/tesseract-core-simd-lstm.wasm.js","core/tesseract-core-lstm.wasm","core/tesseract-core-simd-lstm.wasm","lang/rus.traineddata.gz","lang/eng.traineddata.gz"].map(name=>"/ocr/tesseract-6.0.1/"+name));
 const SHELL = ["/", "/lektrus-icon-192.png", "/lektrus-icon-512.png", "/lektrus-pwa-icon-192.png", "/lektrus-pwa-icon-512.png", "/lektrus-pwa-maskable-512.png", "/service-unavailable.html"];
 
 self.addEventListener("install", event => {
@@ -61,6 +64,17 @@ self.addEventListener("fetch", event => {
       }
     })());
     return;
+  }
+
+  if(OCR_ASSETS.has(url.pathname)&&!url.search&&request.cache!=="no-store"){
+    event.respondWith((async()=>{
+      const cache=await caches.open(CACHE),cached=await cache.match(request);
+      if(cached)return cached;
+      const response=await fetch(request,{redirect:"error",credentials:"omit"});
+      if(response.ok&&response.type==="basic"&&!response.redirected&&response.url===url.href&&!/text\/html/i.test(response.headers.get("content-type")||""))
+        await cache.put(request,response.clone()).catch(()=>{});
+      return response;
+    })());return;
   }
 
   // Vite's hashed assets are immutable. No board media or API data is cached.

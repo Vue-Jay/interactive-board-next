@@ -8,6 +8,10 @@
 !src/**
 !public/
 !public/**
+public/ocr/**
+!scripts/
+!scripts/prepare-ocr-assets.mjs
+!scripts/guarded-worker.js
 !server/
 !server/*.py
 server/test_*.py

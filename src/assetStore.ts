@@ -1,5 +1,6 @@
 import { isRemoteBackendEnabled, remoteAssetExists, remoteAssetRequest } from "./backend";
-import { selfhostAssetExists, selfhostDownloadAsset, selfhostUploadAsset, getCachedSelfhostAccountId } from "./selfhostApi";
+import { selfhostAssetExists, selfhostDownloadAsset, selfhostDownloadOcrAsset, selfhostUploadAsset, getCachedSelfhostAccountId } from "./selfhostApi";
+import {LEKTRUS_LOCAL_TEST_MODE,LEKTRUS_LOCAL_TEST_USER} from "./lektrusLocalTestMode";
 import type { DocumentData } from "./boardModel";
 import { makePreviewIdentity, persistentDisplayPreviewCache } from "./displayPreviewCache";
 
@@ -223,6 +224,19 @@ export async function getAsset(id: string, boardId: string): Promise<Blob | null
   })();
   downloads.set(key, pending);
   try { return await pending; } finally { if(downloads.get(key)===pending)downloads.delete(key); }
+}
+
+/** OCR needs an original tied to the specific board. Never use raw-ID
+ * legacy fallback or a cross-account memory cache as authorization. */
+export async function getOcrBoardAsset(id:string,boardId:string,actorId:string,signal:AbortSignal):Promise<Blob|null>{
+ const path=assetPath(boardId,id);
+ if(isDemoBoard(boardId)||signal.aborted)return null;
+ if(usesSelfhostAssets(boardId))return selfhostDownloadOcrAsset(boardId,id,actorId,signal);
+ // The supported production backend is self-hosted; no legacy storage/cache
+ // fallback can establish account authorization. Only explicit test builds
+ // may read their isolated synthetic local fixtures.
+ if(!LEKTRUS_LOCAL_TEST_MODE||actorId!==LEKTRUS_LOCAL_TEST_USER.id)return null;
+ const original=await getLocalAsset(path);return signal.aborted?null:original;
 }
 
 // Upload legacy local attachments before publishing a document referencing them.

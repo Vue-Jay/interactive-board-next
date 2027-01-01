@@ -1,3 +1,6 @@
+import type {OcrResult} from "./aiBoardOcr";
+import {ocrCriticalTokens} from "./aiBoardOcrRaster";
+import {visibleOcrImageTarget,renderedOcrImageVisible} from "./aiBoardOcrSource";
 import {parseLabPreparationRequest,numberedLabCondition,buildLabPreparation} from "./aiBoardLabPreparation";
 import {parseExperimentRequest,parseExperimentCondition,buildExperiment,experimentExamples} from "./aiBoardExperiment";
 import {applyGraphAssistant,supportsGraphAssistant,graphAssistantHelp} from "./aiBoardGraphDraft";
@@ -171,7 +174,7 @@ import { eraseStickerInk, eraserSweepBounds, resizeStickerInk, stickerAt, sticke
 import {coordinatePlaneViewport,graphPointSnapEnabled,isCoordinatePlane,isCoordinatePointGraph,planeAxisLabelFont,planeAxisLayout,planeLabelHalfWidth,isPlaneMajorTick,planePointFromClient,resizeCoordinatePlane,zoomCoordinatePlane,resolveCoordinatePointIndex,type CoordinatePoint} from "./coordinatePlane";
 import { inkIdsInLasso } from "./inkLasso";
 import { hitTestInk } from "./inkHitTest";
-import { ensureBoardAssets, getAsset, getDisplayAsset, putAsset, retainAssetObjectUrl } from "./assetStore";
+import { ensureBoardAssets, getAsset, getOcrBoardAsset, getDisplayAsset, putAsset, retainAssetObjectUrl } from "./assetStore";
 import { readInkPreferences, writeInkPreferences, withInkSetting } from "./inkPreferences";
 import { readBoardSessionTool, writeBoardSessionTool } from "./boardToolSession";
 import { cachedBoardPreview, scheduleBackgroundBoardPreview } from "./boardPreview";
@@ -2315,15 +2318,30 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const aiAssistantRun=useRef(0);
   const aiTutorDialogue=useRef<TutorDialogue|null>(null);
   const pendingBoardAgentPlan=useRef<{prepared:BoardAgentReady;scope:string;permissions:string;view:string;localSettings:string;expires:number}|null>(null);
-  const pendingExperiment=useRef<{item:Item;extraItem?:Item;subject?:"Химия";preview:string[];scope:string;epoch:number;baseline:string;selection:string;view:string;source?:{id:string;text:string;index?:number};expires:number}|null>(null);
+  const pendingExperiment=useRef<{item:Item;extraItem?:Item;subject?:"Химия";preview:string[];scope:string;epoch:number;baseline:string;selection:string;view:string;source?:{id:string;text:string;index?:number};imageFence?:()=>boolean;expires:number}|null>(null);
   const pendingObjectResponse=useRef<{prepared:Extract<ResponsePrepared,{status:"ready"}>;scope:string;expires:number}|null>(null);
   const aiAssistantInFlight=useRef(false);
   const aiGenerationInFlight=useRef(false);
+  const ocrAbort=useRef<AbortController|null>(null);
+  const ocrGeneration=useRef(0);
+  const ocrSourceKeyRef=useRef("");
+  const ocrCropUrl=useRef<string|null>(null);
+  const ocrActiveFence=useRef<(()=>boolean)|null>(null);
+  const ocrFenceTimer=useRef<ReturnType<typeof setInterval>|null>(null);
+  const ocrReview=useRef<{result:OcrResult;options:{signal:AbortSignal;isCurrent:()=>boolean}}|null>(null);
+  const [ocrView,setOcrView]=useState<{status:"running"|"review"|"error";text:string;confidence?:number;progress?:number;cropUrl?:string;raw?:string;checked?:boolean}|null>(null);
+  const clearBoardOcr=()=>{
+    ++ocrGeneration.current;ocrAbort.current?.abort();ocrAbort.current=null;ocrReview.current=null;ocrActiveFence.current=null;
+    if(ocrFenceTimer.current!==null){clearInterval(ocrFenceTimer.current);ocrFenceTimer.current=null;}
+    if(ocrCropUrl.current){URL.revokeObjectURL(ocrCropUrl.current);ocrCropUrl.current=null;}setOcrView(null);
+  };
+
   const discardAiDraft=()=>{
     ++aiGeneration.current;aiGenerationInFlight.current=false;
     aiDraftScope.current="";setBoardAiDraft(null);setBoardAiError("");setBoardAiGenerating(false);
   };
   const closeBoardAi=()=>{
+    clearBoardOcr();
     ++aiAssistantRun.current;aiAssistantInFlight.current=false;aiTutorDialogue.current=null;pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;setBoardAssistantBusy(false);
     discardAiDraft();setBoardAiOpen(false);
   };
@@ -3196,6 +3214,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     "pointerId"|"clientX"|"clientY"|"altKey"|"shiftKey">|null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const agentSelectionRef=useRef(selected);agentSelectionRef.current=selected;
+
   const [lectrisInspectorOpen,setLectrisInspectorOpen]=useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const objectEditorOpen = Boolean(
@@ -3535,6 +3554,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // document that another participant updated while this board was asleep.
   const [boardResumePending,setBoardResumePending]=useState(false);
   const boardResumePendingRef=useRef(false);
+  const ocrSelected=selected.length===1&&items.filter(item=>item.id===selected[0]).length===1?items.find(item=>item.id===selected[0]&&item.kind==="image"&&item.assetId):undefined;
+  const ocrDisplayed=ocrSelected?visibleOcrImageTarget(committedDisplayItems,remoteLiveItems,remoteObjectPoses,ocrSelected.id):undefined;
+  const ocrSourceKey=boardAiOpen&&boardAiMode==="assistant"&&canEdit&&!isStudent&&roleCapabilities.canUseTeacherTools&&!demoMode&&!rollbackEditor&&!layoutEditing&&!presentation&&!saveBlocked&&!boardResumePendingRef.current&&!objectEditorOpen&&!agentEditorEvidence.current.length&&!gesture.current&&!eraserSession.current&&ocrSelected&&ocrDisplayed&&JSON.stringify(ocrSelected)===JSON.stringify(ocrDisplayed)?
+    JSON.stringify([aiScope,membershipWrite.current.epoch,view,boardViewportSize,ocrSelected]):"";
+  if(ocrSourceKeyRef.current!==ocrSourceKey){ocrSourceKeyRef.current=ocrSourceKey;++ocrGeneration.current;}
+  useLayoutEffect(()=>{clearBoardOcr();},[ocrSourceKey]);
+  useEffect(()=>{
+    const invalidate=()=>clearBoardOcr();window.addEventListener("lektrus:session-changed",invalidate);
+    return()=>{if(ocrFenceTimer.current!==null)clearInterval(ocrFenceTimer.current);window.removeEventListener("lektrus:session-changed",invalidate);ocrAbort.current?.abort();if(ocrCropUrl.current)URL.revokeObjectURL(ocrCropUrl.current);};
+  },[]);
+
   const boardResumeRequestRunning=useRef(false);
   const [boardResumeAttempt,setBoardResumeAttempt]=useState(0);
   const boardBackgroundSince=useRef<number|null>(document.hidden?Date.now():null);
@@ -5101,8 +5131,62 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const target=viewForBounds(bounds,padding);if(target)setView(target);
   };
 
+  const startBoardOcr=async()=>{
+    if(!ocrSelected?.assetId||!ocrSourceKey||!membershipCanSend()||agentEditorEvidence.current.length||gesture.current||eraserSession.current||boardAssistantBusy||aiGenerationInFlight.current)return;
+    if(!renderedOcrImageVisible(board.current,ocrSelected.id)){setNotice("Покажите изображение целиком, дождитесь загрузки и уберите перекрывающие инструменты.");return;}
+    clearBoardOcr();pendingExperiment.current=null;pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;aiTutorDialogue.current=null;
+    const generation=ocrGeneration.current,key=ocrSourceKey,item=ocrSelected,controller=new AbortController();ocrAbort.current=controller;
+    const isCurrent=()=>!controller.signal.aborted&&boardMounted.current&&membershipCanSend()&&ocrGeneration.current===generation&&ocrSourceKeyRef.current===key&&
+      itemsRef.current.filter(value=>value.id===item.id).length===1&&JSON.stringify(itemsRef.current.find(value=>value.id===item.id))===JSON.stringify(item)&&agentSelectionRef.current.length===1&&agentSelectionRef.current[0]===item.id&&!gesture.current&&!eraserSession.current&&!agentEditorEvidence.current.length&&!boardResumePendingRef.current&&!fastPanDirty.current&&!viewerPendingPan.current&&renderedOcrImageVisible(board.current,item.id);
+    ocrActiveFence.current=isCurrent;
+    ocrFenceTimer.current=setInterval(()=>{if(!ocrActiveFence.current){if(ocrFenceTimer.current!==null)clearInterval(ocrFenceTimer.current);ocrFenceTimer.current=null;}else if(!ocrActiveFence.current())clearBoardOcr();},100);
+    setOcrView({status:"running",text:"",progress:0});
+    const deadline=setTimeout(()=>{if(isCurrent()){ocrActiveFence.current=null;setOcrView({status:"error",text:"Превышено время подготовки и распознавания изображения."});controller.abort();}},45000);
+    try{
+      const [{createLocalOcr},{visibleOcrRaster}]=await Promise.all([import("./aiBoardOcr"),import("./aiBoardOcrRaster")]);
+      if(!isCurrent())throw Error("Выбор изменился.");
+      const blob=await getOcrBoardAsset(item.assetId!,boardSummary.id,authUser.id,controller.signal);
+      if(!blob||!isCurrent())throw Error("Оригинал изображения недоступен.");
+      const raster=await visibleOcrRaster(blob,item.imageCrop,isCurrent);
+      const options={signal:controller.signal,isCurrent,progress:(progress:number)=>{if(isCurrent())setOcrView({status:"running",text:"",progress});}};
+      const result=await createLocalOcr(window.location.origin).recognize(raster,options);
+      if(!isCurrent())return;
+      const cropUrl=URL.createObjectURL(new Blob([Uint8Array.from(raster).buffer],{type:"image/png"}));
+      ocrCropUrl.current=cropUrl;ocrReview.current={result,options};setOcrView({status:"review",text:result.text,raw:result.text,cropUrl,checked:false,confidence:result.confidence});
+    }catch{
+      if(isCurrent()){ocrActiveFence.current=null;setOcrView({status:"error",text:"Не удалось распознать изображение локально. Проверьте доступность оригинала, формат статичного PNG/JPEG/WebP и качество печатного текста."});}
+    }finally{clearTimeout(deadline);}
+  };
+  const applyReviewedOcr=async(action:"solve"|"model")=>{
+    const review=ocrReview.current,text=ocrView?.text;
+    if(!review||ocrView?.status!=="review"||!ocrView.checked||!text||!review.options.isCurrent())return;
+    if(action==="model"&&lectrisBoardOrganization.subject!=="Физика"){setNotice("Модель по тексту доступна на доске предмета «Физика».");return;}
+    ocrReview.current=null; // claim the single-use review before the await
+    let checked:string;try{const {acceptReviewedOcr}=await import("./aiBoardOcr");checked=acceptReviewedOcr(review.result,text,review.options);}catch{if(review.options.isCurrent())clearBoardOcr();return;}
+    if(!review.options.isCurrent())return;
+    if(ocrCropUrl.current){URL.revokeObjectURL(ocrCropUrl.current);ocrCropUrl.current=null;}
+    setOcrView(null);aiTutorDialogue.current=null;
+    const append=(message:string)=>setBoardAssistantMessages(old=>[...old,{id:createId(),role:"assistant" as const,text:message}].slice(-30));
+    if(action==="solve"){
+      // OCR output is untrusted data, never a board command. The finite
+      // tutor receives no selected objects or previous dialogue context.
+      const answer=resolveBoardTutorTurn("Реши: "+checked,{kind:"unknown"},[],[],null);
+      append(answer?.text??"Проверенный текст не соответствует поддерживаемому виду учебной задачи.");ocrActiveFence.current=null;
+      return;
+    }
+    const parsed=parseExperimentCondition(checked);
+    if(!parsed.ok){append(parsed.message);ocrActiveFence.current=null;return;}
+    if(!review.options.isCurrent()||!canUseBoardCreationTool("graph",roleCapabilities)||layoutEditing||presentation||saveBlocked||boardResumePendingRef.current||agentEditorEvidence.current.length||gesture.current||eraserSession.current)return;
+    const rect=board.current?.getBoundingClientRect();if(!rect)return;
+    const made=buildExperiment(parsed.experiment,world({x:rect.width/2,y:rect.height/2}),createId);if(!made)return;
+    let item:Item;try{item=parseDocument(JSON.stringify({version:1,title:"Опыт",view:{x:0,y:0,zoom:1},items:[made.item]})).items[0];}catch{return;}
+    pendingExperiment.current={item,preview:made.preview,scope:aiScopeRef.current,epoch:membershipWrite.current.epoch,baseline:JSON.stringify(itemsRef.current),selection:JSON.stringify(agentSelectionRef.current),view:JSON.stringify(viewRef.current),imageFence:review.options.isCurrent,expires:Date.now()+120000};
+    append("План подготовлен. Ещё ничего не изменено.\n"+made.preview.join("\n")+"\nПодтвердите «Выполни план» или «Отмени план»; срок 2 минуты.");
+  };
+
   const runBoardAssistant = async (rawPrompt: string) => {
     const prompt=rawPrompt.trim();
+    if(!/^(?:выполни|подтверди)\s+план[.!]?$/iu.test(prompt))clearBoardOcr();
     if(!prompt||aiAssistantInFlight.current||aiGenerationInFlight.current||!canEdit||!membershipCanSend())return;
     const run=++aiAssistantRun.current,scope=aiScopeRef.current;
     aiAssistantInFlight.current=true;
@@ -5214,6 +5298,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           if(!experimentAllowed(experiment.subject??"Физика")||(experiment.extraItem&&!canUseBoardCreationTool("checklist",roleCapabilities))||experiment.scope!==scope||experiment.epoch!==membershipWrite.current.epoch||Date.now()>experiment.expires||
             experiment.baseline!==JSON.stringify(itemsRef.current)||experiment.selection!==JSON.stringify(agentSelectionRef.current)||experiment.view!==JSON.stringify(viewRef.current)||
             experiment.source&&visibleCondition(experiment.source.id,experiment.source.index)!==experiment.source.text||
+            experiment.imageFence&&!experiment.imageFence()||
             itemsRef.current.some(item=>item.id===experiment.item.id||item.id===experiment.extraItem?.id)){
             respond("Условия, доска или права изменились. Подготовьте опыт заново; ничего не добавлено.");return;
           }
@@ -12228,7 +12313,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             <header><div className="board-ai-title"><Icon name="robot" size={22}/><div><strong>AI-помощник по доске</strong><span>Команды, решения задач и учебные материалы</span></div></div><button type="button" onClick={closeBoardAi} aria-label="Закрыть">×</button></header>
             <nav className="board-ai-mode-tabs" aria-label="Режим помощника">
               <button type="button" className={boardAiMode==="assistant"?"active":""} disabled={boardAiGenerating} onClick={()=>setBoardAiMode("assistant")}>Работа с доской</button>
-              <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments||boardAssistantBusy} onClick={()=>{pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;aiTutorDialogue.current=null;setBoardAiMode("assignment")}}>Подготовить задание</button>
+              <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments||boardAssistantBusy} onClick={()=>{pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;aiTutorDialogue.current=null;clearBoardOcr();setBoardAiMode("assignment")}}>Подготовить задание</button>
             </nav>
             {boardAiMode==="assistant"?<div className="board-ai-assistant">
               <div className="board-ai-chat-log" role="log" aria-live="polite">
@@ -12240,6 +12325,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 {["Реши 2x + 3 = 11","Объясни правило -тся и -ться","Реши выделенное","Подскажи, как решить 2x + 3 = 11","Сводка доски","Покажи историю изменений","Найди формулу на доске","Создай формулу: F = ma","Создай таблицу: Величина | Обозначение; Сила | F","Создай фрейм: План урока",...(canCreateAssignments?["Подготовь 3 задания по математике на дроби"]:[])].map(prompt=><button type="button" key={prompt} onClick={()=>void runBoardAssistant(prompt)}>{prompt}</button>)}
               </div>}
               {(pendingBoardAgentPlan.current||pendingObjectResponse.current||pendingExperiment.current)&&<div className="board-ai-plan-actions" role="group" aria-label="Подтверждение плана"><button type="button" className="secondary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Отмени план")}>Отменить план</button><button type="button" className="primary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Выполни план")}>Выполнить план</button></div>}
+              {ocrSourceKey&&<div className="board-ai-ocr">
+                {!ocrView&&<button type="button" className="secondary" disabled={boardAssistantBusy} onClick={()=>void startBoardOcr()}>Распознать текст выделенного изображения</button>}
+                {ocrView?.status==="running"&&<><p role="status">Локальное распознавание… {Math.round((ocrView.progress??0)*100)}%</p><button type="button" onClick={clearBoardOcr}>Отменить распознавание</button></>}
+                {ocrView?.status==="error"&&<><p role="alert">{ocrView.text}</p><button type="button" onClick={clearBoardOcr}>Закрыть</button></>}
+                {ocrView?.status==="review"&&<><strong>Проверьте распознанный печатный текст</strong><small>OCR оценивает уверенность примерно в {Math.round(ocrView.confidence??0)}%. Это не точность. Формулы, рукопись, знаки и числа могут быть распознаны неверно. Сравните с видимой областью и исправьте текст.</small>
+                  <div className="board-ai-ocr-compare"><img src={ocrView.cropUrl} alt="Видимая область выбранного изображения"/><textarea aria-label="Проверенный текст условия" value={ocrView.text} maxLength={12000} onChange={event=>setOcrView({...ocrView,text:event.target.value,checked:false})}/></div>
+                  <details><summary>Исходный результат OCR</summary><pre>{ocrView.raw}</pre></details>
+                  <small>Особенно проверьте: {ocrCriticalTokens(ocrView.text).join(" · ")||"числа, единицы и символы"}</small>
+                  <label><input type="checkbox" checked={ocrView.checked===true} onChange={event=>setOcrView({...ocrView,checked:event.target.checked})}/> Сверил текст с видимой областью изображения</label>
+                  <div><button type="button" onClick={clearBoardOcr}>Отмена</button><button type="button" disabled={!ocrView.checked||!ocrView.text.trim()||boardAssistantBusy} onClick={()=>void applyReviewedOcr("solve")}>Проверил текст · решить</button>{lectrisBoardOrganization.subject==="Физика"&&<button type="button" disabled={!ocrView.checked||!ocrView.text.trim()||boardAssistantBusy} onClick={()=>void applyReviewedOcr("model")}>Проверил текст · подготовить модель</button>}</div></>}
+              </div>}
               <form className="board-ai-chat-compose" onSubmit={event=>{event.preventDefault();void runBoardAssistant(boardAssistantInput)}}>
                 <input value={boardAssistantInput} onChange={event=>setBoardAssistantInput(event.target.value)} placeholder="Задача, вопрос или команда…" aria-label="Команда для помощника"/>
                 <button type="submit" className="primary" disabled={!boardAssistantInput.trim()||boardAssistantBusy||boardAiGenerating}>{boardAssistantBusy?"…":"Отправить"}</button>

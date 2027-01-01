@@ -53,3 +53,6 @@ ios/App/App/capacitor.config.json
 *.xcuserstate
 **/xcuserdata/
 **/.DS_Store
+
+# Verified generated local OCR runtime assets
+/public/ocr/tesseract-6.0.1/
