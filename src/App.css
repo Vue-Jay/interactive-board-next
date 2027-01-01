@@ -8921,9 +8921,12 @@ html body .app.viewer-mode .workspace .board-controls{left:calc(12px + var(--lek
 .board-ai-dock-side.is-collapsed header>button{width:42px;flex-basis:42px;height:42px;font-size:24px}
 .board-ai-dock-bottom.is-collapsed header{gap:4px;padding-left:4px}
 .board-ai-dock-bottom.is-collapsed .board-ai-title>svg{display:none}
-.board-ai-overlay.is-short:not(.is-collapsed) .board-ai-panel{overflow:auto;scroll-padding:6px;overscroll-behavior:contain}
-.board-ai-overlay.is-short:not(.is-collapsed) .board-ai-assistant,.board-ai-overlay.is-short:not(.is-collapsed) .board-ai-assignment-body{flex:0 0 auto;overflow:visible;min-height:110px}
-.board-ai-overlay.is-short:not(.is-collapsed) .board-ai-history-scroll{max-height:100px;min-height:45px;flex:0 1 auto}
+/* In the normal short landscape dock, only the history/form body scrolls.
+   Retain a whole-panel safety scroll solely for a severely reduced viewport
+   (e.g. keyboard or extreme cutout), when fixed controls cannot all fit. */
+.board-ai-overlay.is-cramped:not(.is-collapsed) .board-ai-panel{overflow:auto;scroll-padding:6px;overscroll-behavior:contain}
+.board-ai-overlay.is-cramped:not(.is-collapsed) .board-ai-assistant,.board-ai-overlay.is-cramped:not(.is-collapsed) .board-ai-assignment-body{flex:0 0 auto;overflow:visible;min-height:110px}
+.board-ai-overlay.is-cramped:not(.is-collapsed) .board-ai-history-scroll{max-height:100px;min-height:45px;flex:0 1 auto}
 .board-ai-overlay.is-short .board-ai-local-note{display:none}
 @media(pointer:coarse){.board-ai-panel>header>button{min-height:44px;flex-basis:42px;width:42px}.board-ai-panel .board-ai-chat-compose button,.board-ai-panel .board-ai-chat-compose input{min-height:44px}}
 

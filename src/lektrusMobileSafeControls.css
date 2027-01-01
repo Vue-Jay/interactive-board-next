@@ -389,3 +389,12 @@ html.lektrus-native-app .lektrus-lab-bench.is-compact-fullscreen:not(.is-drawer-
     right:calc(var(--lektrus-safe-right) + 12px)!important;
   }
 }
+
+/* Keep the regular zoom controls reachable without covering presentation
+   navigation in short mobile landscape. Other board layouts stay unchanged. */
+@media screen and (max-width:1100px) and (max-height:500px) and (orientation:landscape) {
+  html body .presentation-mode .workspace .board-controls {
+    top:calc(60px + var(--lektrus-safe-top))!important;
+    bottom:auto!important;
+  }
+}
