@@ -1,64 +1,51 @@
 name: Lektrus 1.0 curated tools release gate
+# QA-only branch override of the pre-existing manually dispatchable workflow.
+# Do not merge this file into main, release, or test deployment branches.
 on:
-  push:
-    branches:
-      - 'release/lektrus-1.0-curated-tools-*'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: lektrus-release-tools-${{ github.ref }}
-  cancel-in-progress: true
+  group: lektrus-agent-sandbox-qa-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  curated-tools:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  sandbox-enabled-board-agent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
     steps:
+      - name: Require exact standalone QA ref
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = refs/heads/qa/board-agent-sandbox-20261231
+          test "$(id -u)" -ne 0
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Prove application is the exact candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 21c363ad54fd8df4826cc536f0d83499f522f379
+          diff -u <(printf '%s\n' .github/workflows/release-curated-tools.yml scripts/test-ai-board-agent-browser.mjs) <(git diff --name-only HEAD^ HEAD)
+          git rev-parse HEAD HEAD^
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-          cache: npm
+          node-version: '24'
       - name: Install locked dependencies
-        run: npm ci
-      - name: TypeScript and Vite production build
-        run: npm run build
-      - name: Release visibility, creation and legacy document compatibility
-        run: node scripts/test-lektrus-release-tools.mjs
-      - name: Geography matching and inert-area dragging
+        run: npm ci --no-audit --no-fund
+      - name: Native subject editors and mobile rehydration, Chromium sandbox proven in same browser process
         run: |
-          node scripts/test-lektrus-geography-training.mjs
-          node scripts/test-lektrus-object-drag-surfaces.mjs
-      - name: Historical atlas, geography layers and labels
-        run: |
-          npm run test:atlas
-          node scripts/test-lektrus-atlas-global-layers.mjs
-          node scripts/test-lektrus-atlas-labels.mjs
-      - name: AI assistant command processing and generated tasks
-        run: |
-          npm run test:ai-board-assistant
-          npm run test:ai-board-request
-          npm run test:ai-request-acceptance
-          npm run test:ai-board-transfer
-          npm run test:ai-board-draft-flow
-          npm run test:ai-board-tutor
-          npm run test:ai-board-agent
-          node scripts/test-ai-expert-content.mjs
-      - name: Browser smoke for real AI board assistant UI
-        run: |
-          CHROME_BIN="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
-          # Public demo intentionally does not expose the assistant. The
-          # harness starts a separate local-test app and seeded editable board.
-          CHROME_PATH="$CHROME_BIN" npm run test:ai-board-ux
-      - name: Chemistry experiment acceptance, synchronization and persistence
-        run: |
-          npm run test:lab-acceptance
-          node scripts/test-lektrus-lab-live-sync.mjs
-          node scripts/test-lektrus-lab-persistence.mjs
-      - name: Board realtime, object and subject routing regression
-        run: |
-          npm run test:realtime
-          npm run test:board-links
-          node scripts/test-lektrus-subject-routing.mjs
-          node scripts/test-lektrus-subject-catalogue-ui.mjs
-          node scripts/test-lektrus-subject-persistence.mjs
+          set -euo pipefail
+          CHROME_BIN="$(command -v google-chrome)"
+          test -x "$CHROME_BIN"
+          "$CHROME_BIN" --version
+          test "$(id -u)" -ne 0
+          CHROME_PATH="$CHROME_BIN" npm run test:ai-board-agent-browser
