@@ -1,0 +1,8 @@
+# Bounded text-condition experiment models
+On a Physics board, teacher opens the ordinary AI assistant:
+- `Смоделируй опыт: Равномерное движение со скоростью 3 м/с в течение 5 с` -> native s(t) graph with five computed points; zero initial path is the explicit convention in preview, no movement animation.
+- `Смоделируй опыт: тело массой 2 кг, сила вправо 10 Н, сила влево 4 Н` -> native static mechanics diagram, two horizontal forces and net 6 N to the right, no assumption of vertical forces or dynamics; arrow lengths schematic.
+- `Смоделируй опыт: отражение света под углом 30° к нормали` -> editable native mirror ray geometry.
+- `Смоделируй опыт: преломление света под углом 30° к нормали, n1=1, n2=1,5` -> editable two-media native ray tracing; output angle comes from actual traced path, handles total internal reflection.
+- `Смоделируй выделенное` accepts exactly one visible text or sticky with same bounded grammar. No OCR, no image data transmission, no inference from hidden material.
+All require explicit units, full values, bounded permitted forms. The preview lists extracted values and model type; no write before explicit `Выполни план`. Cancel, any new request, selection/view/durable state change, stale role/epoch, hidden source, new modal or expired plan prevent application. Uses ordinary teacher permission and commit with canonical document preparation and local readback; server acknowledgement separately. No external API or arbitrary experiments, no dangerous chemistry. No TEST/main changes. Actual native model tests and extracted board assistant flow passed; actual real-browser acceptance and server persistence remain separate.
