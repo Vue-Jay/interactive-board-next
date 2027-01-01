@@ -59,7 +59,8 @@
     "test:ai-board-native-core": "node scripts/test-ai-board-native-core.mjs",
     "test:ai-board-clipboard": "node scripts/test-ai-board-clipboard.mjs",
     "test:ai-board-bound-connectors": "node scripts/test-ai-board-bound-connectors.mjs",
-    "test:ai-board-frames": "node scripts/test-ai-board-frames.mjs"
+    "test:ai-board-frames": "node scripts/test-ai-board-frames.mjs",
+    "test:ai-board-style-background": "node scripts/test-ai-board-style-background.mjs"
   },
   "dependencies": {
     "@capacitor/android": "8.5.3",

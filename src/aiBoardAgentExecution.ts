@@ -1,3 +1,4 @@
+import {stageRichText,prepareBoardBackgroundAction,type BackgroundContext,type BackgroundPrepared} from './aiBoardStyleBackground';
 import {stageFrameAction} from './aiBoardFrameActions';
 import {stageBoundConnector,validateBoundConnectorTranslation} from './aiBoardBoundConnectors';
 import {prepareBoardClipboardPaste,type ClipboardSlot,type ClipboardContext} from './aiBoardClipboard';
@@ -31,6 +32,7 @@ export type BoardAgentExecutionContext={
   canUseTool:(tool:BoardAgentTool)=>boolean;
   inkPreferences?:InkPreferences;
   nativeCore?:NativeCoreContext;
+  background?:BackgroundContext;
   clipboard?:{slot:ClipboardSlot|null;context:ClipboardContext};
 };
 export type BoardAgentInkSetting=Extract<BoardAgentAction,{kind:'ink-setting'}>;
@@ -38,7 +40,7 @@ export type BoardAgentCameraParameters={dx?:number;dy?:number;zoom?:number};
 export type BoardAgentReady={
   status:'ready'; nextItems:Item[];selectedIds:string[];tool?:BoardAgentTool;camera?:BoardAgentCamera;
   changed:boolean;receipt:string[];baseline:string;expectedSnapshot:string;expectedEffectsSnapshot:string;needsConfirmation:boolean;removedIds:string[];
-  cameraParameters?:BoardAgentCameraParameters;settings?:BoardAgentInkSetting[];nativeStamp?:string;nativeErase?:boolean;clipboardToken?:string;clipboardOrdinal?:number;
+  cameraParameters?:BoardAgentCameraParameters;settings?:BoardAgentInkSetting[];nativeStamp?:string;nativeErase?:boolean;clipboardToken?:string;clipboardOrdinal?:number;background?:BackgroundPrepared;richText?:boolean;
 };
 export type BoardAgentExecutionResult=BoardAgentReady|{status:'blocked';message:string};
 
@@ -62,7 +64,7 @@ const textStyleKeys=new Set(['fontWeight','fontStyle','textAlign']);
 const frameChildren=(frame:Item,items:readonly Item[])=>items.filter(item=>item.id!==frame.id&&item.kind!=='frame'&&!item.hidden&&item.x+item.width/2>=frame.x&&item.x+item.width/2<=frame.x+frame.width&&item.y+item.height/2>=frame.y&&item.y+item.height/2<=frame.y+frame.height);
 const styleKeys=new Set(['color','fontSize','fontWeight','fontStyle','textAlign','weight']);
 const textDefaults={textAlign:'left',fontWeight:'normal',fontStyle:'normal',textDecoration:'none',textList:'none',lineHeight:1.45} as const;
-const effectsSnapshot=(result:Pick<BoardAgentReady,'selectedIds'|'tool'|'camera'|'cameraParameters'|'settings'|'changed'|'needsConfirmation'|'removedIds'|'receipt'|'nativeStamp'|'nativeErase'|'clipboardToken'|'clipboardOrdinal'>)=>JSON.stringify([result.selectedIds,result.tool??null,result.camera??null,result.cameraParameters??null,result.settings??[],result.changed,result.needsConfirmation,result.removedIds,result.receipt,result.nativeStamp??null,result.nativeErase??false,result.clipboardToken??null,result.clipboardOrdinal??null]);
+const effectsSnapshot=(result:Pick<BoardAgentReady,'selectedIds'|'tool'|'camera'|'cameraParameters'|'settings'|'changed'|'needsConfirmation'|'removedIds'|'receipt'|'nativeStamp'|'nativeErase'|'clipboardToken'|'clipboardOrdinal'|'background'|'richText'>)=>JSON.stringify([result.selectedIds,result.tool??null,result.camera??null,result.cameraParameters??null,result.settings??[],result.changed,result.needsConfirmation,result.removedIds,result.receipt,result.nativeStamp??null,result.nativeErase??false,result.clipboardToken??null,result.clipboardOrdinal??null,result.background??null,result.richText??false]);
 function sameWorldPath(item:Item,path:readonly Point[]){return item.points?.length===path.length&&item.points.every((point,i)=>Math.abs(item.x+point.x-path[i].x)<=1e-8&&Math.abs(item.y+point.y-path[i].y)<=1e-8);}
 function canonicalForNew(item:Item):Item|null {
   // New exact geometry must survive the real document parser unchanged in
@@ -145,7 +147,7 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
     const settings:BoardAgentInkSetting[]=[];
     let effectiveInk=normalizeInkPreferences(context.inkPreferences);
     let mutationCount=0;
-    let hasDelete=false;let nativeStamp:string|undefined;let nativeErase=false;let clipboardToken:string|undefined,clipboardOrdinal:number|undefined;
+    let hasDelete=false;let nativeStamp:string|undefined;let nativeErase=false;let clipboardToken:string|undefined,clipboardOrdinal:number|undefined;let background:BackgroundPrepared|undefined;let richText=false;
     let nextCreateX=context.center.x;
     const reserved=new Set(staged.map(item=>item.id));
     const receipt:string[]=[];
@@ -185,6 +187,17 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
     };
     for(const [index,action] of plan.actions.entries()){
       const step=`Шаг ${index+1}`;
+      if(action.kind==='rich-text'){
+        if(plan.actions.length!==1||!context.nativeCore)return blocked('Оформление текста требует отдельной команды доступного редактора.');
+        const native=stageRichText(action,staged,selectedIds,context.nativeCore,context.isStudent,context.actorId);if(typeof native==='string')return blocked(native);
+        const issue=stageUpdate(native.next,native.affected);if(issue)return blocked(issue);
+        selectedIds=native.selectedIds;receipt.push(native.receipt);nativeStamp=context.nativeCore.stamp;richText=true;mutationCount++;continue;
+      }
+      if(action.kind==='background-action'){
+        if(plan.actions.length!==1||!context.nativeCore||!context.background)return blocked('Фон требует отдельной команды доступного редактора.');
+        const proposed=prepareBoardBackgroundAction(action,context.background);if(typeof proposed==='string')return blocked(proposed);
+        background=proposed;receipt.push(proposed.receipt);nativeStamp=context.nativeCore.stamp;hasDelete=proposed.confirm;continue;
+      }
       if(action.kind==='frame-action'){
         if(plan.actions.length!==1||!context.nativeCore||!context.canUseTool('frame')||!context.canCreateKind('frame'))return blocked('Фрейм требует отдельной команды доступного редактора.');
         const native=stageFrameAction(action,staged,selectedIds,context.nativeCore,context.isStudent);if(typeof native==='string')return blocked(native);
@@ -434,7 +447,7 @@ export function prepareBoardAgentPlan(plan:BoardAgentPlan,context:BoardAgentExec
     // by first copying/unlocking/renaming an object then deleting it.
     if(blockedBoardItemRemovals(context.items,staged,context.actorId,context.isStudent,context.isBoardOwner).length||blockedBoardImageCrops(context.items,staged,context.actorId,context.isStudent,context.isBoardOwner).length||context.isStudent&&!context.isBoardOwner&&blockedStudentObjectEdits(context.items,staged,context.actorId).length)return blocked('Итоговый переход нарушает доступные права. Ничего не изменено.');
     const changed=!same(context.items,staged);
-    const prepared:Omit<BoardAgentReady,'expectedEffectsSnapshot'>={status:'ready',nextItems:staged,selectedIds,tool,camera,cameraParameters,settings:settings.length?settings:undefined,nativeStamp,nativeErase,clipboardToken,clipboardOrdinal,changed,receipt,baseline,expectedSnapshot:JSON.stringify(staged),needsConfirmation:plan.needsConfirmation||hasDelete||removedIds.length>0||(plan.actions.length>1&&(mutationCount>0||settings.length>0)),removedIds};
+    const prepared:Omit<BoardAgentReady,'expectedEffectsSnapshot'>={status:'ready',nextItems:staged,selectedIds,tool,camera,cameraParameters,settings:settings.length?settings:undefined,nativeStamp,nativeErase,clipboardToken,clipboardOrdinal,background,richText,changed,receipt,baseline,expectedSnapshot:JSON.stringify(staged),needsConfirmation:plan.needsConfirmation||hasDelete||removedIds.length>0||(plan.actions.length>1&&(mutationCount>0||settings.length>0)),removedIds};
     return {...prepared,expectedEffectsSnapshot:effectsSnapshot(prepared)};
   }catch{return blocked('Не удалось безопасно подготовить все действия. Ничего не изменено.');}
 }

@@ -1,3 +1,4 @@
+import type {RichTextAction,BackgroundAction} from './aiBoardStyleBackground';
 import type {FrameAction} from './aiBoardFrameActions';
 import type {BoundConnectorAction} from './aiBoardBoundConnectors';
 import type { NativeCoreAction } from './aiBoardNativeCore';
@@ -11,6 +12,8 @@ export type BoardAgentAction =
   | NativeCoreAction
   | BoundConnectorAction
   | FrameAction
+  | RichTextAction
+  | BackgroundAction
   | {kind:'clipboard-paste'}
   | {kind:'board-command'; command:BoardAssistantCommand; selectedTarget?:boolean}
   | {kind:'select'; target:'all'|'none'|{query:string}}

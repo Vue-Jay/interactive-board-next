@@ -1,3 +1,4 @@
+import {parseBoardStyleBackgroundRequest,validateBoardBackgroundAction,type BackgroundState,type BackgroundContext} from './aiBoardStyleBackground';
 import {parseBoardFrameRequest} from './aiBoardFrameActions';
 import {parseBoardBoundConnectorRequest} from './aiBoardBoundConnectors';
 import {parseBoardClipboardRequest,copyBoardClipboard,validateBoardClipboardSlot,clipboardSourceStillCurrent,advanceBoardClipboard,type ClipboardContext,type ClipboardSlot} from './aiBoardClipboard';
@@ -2750,6 +2751,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // This flag travels with the board document, unlike each participant's local choice.
   const [backgroundIsShared,setBackgroundIsShared]=useState(initial.data.backgroundShared!==false);
   const visibleBoardBackground=backgroundIsShared?boardBackground:(personalBackground??boardBackground);
+  const assistantBackgroundState=useRef<BackgroundState>({common:boardBackground,personal:personalBackground,shared:backgroundIsShared});
+  const assistantBackgroundGeneration=useRef(0),nextAssistantBackground={common:boardBackground,personal:personalBackground,shared:backgroundIsShared};
+  if(JSON.stringify(assistantBackgroundState.current)!==JSON.stringify(nextAssistantBackground))++assistantBackgroundGeneration.current;
+  assistantBackgroundState.current=nextAssistantBackground;
   const backgroundAppearance=useMemo(()=>boardBackgroundAppearance(visibleBoardBackground),[visibleBoardBackground]);
   const canChangeBoardBackground=backgroundIsShared?canManageBoard:true;
   const updateBoardBackground=(patch:Partial<BoardBackground>)=>{
@@ -5317,6 +5322,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       return {stamp,visibleIds,canTransform:canTransformBoardObject,pdf,viewport};
     };
     const clipboardContext=(native=nativeCoreContext()):ClipboardContext|undefined=>native?{scope:JSON.stringify([scope,membershipWrite.current.epoch,authUser.id,boardSummary.id,roleCapabilities]),items:itemsRef.current,selectedIds:agentSelectionRef.current,visibleIds:native.visibleIds,canEdit,isStudent,actorId:authUser.id,canCreateKind:kind=>canUseBoardCreationTool(kind,roleCapabilities),viewport:native.viewport,createId}:undefined;
+    const assistantBackgroundContext=(native=nativeCoreContext()):BackgroundContext|undefined=>native&&!membershipWrite.current.reconciling?{state:assistantBackgroundState.current,stamp:JSON.stringify([native.stamp,personalBackgroundKey,rolePreview,isBoardOwner,canManageBoard,assistantBackgroundGeneration.current]),canEdit,canManageBoard:canManageBoard&&isBoardOwner&&rolePreview==='actual'}:undefined;
     const planPermissions=()=>JSON.stringify([roleCapabilities,canEdit,canChangeObjectLocks,isStudent,isBoardOwner]);
     const planLocalSettings=()=>JSON.stringify([agentInkSettingsRef.current,viewerToolRef.current]);
     const executePlan=async(prepared:BoardAgentReady,confirmed:boolean)=>{
@@ -5327,6 +5333,28 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if(prepared.clipboardToken){const ctx=clipboardContext();if(!ctx||assistantClipboard.current?.token!==prepared.clipboardToken||!validateBoardClipboardSlot(assistantClipboard.current,ctx,prepared.clipboardOrdinal)){assistantClipboard.current=null;respond("Буфер или исходные объекты изменились. Скопируйте заново; ничего не применено.");return;}}
       if(prepared.changed&&(saveBlocked||boardResumePendingRef.current)){
         respond("Доска пока не готова к изменению. План не применён.");return;
+      }
+      if(prepared.background){
+        const proposed=prepared.background,ctx=assistantBackgroundContext();if(!ctx||!validateBoardBackgroundAction(proposed,ctx,confirmed)||!canChangeBoardBackground){respond("Фон, режим или права изменились. Подготовьте новый запрос; ничего не применено.");return;}
+        if(!proposed.changed){respond(proposed.receipt);return;}
+        const oldGeneration=assistantBackgroundGeneration.current,oldHistory=history.current,oldHistoryLength=oldHistory.length,oldPersonalHistory=personalHistory.current,oldPersonalLength=oldPersonalHistory.entries.length,oldCursor=index.current,oldPersonalCursor=oldPersonalHistory.cursor,oldSelection=JSON.stringify(agentSelectionRef.current),oldView=JSON.stringify(viewRef.current),oldTool=viewerToolRef.current;
+        const oldDocumentBackground=JSON.stringify([snapshot.current?.background,snapshot.current?.backgroundShared]);
+        // Metadata and personal view preferences use the native background
+        // callback and its existing effect, never an item commit or sharing switch.
+        updateBoardBackground(proposed.patch);
+        let localConfirmed=false;
+        for(let attempt=0;attempt<6&&current();attempt++){
+          await new Promise<void>(resolve=>window.setTimeout(resolve,80));if(!current())return;
+          const actual=assistantBackgroundState.current,expected=proposed.after,host=board.current,appearance=boardBackgroundAppearance(expected.shared?expected.common:expected.personal??expected.common),probe=document.createElement('div');probe.style.backgroundColor=appearance.backgroundColor;probe.style.backgroundImage=appearance.backgroundImage;
+          const modelOk=assistantBackgroundGeneration.current===oldGeneration+1&&JSON.stringify(actual)===JSON.stringify(expected),domOk=!!host&&host.classList.contains('board-bg-'+(expected.shared?expected.common:expected.personal??expected.common).mode)&&host.style.backgroundColor===probe.style.backgroundColor&&host.querySelector<HTMLElement>('.board-background-pattern-layer')?.style.backgroundImage===probe.style.backgroundImage;
+          const documentOk=verifyBoardAgentReadback(prepared,itemsRef.current)&&history.current===oldHistory&&history.current.length===oldHistoryLength&&personalHistory.current===oldPersonalHistory&&personalHistory.current.entries.length===oldPersonalLength&&index.current===oldCursor&&personalHistory.current.cursor===oldPersonalCursor&&JSON.stringify(agentSelectionRef.current)===oldSelection&&JSON.stringify(viewRef.current)===oldView&&viewerToolRef.current===oldTool;
+          const metadataOk=proposed.scope==='shared'?JSON.stringify(snapshot.current?.background)===JSON.stringify(expected.common)&&snapshot.current?.backgroundShared===true:JSON.stringify([snapshot.current?.background,snapshot.current?.backgroundShared])===oldDocumentBackground;
+          if(modelOk&&domOk&&documentOk&&metadataOk){localConfirmed=true;break;}
+        }
+        if(!localConfirmed){respond("Не удалось подтвердить точную смену фона локально. Проверьте доску; повторять автоматически не буду.");return;}
+        if(proposed.scope==='shared'){respond("Общий фон изменён, отображение и локальный документ проверены. Передан штатному сохранению; серверное подтверждение отдельно.");return;}
+        let persisted=false;try{persisted=realBoardUI&&JSON.stringify(JSON.parse(localStorage.getItem(personalBackgroundKey)??'null'))===JSON.stringify(proposed.after.personal);}catch{/* preference remains session-local */}
+        respond("Личный фон изменён, отображение проверено. Общий документ не изменён."+(persisted?" Личная настройка сохранена в браузере.":" Постоянное сохранение в браузере не подтверждено."));return;
       }
       const rect=board.current?.getBoundingClientRect();
       let expectedView:View|undefined;
@@ -5387,8 +5415,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const toolOk=!expectedTool||viewerToolRef.current===expectedTool;
       const cameraOk=!expectedView||["x","y","zoom"].every(key=>Math.abs(viewRef.current[key as keyof View]-expectedView![key as keyof View])<.001);
       const documentOk=verifyBoardAgentReadback(prepared,itemsRef.current);
+      const richTextOk=(()=>{if(!prepared.richText)return true;const id=prepared.selectedIds.length===1?prepared.selectedIds[0]:undefined,expected=prepared.nextItems.find(item=>item.id===id);if(!id||expected?.kind!=='text')return false;
+        const node=board.current?.querySelector<HTMLElement>(`[data-object="${CSS.escape(id)}"] .text-display`);if(!node||!node.classList.contains('text-list-'+(expected.textList??'none'))||node.style.textDecoration!==(expected.textDecoration??'none')||Number(node.style.lineHeight)!==(expected.lineHeight??1.45))return false;
+        const markers=Array.from(node.querySelectorAll('.text-list-marker')).map(marker=>marker.textContent),wanted=expected.text&&(expected.textList==='bullet'||expected.textList==='number')?expected.text.split('\n').map((_,i)=>expected.textList==='bullet'?'•':`${i+1}.`):[];return JSON.stringify(markers)===JSON.stringify(wanted);
+      })();
       const settingsOk=!prepared.settings?.length||(JSON.stringify(agentInkSettingsRef.current.inkPreferences)===JSON.stringify(expectedInk)&&agentInkSettingsRef.current.eraserSize===expectedEraser);
-      if(!selectionOk||!toolOk||!cameraOk||!documentOk||!settingsOk){if(prepared.clipboardToken)assistantClipboard.current=null;respond("Часть локального результата не подтверждена. Проверьте доску; повторять план автоматически не буду.");return;}
+      if(!selectionOk||!toolOk||!cameraOk||!documentOk||!richTextOk||!settingsOk){if(prepared.clipboardToken)assistantClipboard.current=null;respond("Часть локального результата не подтверждена. Проверьте доску; повторять план автоматически не буду.");return;}
       if(prepared.clipboardToken&&!advanceBoardClipboard(assistantClipboard.current,prepared.clipboardToken,prepared.clipboardOrdinal!)){assistantClipboard.current=null;respond("Вставка локально видна, но состояние буфера не подтверждено. Повторять автоматически не буду.");return;}
       respond(`План выполнен. Локальный результат проверен.\n${prepared.receipt.join("\n")}${prepared.changed?"\nИзменения переданы штатному сохранению; серверное подтверждение отдельно.":"\nДокумент не изменялся."}`);
     };
@@ -5431,6 +5463,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
       // A new unrelated request invalidates an older prepared plan.
       pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;
+      const styleRequest=parseBoardStyleBackgroundRequest(prompt);
+      if(styleRequest){
+        if(styleRequest.kind==='clarify'){respond(styleRequest.message);return;}
+        const nativeCore=nativeCoreContext(),rect=board.current?.getBoundingClientRect();if(!nativeCore||!rect){respond("Видимая доска или редактор пока недоступны. Ничего не изменено.");return;}
+        const prepared=prepareBoardAgentPlan({actions:[styleRequest.action],summary:[prompt],needsConfirmation:false},{items:itemsRef.current,visibleItems:items=>assistantContextItems(items,true),selectedIds:agentSelectionRef.current,center:world({x:rect.width/2,y:rect.height/2}),createId,canEdit,isStudent,canChangeObjectLocks,actorId:authUser.id,isBoardOwner,canCreateKind:kind=>canUseBoardCreationTool(kind,roleCapabilities),canUseTool:toolAllowedForRole,nativeCore,background:assistantBackgroundContext(nativeCore)});
+        if(prepared.status==='blocked'){respond(prepared.message);return;}
+        if(prepared.needsConfirmation){pendingBoardAgentPlan.current={prepared,scope,permissions:planPermissions(),view:JSON.stringify(viewRef.current),localSettings:planLocalSettings(),expires:Date.now()+120000};respond(`План подготовлен. Ещё ничего не изменено.\n${prepared.receipt.join("\n")}\nПодтвердите «Выполни план» или «Отмени план»; срок 2 минуты.`);return;}
+        await executePlan(prepared,false);return;
+      }
       const frameRequest=parseBoardFrameRequest(prompt);
       if(frameRequest){
         if(frameRequest.kind==='clarify'){respond(frameRequest.message);return;}
