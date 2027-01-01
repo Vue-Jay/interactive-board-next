@@ -8934,3 +8934,11 @@ html body .app.viewer-mode .workspace .board-controls{left:calc(12px + var(--lek
 .board-ai-illumination-pair>div{display:grid;gap:5px;min-width:0;align-content:start}
 .board-ai-illumination img,.board-ai-ocr>img{display:block;width:100%;height:auto;object-fit:contain;max-width:100%;background:#fff}
 .board-ai-illumination pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto}
+/* Explicit, compact presentation-only assistant; no editor dock reserve. */
+.board-presentation-assistant{position:absolute;z-index:141;right:10px;bottom:76px;width:min(310px,calc(100% - 20px));max-height:calc(100% - 96px);overflow:auto;box-sizing:border-box;padding:9px;border-radius:10px;background:rgba(30,33,39,.96);color:#fff;border:1px solid rgba(255,255,255,.18);box-shadow:0 6px 20px #0004;font-size:12px;}
+.board-presentation-assistant header,.board-presentation-assistant form{display:flex;align-items:center;gap:6px;min-width:0;}
+.board-presentation-assistant header{justify-content:space-between;margin-bottom:5px;}
+.board-presentation-assistant button{border:0;border-radius:5px;background:#fff2;color:#fff;padding:6px;flex-shrink:0;cursor:pointer;}
+.board-presentation-assistant button:disabled{opacity:.5;cursor:default;}
+.board-presentation-assistant input{flex:1;min-width:0;border:1px solid #fff4;color:#fff;background:#fff1;border-radius:5px;padding:6px;}
+.board-presentation-assistant [role=status]{margin-top:5px;overflow-wrap:anywhere;line-height:1.35;}

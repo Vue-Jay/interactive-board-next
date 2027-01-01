@@ -1,3 +1,4 @@
+import {parseBoardPresentationRequest,exactPresentationDeck,resolvePresentationNavigation,presentationAssistantHelp,presentationAssistantPlacement} from './aiBoardPresentation';
 import {groupAffineRects} from './boardGroupAffine';
 import {parseBoardGroupTransformRequest} from './aiBoardGroupTransform';
 import {buildSelectedBoardCapabilities,buildBoardHelp} from './aiBoardCapabilities';
@@ -2745,6 +2746,28 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [presentationCountdownTotal, setPresentationCountdownTotal] = useState(300);
   const [presentationCountdownRemaining, setPresentationCountdownRemaining] = useState(300);
   const [presentationBlackout, setPresentationBlackout] = useState(false);
+  const presentationModeRef=useRef(presentation);presentationModeRef.current=presentation;
+  const presentationNavGeneration=useRef(0);
+  const [presentationAssistantOpen,setPresentationAssistantOpen]=useState(false);
+  const [presentationAssistantInput,setPresentationAssistantInput]=useState("");
+  const [presentationAssistantReply,setPresentationAssistantReply]=useState("");
+  const [presentationAssistantBusy,setPresentationAssistantBusy]=useState(false);
+  const presentationAssistantJob=useRef<object|null>(null);
+  const [presentationAssistantPanel,setPresentationAssistantPanel]=useState<ReturnType<typeof presentationAssistantPlacement>>(null);
+  useLayoutEffect(()=>{
+    if(!presentationAssistantOpen||!presentation)return;
+    const update=()=>{const r=boardAiWorkspace.current?.getBoundingClientRect(),v=window.visualViewport;if(!r)return;setPresentationAssistantPanel(presentationAssistantPlacement({left:r.left,top:r.top,right:r.right,bottom:r.bottom},{left:v?.offsetLeft??0,top:v?.offsetTop??0,width:v?.width??window.innerWidth,height:v?.height??window.innerHeight},window.innerHeight));};
+    let raf=0;const schedule=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(update);};const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(schedule);if(boardAiWorkspace.current)observer?.observe(boardAiWorkspace.current);window.addEventListener('resize',schedule);window.visualViewport?.addEventListener('resize',schedule);window.visualViewport?.addEventListener('scroll',schedule);update();
+    return()=>{cancelAnimationFrame(raf);observer?.disconnect();window.removeEventListener('resize',schedule);window.visualViewport?.removeEventListener('resize',schedule);window.visualViewport?.removeEventListener('scroll',schedule);};
+  },[presentationAssistantOpen,presentation]);
+
+  useLayoutEffect(()=>{
+    ++presentationNavGeneration.current;presentationAssistantJob.current=null;setPresentationAssistantBusy(false);setPresentationAssistantOpen(false);setPresentationAssistantInput("");setPresentationAssistantReply("");
+    // A native mode transition invalidates deferred commands, never applies them.
+    ++aiAssistantRun.current;aiAssistantInFlight.current=false;setBoardAssistantBusy(false);pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;aiTutorDialogue.current=null;assistantClipboard.current=null;invalidateBoardActionContext();clearBoardOcr();
+    if(aiGenerationInFlight.current){++aiGeneration.current;aiGenerationInFlight.current=false;setBoardAiGenerating(false);}
+  },[presentation,aiScope]);
+
   const [boardBackground,setBoardBackground]=useState<BoardBackground>(()=>normalizeBoardBackground(initial.data.background));
   const [backgroundMenuOpen,setBackgroundMenuOpen]=useState(false);
   const [backgroundMenuDetached,setBackgroundMenuDetached]=useState(false);
@@ -5129,12 +5152,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     y: (p.y - view.y) / view.zoom,
   });
   const prepareAiMaterial=async(prompt:string,fromAssistant=false):Promise<BoardAiPreparedDraft|null>=>{
-    if(!canCreateAssignments||!canEdit||!membershipCanSend())throw new Error("Создавать задания может только преподаватель с правом редактирования");
+    if(presentationModeRef.current||!canCreateAssignments||!canEdit||!membershipCanSend())throw new Error("Создавать задания может только преподаватель с правом редактирования");
     if(aiGenerationInFlight.current)return null;
     const generation=++aiGeneration.current,scope=aiScopeRef.current;
     aiGenerationInFlight.current=true;setBoardAiGenerating(true);setBoardAiError("");
     aiDraftScope.current="";setBoardAiDraft(null);
-    const current=()=>boardMounted.current&&aiGeneration.current===generation&&aiScopeRef.current===scope&&membershipCanSend();
+    const current=()=>boardMounted.current&&aiGeneration.current===generation&&aiScopeRef.current===scope&&membershipCanSend()&&!presentationModeRef.current;
     try{
       await loadCurriculumSubjectModel();
       if(!current())return null;
@@ -5162,7 +5185,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
   const insertBoardAi=()=>{
     const draft=boardAiDraft;
-    if(!draft||aiGenerationInFlight.current||aiAssistantInFlight.current)return;
+    if(presentationModeRef.current||!draft||aiGenerationInFlight.current||aiAssistantInFlight.current)return;
     try{
       if(!boardMounted.current||!canCreateAssignments||!canEdit||!membershipCanSend()||aiDraftScope.current!==aiScopeRef.current)throw new Error("Права изменились. Подготовьте новый черновик.");
       if(saveBlocked||boardResumePendingRef.current)throw new Error("Доска пока не готова к сохранению. Черновик сохранён в окне; повторите после восстановления.");
@@ -5177,9 +5200,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const aiTransferHandledRef = useRef<string|null>(null);
-  const transferReady=(!demoMode&&canCreateAssignments);
+  const transferReady=(!demoMode&&canCreateAssignments&&!presentation);
   useEffect(()=>{
-    if(!transferReady)return;
+    if(!transferReady||presentationModeRef.current)return;
     const transfer=peekAiBoardTransfer();
     if(!transfer||aiTransferHandledRef.current===transfer.queuedAt)return;
     const rect=board.current?.getBoundingClientRect();
@@ -5310,11 +5333,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   const runBoardAssistant = async (rawPrompt: string) => {
     const prompt=rawPrompt.trim();
+    // Presentation commands must never fall through to ordinary board actions,
+    // pending plans, tutor, assignment, or legacy mutation parsers.
+    if(presentationModeRef.current){await runPresentationAssistant(prompt);return;}
+    const presentationRequest=parseBoardPresentationRequest(prompt);
+    if(presentationRequest){if(canEdit&&membershipCanSend()&&prompt&&!aiAssistantInFlight.current&&!aiGenerationInFlight.current){pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;aiTutorDialogue.current=null;invalidateBoardActionContext();clearBoardOcr();setBoardAssistantInput("");setBoardAssistantMessages(messages=>[...messages,{id:createId(),role:"user" as const,text:prompt},{id:createId(),role:"assistant" as const,text:'Сначала откройте штатный режим показа. '+presentationAssistantHelp}].slice(-30));}return;}
     if(!/^(?:выполни|подтверди)\s+план[.!]?$/iu.test(prompt))clearBoardOcr();
     if(!prompt||aiAssistantInFlight.current||aiGenerationInFlight.current||!canEdit||!membershipCanSend())return;
     const run=++aiAssistantRun.current,scope=aiScopeRef.current;
     aiAssistantInFlight.current=true;
-    const current=()=>boardMounted.current&&aiAssistantRun.current===run&&aiScopeRef.current===scope&&membershipCanSend();
+    const current=()=>boardMounted.current&&aiAssistantRun.current===run&&aiScopeRef.current===scope&&membershipCanSend()&&!presentationModeRef.current;
     aiHistoryAtBottom.current=true;setBoardAssistantInput("");
     setBoardAssistantMessages(messages=>[...messages,{id:createId(),role:"user" as const,text:prompt}].slice(-30));
     setBoardAssistantBusy(true);
@@ -7464,7 +7492,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const keyDown = (e: KeyboardEvent) => {
       const target = e.target instanceof Element ? e.target : null;
       if (
-        target?.closest(".board-ai-panel,.board-ai-resize-handle") ||
+        target?.closest(".board-ai-panel,.board-ai-resize-handle,.board-presentation-assistant") ||
         editing ||
         target?.closest(
           'input,textarea,select,[contenteditable="true"],[role="textbox"]',
@@ -10092,8 +10120,19 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const activePresentationFrame = presentationFrames.length
     ? presentationFrames[Math.min(presentationFrameIndex, presentationFrames.length - 1)]
     : null;
-  const showPresentationFrame = (indexValue: number) => {
+  const showPresentationFrame = (indexValue: number,exact?:{id:string;generation:number;guard:()=>boolean;done:(target:View|null,generation:number)=>void}) => {
     const frames = itemsRef.current.filter((item) => item.kind === "frame" && !item.hidden).sort((a, b) => (a.presentationOrder ?? itemsRef.current.indexOf(a)) - (b.presentationOrder ?? itemsRef.current.indexOf(b)));
+    if(exact){
+      // Never use native modulo/whole-board fallback for an exact request.
+      if(!Number.isInteger(indexValue)||frames[indexValue]?.id!==exact.id||presentationNavGeneration.current!==exact.generation||!exact.guard()){exact.done(null,presentationNavGeneration.current);return;}
+      requestAnimationFrame(()=>{
+        if(presentationNavGeneration.current!==exact.generation||!exact.guard()){exact.done(null,presentationNavGeneration.current);return;}
+        const frame=itemsRef.current.find(i=>i.id===exact.id);let target:View|null=null;try{if(frame)target=viewForBounds({x:frame.x,y:frame.y,width:frame.width,height:frame.height},64);}catch{/* Invalid camera geometry; no transition. */}
+        if(!target||![target.x,target.y,target.zoom].every(Number.isFinite)||target.zoom<=0){exact.done(null,presentationNavGeneration.current);return;}
+        const generation=++presentationNavGeneration.current;setPresentationFrameIndex(indexValue);setView(target);exact.done(target,generation);
+      });return;
+    }
+    ++presentationNavGeneration.current;
     if (!frames.length) {
       requestAnimationFrame(() => fitToBounds(visualBoundsOf(itemsRef.current.filter((item) => !item.hidden)), 70));
       return;
@@ -10106,6 +10145,41 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       width: frames[normalized].width,
       height: frames[normalized].height,
     }, 64));
+  };
+  // A separate compact presentation-only entry avoids reserving the ordinary
+  // editor dock and never opens assignment or native modal controls.
+  const presentationAssistantAllowed=showBoardAi&&canEdit&&!isStudent&&!authUser.isGuest&&!publicPresentation&&!demoMode&&!rollbackEditor&&rolePreview==='actual'&&roleCapabilities.canUseTeacherTools;
+  const presentationAssistantEvidence=useRef({safe:false,index:0,id:null as string|null,items:itemsRef.current,display:committedDisplayItems,metadata:''});
+  presentationAssistantEvidence.current={safe:!!(presentationAssistantAllowed&&presentation&&membershipCanSend()&&!layoutEditing&&!editing&&!saveBlocked&&!boardResumePendingRef.current&&!membershipWrite.current.reconciling&&!objectEditorOpen&&!agentEditorEvidence.current.length&&!pendingMathItem&&!pendingStudyItem&&!subjectBoardSolution&&!studyOpen&&!linkMediaOpen&&!boardAiDraft&&!aiGenerationInFlight.current&&!pendingBoardAgentPlan.current&&!pendingObjectResponse.current&&!pendingExperiment.current&&!presentationNotesOpen&&!presentationSlidesOpen&&!presentationLaser&&!presentationSpotlight&&!presentationBlackout&&!Object.keys(remoteObjectPoses).length&&!Object.keys(remoteLiveItems).length),index:presentationFrameIndex,id:activePresentationFrame?.id??null,items:itemsRef.current,display:committedDisplayItems,metadata:JSON.stringify([title,assistantBackgroundState.current,presentationTimerMode,presentationTimerRunning,presentationCountdownTotal])};
+  const dismissPresentationAssistant=()=>{presentationAssistantJob.current=null;setPresentationAssistantBusy(false);setPresentationAssistantOpen(false);setPresentationAssistantInput("");};
+  const runPresentationAssistant=async(raw:string)=>{
+    if(!presentationModeRef.current||!presentationAssistantAllowed||presentationAssistantJob.current)return;
+    const reply=(message:string)=>setPresentationAssistantReply(message),action=parseBoardPresentationRequest(raw);
+    setPresentationAssistantInput("");
+    if(!action||action.kind==='manual'||action.kind==='clarify'){reply(presentationAssistantHelp);return;}
+    const initial=presentationAssistantEvidence.current,host=board.current,scope=aiScopeRef.current,epoch=membershipWrite.current.epoch,generation=presentationNavGeneration.current;
+    if(!host||!initial.safe||initial.items!==itemsRef.current||JSON.stringify(initial.display)!==JSON.stringify(initial.items)||gesture.current||eraserSession.current||fastPanDirty.current||viewerPendingPan.current||!membershipCanSend()){reply('Завершите открытый редактор, заметки, меню слайдов или текущее действие; переход не выполнен.');return;}
+    const deck=exactPresentationDeck(initial.items);if(!deck){reply('Не удалось однозначно определить доступную последовательность фреймов. Используйте штатную навигацию.');return;}
+    const target=resolvePresentationNavigation(action,deck,initial.index,initial.id);if(typeof target==='string'){reply(target);return;}
+    const job={},viewport=host.getBoundingClientRect(),documentBaseline=JSON.stringify(initial.items),actionRevision=boardActionGeneration.current,initialView=JSON.stringify(viewRef.current),selection=JSON.stringify(agentSelectionRef.current),oldTool=viewerToolRef.current,oldHistory=history.current,oldHistoryLength=oldHistory.length,oldIndex=index.current,oldPersonal=personalHistory.current,oldPersonalLength=oldPersonal.entries.length,oldPersonalCursor=oldPersonal.cursor;
+    if(viewport.width<=0||viewport.height<=0||!Number.isFinite(viewport.width)||!Number.isFinite(viewport.height)){reply('Размер видимой доски не подтверждён.');return;}
+    presentationAssistantJob.current=job;setPresentationAssistantBusy(true);
+    const stable=()=>{const e=presentationAssistantEvidence.current,r=board.current?.getBoundingClientRect();return presentationAssistantJob.current===job&&boardMounted.current&&presentationModeRef.current&&aiScopeRef.current===scope&&membershipWrite.current.epoch===epoch&&membershipCanSend()&&e.safe&&itemsRef.current===initial.items&&e.items===initial.items&&JSON.stringify(itemsRef.current)===documentBaseline&&JSON.stringify(e.display)===documentBaseline&&e.metadata===initial.metadata&&board.current===host&&!!r&&r.width===viewport.width&&r.height===viewport.height&&!gesture.current&&!eraserSession.current&&!fastPanDirty.current&&!viewerPendingPan.current&&JSON.stringify(agentSelectionRef.current)===selection&&viewerToolRef.current===oldTool&&history.current===oldHistory&&history.current.length===oldHistoryLength&&index.current===oldIndex&&personalHistory.current===oldPersonal&&oldPersonal.entries.length===oldPersonalLength&&oldPersonal.cursor===oldPersonalCursor;};
+    const guard=()=>stable()&&boardActionGeneration.current===actionRevision&&presentationAssistantEvidence.current.index===initial.index&&presentationAssistantEvidence.current.id===initial.id&&JSON.stringify(viewRef.current)===initialView;
+    try{
+      const applied=await new Promise<{view:View|null;generation:number}>(resolve=>{let settled=false;const finish=(view:View|null,generation:number)=>{if(settled)return;settled=true;clearTimeout(timer);resolve({view,generation});};const timer=window.setTimeout(()=>{if(presentationAssistantJob.current===job)++presentationNavGeneration.current;finish(null,presentationNavGeneration.current);},1000);showPresentationFrame(target.index,{id:target.id,generation,guard,done:finish});});
+      if(presentationAssistantJob.current!==job)return;
+      if(!applied.view){reply('Переход не подтверждён: состояние показа изменилось. Повторять автоматически не буду.');return;}
+      // Wait boundedly for the React commit/effect and actual native label.
+      let verified=false;for(let attempt=0;attempt<12;attempt++){
+        await new Promise<void>(resolve=>window.setTimeout(resolve,25));
+        if(!stable()||presentationNavGeneration.current!==applied.generation)break;
+        const label=host.closest('.workspace')?.querySelector<HTMLElement>('.presentation-frame-label'),e=presentationAssistantEvidence.current,v=viewRef.current,w=applied.view;
+        const transform=fastPanWorld.current?.style.transform;let cameraPaint=false;try{const m=transform?new DOMMatrixReadOnly(transform):null;cameraPaint=!!m&&Math.abs(m.a-w.zoom)<.00001&&Math.abs(m.d-w.zoom)<.00001&&Math.abs(m.e-w.x)<.001&&Math.abs(m.f-w.y)<.001;}catch{/* Unconfirmed paint. */}
+        if(cameraPaint&&e.index===target.index&&e.id===target.id&&label?.dataset.boardPresentationFrameId===target.id&&label.dataset.boardPresentationFrameIndex===String(target.index)&&label.querySelector('span')?.textContent===`${target.index+1} / ${deck.length}`&&Math.abs(v.x-w.x)<.001&&Math.abs(v.y-w.y)<.001&&Math.abs(v.zoom-w.zoom)<.00001){verified=true;break;}
+      }
+      if(presentationAssistantJob.current===job)reply(verified?`Слайд ${target.index+1} из ${deck.length} открыт. Локальный кадр и положение камеры проверены; документ и история не изменены.`:'Локальный кадр не подтверждён. Проверьте показ; повторять автоматически не буду.');
+    }finally{if(presentationAssistantJob.current===job){presentationAssistantJob.current=null;setPresentationAssistantBusy(false);}}
   };
   const startPresentation = () => {
     if((formulaEditorId)&&!closeFormulaEditor())return;
@@ -11554,7 +11628,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           />
         </div>
       </header>
-      <main ref={boardAiWorkspace} className={`workspace lectris-layout-${lectrisLayout} lectris-tools-${lectrisPanelLayout.toolbarSide} lectris-quick-${lectrisPanelLayout.quickPosition} lectris-inspector-${lectrisPanelLayout.inspectorSide} lectris-editor-${lectrisPanelLayout.editorPosition}${showBoardAi&&boardAiOpen&&aiRenderedScope.current===aiScope?` board-ai-open board-ai-${aiPanel.layout.mode}${boardAiCollapsed?" board-ai-collapsed":""}`:""}`} style={{"--lectris-inspector-width":`${lectrisPanelLayout.inspectorWidth}px`,"--board-ai-reserve-right":`${aiPanel.layout.reserveRight}px`,"--board-ai-reserve-bottom":`${aiPanel.layout.reserveBottom}px`} as CSSProperties}>
+      <main ref={boardAiWorkspace} className={`workspace lectris-layout-${lectrisLayout} lectris-tools-${lectrisPanelLayout.toolbarSide} lectris-quick-${lectrisPanelLayout.quickPosition} lectris-inspector-${lectrisPanelLayout.inspectorSide} lectris-editor-${lectrisPanelLayout.editorPosition}${!presentation&&showBoardAi&&boardAiOpen&&aiRenderedScope.current===aiScope?` board-ai-open board-ai-${aiPanel.layout.mode}${boardAiCollapsed?" board-ai-collapsed":""}`:""}`} style={{"--lectris-inspector-width":`${lectrisPanelLayout.inspectorWidth}px`,"--board-ai-reserve-right":`${aiPanel.layout.reserveRight}px`,"--board-ai-reserve-bottom":`${aiPanel.layout.reserveBottom}px`} as CSSProperties}>
         {canEdit&&backgroundMenuOpen&&backgroundMenuDetached&&backgroundSettingsPanel}
         {(!boardRealtimeAwake||boardResumePending)&&<div className="lektrus-board-idle-indicator" role="status" aria-live="polite">
           {boardResumePending?"Подключаемся и сверяем изменения доски…":"Соединение приостановлено · коснитесь доски для продолжения"}
@@ -11672,12 +11746,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         {presentation && (
           <div className="presentation-controls" onPointerDown={(e) => e.stopPropagation()}>
             <button disabled={!presentationFrames.length} onClick={() => stepPresentation(-1)} title="Предыдущий фрейм · ← / PageUp"><Icon name="chevron-left" size={18} /></button>
-            <div className="presentation-frame-label">
+            <div className="presentation-frame-label" data-board-presentation-frame-id={activePresentationFrame?.id} data-board-presentation-frame-index={presentationFrameIndex}>
               <strong>{activePresentationFrame?.text || (presentationFrames.length ? "Без названия" : "Вся доска")}</strong>
               <span>{presentationFrames.length ? `${presentationFrameIndex + 1} / ${presentationFrames.length}` : "Фреймы не созданы"}</span>
               {presentationFrames.length>0&&<div className="presentation-progress" title={`Слайд ${presentationFrameIndex+1} из ${presentationFrames.length}`}><i style={{width:`${((presentationFrameIndex+1)/presentationFrames.length)*100}%`}}/></div>}
             </div>
             <button disabled={!presentationFrames.length} onClick={() => stepPresentation(1)} title="Следующий фрейм · → / PageDown"><Icon name="chevron-right" size={18} /></button>
+            {presentationAssistantAllowed&&<button type="button" className={`presentation-author-only ${presentationAssistantOpen?"active":""}`} aria-label="Помощник показа" aria-expanded={presentationAssistantOpen} onClick={()=>presentationAssistantOpen?dismissPresentationAssistant():setPresentationAssistantOpen(true)} title="Помощник показа · только навигация"><Icon name="robot" size={17}/></button>}
             <button className={presentationSlidesOpen ? "active" : ""} disabled={!presentationFrames.length} onClick={() => setPresentationSlidesOpen((value) => !value)} title="Список слайдов"><Icon name="slides" size={17}/></button>
             <div className={`presentation-timer presentation-author-only ${presentationTimerMode === "countdown" ? "countdown" : ""}`} title="Таймер · T переключает секундомер / обратный отсчёт">
               <button className="timer-mode-toggle" onClick={() => setPresentationTimerMode((mode) => mode === "elapsed" ? "countdown" : "elapsed")} title="Переключить режим таймера · T"><Icon name="timer" size={15}/></button>
@@ -11700,6 +11775,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             <button className="presentation-author-only" onClick={() => { setPresentation(false); setPresentationTimerRunning(false); setPresentationLaser(false); setPresentationLaserPos(null); setPresentationSpotlight(false); setPresentationSpotlightPos(null); setPresentationBlackout(false); }} title="Выйти из режима показа · Esc"><Icon name="close" size={18} /></button>
           </div>
         )}
+        {presentation&&presentationAssistantAllowed&&presentationAssistantOpen&&presentationAssistantPanel&&<aside className="board-presentation-assistant" style={presentationAssistantPanel??undefined} aria-label="Помощник показа" onPointerDown={e=>e.stopPropagation()} onKeyDown={e=>{e.stopPropagation();if(e.key==='Escape'&&!e.nativeEvent.isComposing){e.preventDefault();dismissPresentationAssistant();}}}>
+          <header><strong>Навигация по слайдам</strong><button type="button" onClick={dismissPresentationAssistant} aria-label="Закрыть помощник показа">×</button></header>
+          <form onSubmit={e=>{e.preventDefault();void runBoardAssistant(presentationAssistantInput);}}><input aria-label="Команда помощнику показа" placeholder="Покажи слайд 3" value={presentationAssistantInput} onChange={e=>setPresentationAssistantInput(e.target.value)}/><button type="submit" disabled={presentationAssistantBusy||!presentationAssistantInput.trim()}>Перейти</button></form>
+          <div role="status" aria-live="polite">{presentationAssistantBusy?'Проверяем переход…':presentationAssistantReply||'Следующий слайд · Предыдущий слайд · Покажи слайд 3'}</div>
+        </aside>}
         {presentation && presentationSlidesOpen && presentationFrames.length > 0 && (
           <aside className="presentation-slides-panel" onPointerDown={(e) => e.stopPropagation()}>
             <div className="presentation-slides-head"><strong>Слайды</strong><span>{presentationFrames.length}</span></div>
@@ -12648,7 +12728,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <div><Icon name="media" size={17}/><span><b>На согласовании</b><small>{pendingAttachmentRequests.length===1?pendingAttachmentRequests[0].name:`Вложений: ${pendingAttachmentRequests.length}`}</small></span></div>
           <button onClick={()=>{for(const request of pendingAttachmentRequests)sendAttachmentRequest(request);setNotice("Запрос повторно отправлен преподавателю")}}>Отправить снова</button>
         </aside>}
-        {showBoardAi&&boardAiOpen&&aiRenderedScope.current===aiScope&&<div className={`board-ai-overlay board-ai-dock-${aiPanel.layout.mode}${aiPanel.layout.height<250?" is-short":""}${boardAiCollapsed?" is-collapsed":""}`} style={{left:aiPanel.layout.left,top:aiPanel.layout.top,width:aiPanel.layout.width,height:aiPanel.layout.height}}>
+        {!presentation&&showBoardAi&&boardAiOpen&&aiRenderedScope.current===aiScope&&<div className={`board-ai-overlay board-ai-dock-${aiPanel.layout.mode}${aiPanel.layout.height<250?" is-short":""}${boardAiCollapsed?" is-collapsed":""}`} style={{left:aiPanel.layout.left,top:aiPanel.layout.top,width:aiPanel.layout.width,height:aiPanel.layout.height}}>
           <section className={`board-ai-panel ${boardAiMode==="assistant"?"has-assistant":""}`} role="complementary" aria-label="AI-помощник по доске" onKeyDown={e=>{if(e.key==="Escape"&&!e.nativeEvent.isComposing){e.preventDefault();e.stopPropagation();if(!boardAiCollapsed)collapseBoardAi();}}}>
             {!boardAiCollapsed&&<div className="board-ai-resize-handle" role="separator" aria-label="Размер панели помощника" aria-orientation={aiPanel.layout.mode==="side"?"vertical":"horizontal"} aria-valuemin={aiPanel.layout.minSize} aria-valuemax={aiPanel.layout.maxSize} aria-valuenow={Math.round(aiPanel.layout.size)} tabIndex={0} {...aiPanel.resize}/>}
             <header><div className="board-ai-title"><Icon name="robot" size={20}/><div><strong>Помощник</strong><span>{pendingBoardAgentPlan.current||pendingObjectResponse.current||pendingExperiment.current?"План ждёт подтверждения":boardAiGenerating||boardAssistantBusy?"Выполняется запрос…":"Работа с доской"}</span></div></div><button type="button" onClick={()=>boardAiCollapsed?setBoardAiCollapsed(false):collapseBoardAi()} aria-expanded={!boardAiCollapsed} aria-label={boardAiCollapsed?"Развернуть помощника":"Свернуть помощника"} title={boardAiCollapsed?(pendingBoardAgentPlan.current||pendingObjectResponse.current||pendingExperiment.current?"Развернуть помощника · план ждёт подтверждения":"Развернуть помощника"):"Свернуть помощника"}>{boardAiCollapsed?"+":"−"}{boardAiCollapsed&&(pendingBoardAgentPlan.current||pendingObjectResponse.current||pendingExperiment.current||boardAssistantBusy||boardAiGenerating)&&<span className="board-ai-collapsed-indicator" aria-hidden="true"/>}</button>{!boardAiCollapsed&&<button type="button" onClick={closeBoardAi} aria-label="Закрыть" title="Закрыть помощника">×</button>}</header>
