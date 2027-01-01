@@ -55,7 +55,8 @@
     "test:board-links": "node --test tests/shareLinks.test.mjs",
     "test:brush-crop": "node scripts/test-lektrus-brush-crop.mjs",
     "test:math-gesture": "node scripts/test-lektrus-math-gesture.mjs",
-    "test:ai-board-illumination": "node scripts/test-ai-board-illumination.mjs"
+    "test:ai-board-illumination": "node scripts/test-ai-board-illumination.mjs",
+    "test:ai-board-native-core": "node scripts/test-ai-board-native-core.mjs"
   },
   "dependencies": {
     "@capacitor/android": "8.5.3",

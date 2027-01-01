@@ -1,3 +1,4 @@
+import type { NativeCoreAction } from './aiBoardNativeCore';
 import type { BoardAssistantCommand } from './aiBoardAssistant';
 import { parseBoardAssistantCommand } from './aiBoardAssistant';
 import { compileGraphExpression } from './lektrusGraphExpression';
@@ -5,6 +6,7 @@ import { parseObjectResponseRequest } from './aiBoardObjectResponseRequest';
 import type { Point, ShapeType } from './boardModel';
 
 export type BoardAgentAction =
+  | NativeCoreAction
   | {kind:'board-command'; command:BoardAssistantCommand; selectedTarget?:boolean}
   | {kind:'select'; target:'all'|'none'|{query:string}}
   | {kind:'tool'; tool:'select'|'pen'|'marker'|'eraser'|'hand'|'lasso'|'sticky'|'text'|'shape'|'connector'|'frame'|'table'|'formula'|'graph'|'checklist'|'quiz'|'flashcard'|'cover'|'media'|'linkmedia'}

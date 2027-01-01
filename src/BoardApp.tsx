@@ -1,3 +1,4 @@
+import {parseBoardNativeCoreRequest,type NativeCoreContext} from './aiBoardNativeCore';
 import type {OcrResult} from "./aiBoardOcr";
 import {useBoardAiPanelLayout} from "./boardAiPanelLayout";
 import {FORMULA_PHOTO_ENABLED,makeFormulaPhotoSource,type FormulaPhotoSource} from "./aiBoardFormulaPhoto";
@@ -4756,7 +4757,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       );
     }finally{setImportBusy(false)}
   };
-  const commit = (next: Item[], options?:{labSimulation?:boolean;immediatePaint?:boolean;previousItems?:Item[];objectBaseline?:Item[];historyBaseline?:Item[];publishLiveEdits?:boolean}) => {
+  const commit = (next: Item[], options?:{labSimulation?:boolean;immediatePaint?:boolean;previousItems?:Item[];objectBaseline?:Item[];historyBaseline?:Item[];publishLiveEdits?:boolean;nativeEraseOrder?:boolean}) => {
     if (!canEdit || !membershipCanSend()) { setNotice("У вас доступ только для просмотра"); return false; }
     if(boardResumePendingRef.current){setNotice("Сверяем изменения с сервером. Повторите действие после подключения.");return false;}
     if(!options?.previousItems){lastInkGesture.current=null;lastInkCursor.current=null;}
@@ -4791,6 +4792,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const own=options?.historyBaseline?personalBoardEdit(options.historyBaseline,normalized):personalBoardEdit(current,normalized);
       if(unchanged&&!own)return false;
       if(own){
+        if(options?.nativeEraseOrder)own.nativeEraseOrder={before:current.map(item=>item.id),after:normalized.map(item=>item.id)};
         if(options?.previousItems&&lastInkGesture.current?.startsWith("erase:")){
           own.inkGesture=lastInkGesture.current;
           const covered=coveredEraseRoots.current.get(own.inkGesture);
@@ -4978,7 +4980,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if(step<0||step>=stack.entries.length)return;
       // Do not undo an unconfirmed erase while the server may tell us that
       // some of its roots were already erased by another participant.
-      if(selfhostMode&&stack.entries[step].inkGesture?.startsWith("erase:")&&
+      if(selfhostMode&&(stack.entries[step].inkGesture?.startsWith("erase:")||stack.entries[step].nativeEraseOrder)&&
          (remoteSaveInFlight.current||queuedRemoteSnapshot.current||remoteRetryTimer.current!==null)){
         setNotice("Синхронизируем стирание. Повторите отмену после сохранения.");return;
       }
@@ -5012,6 +5014,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       // a partially conflicted inverse must not later replay a peer edit.
       const actual=direction<0?personalBoardEdit(restored.items,before):personalBoardEdit(before,restored.items);
       if(!actual)return;
+      if(restored.edit.nativeEraseOrder){
+        const prior=direction<0?restored.items:before,after=direction<0?before:restored.items;
+        actual.nativeEraseOrder={before:prior.map(item=>item.id),after:after.map(item=>item.id)};
+        const surviving=new Set(restored.items.map(item=>item.id));
+        for(const item of before)if(isInkItem(item)&&!surviving.has(item.id))localInkDeletes.current.add(item.id);
+      }
       stack.entries[step]=actual;
       stack.cursor=direction<0?step:step+1;
       display(restored.items);
@@ -5279,12 +5287,29 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
       respond(`${prepared.receipt}. Изменение проверено локально; серверное сохранение отдельно.`);
     };
+    const nativeCoreContext=():NativeCoreContext|undefined=>{
+      if(!current()||!canEdit||layoutEditing||presentation||gesture.current||eraserSession.current||editing||saveBlocked||boardResumePendingRef.current||agentEditorEvidence.current.length||pendingMathItem||pendingStudyItem||subjectBoardSolution||studyOpen||boardAiDraft||linkMediaOpen||fastPanDirty.current||viewerPendingPan.current||Object.keys(remoteObjectPoses).length||Object.keys(remoteLiveItems).length)return;
+      const host=board.current,v=viewRef.current;if(!host||host.clientWidth<=0||host.clientHeight<=0||!Number.isFinite(v.zoom)||v.zoom<=0)return;
+      // Do not infer the on-screen board from an older writer snapshot.
+      if(JSON.stringify(committedDisplayItems)!==JSON.stringify(itemsRef.current))return;
+      const visibleIds=new Set(assistantContextItems(committedDisplayItems,true).map(item=>item.id));
+      const id=agentSelectionRef.current.length===1?agentSelectionRef.current[0]:undefined;
+      const selected=id?itemsRef.current.find(item=>item.id===id):undefined;
+      const pdfElement=selected?.kind==='pdf'?host.querySelector<HTMLElement>(`[data-object="${CSS.escape(selected.id)}"]`):null;
+      const pdfRect=pdfElement?.getBoundingClientRect(),hostRect=host.getBoundingClientRect();
+      const pdfVisible=!!pdfElement&&!!pdfRect&&pdfRect.width>0&&pdfRect.height>0&&pdfRect.right>hostRect.left&&pdfRect.left<hostRect.right&&pdfRect.bottom>hostRect.top&&pdfRect.top<hostRect.bottom&&getComputedStyle(pdfElement).visibility!=='hidden'&&getComputedStyle(pdfElement).display!=='none';
+      const pdf=selected?.kind==='pdf'&&selected.assetId&&pdfPageCount&&pdfPageInfo?.assetId===selected.assetId&&pdfVisible?{id:selected.id,assetId:selected.assetId,count:pdfPageCount}:undefined;
+      const viewport={left:-v.x/v.zoom,top:-v.y/v.zoom,right:(host.clientWidth-v.x)/v.zoom,bottom:(host.clientHeight-v.y)/v.zoom};
+      const stamp=JSON.stringify([membershipWrite.current.epoch,authUser.id,roleCapabilities,viewport,Array.from(visibleIds),pdf??null]);
+      return {stamp,visibleIds,canTransform:canTransformBoardObject,pdf,viewport};
+    };
     const planPermissions=()=>JSON.stringify([roleCapabilities,canEdit,canChangeObjectLocks,isStudent,isBoardOwner]);
     const planLocalSettings=()=>JSON.stringify([agentInkSettingsRef.current,viewerToolRef.current]);
     const executePlan=async(prepared:BoardAgentReady,confirmed:boolean)=>{
       if(!current()||!canEdit||layoutEditing||gesture.current||editing||!validateBoardAgentBaseline(prepared,itemsRef.current,agentSelectionRef.current,confirmed)){
         respond("Состояние доски, выделение или права изменились. Подготовьте новый план; ничего не применено.");return;
       }
+      if(prepared.nativeStamp&&nativeCoreContext()?.stamp!==prepared.nativeStamp){respond("Видимая область, PDF, права или редактор изменились. Подготовьте новый план; ничего не применено.");return;}
       if(prepared.changed&&(saveBlocked||boardResumePendingRef.current)){
         respond("Доска пока не готова к изменению. План не применён.");return;
       }
@@ -5314,7 +5339,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
       // All edits were staged without modifying the board. The ordinary commit
       // is the final authoritative write gate; never bypass it or partially retry.
-      if(prepared.changed&&!commit(prepared.nextItems,{immediatePaint:true})){
+      // Ordinary eraser registers removed permanent ink IDs before display to
+      // prevent the committed remote projection from resurrecting cut strokes.
+      // Do the same only for the sealed native eraser transition, and undo the
+      // newly registered intent if the ordinary commit rejects it.
+      const registeredEraseIds:string[]=[];
+      if(prepared.nativeErase)for(const id of prepared.removedIds){const item=itemsRef.current.find(i=>i.id===id);if(item&&isInkItem(item)&&!localInkDeletes.current.has(id)){localInkDeletes.current.add(id);registeredEraseIds.push(id);}}
+      if(prepared.changed&&!commit(prepared.nextItems,{immediatePaint:true,nativeEraseOrder:prepared.nativeErase})){
+        for(const id of registeredEraseIds)localInkDeletes.current.delete(id);
         respond("Редактор отклонил изменение. План не выполнен; проверьте права и синхронизацию.");return;
       }
       if(!verifyBoardAgentReadback(prepared,itemsRef.current)){
@@ -5381,6 +5413,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
       // A new unrelated request invalidates an older prepared plan.
       pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;
+      const nativeRequest=parseBoardNativeCoreRequest(prompt);
+      if(nativeRequest){
+        if(nativeRequest.kind==='clarify'){respond(nativeRequest.message);return;}
+        const nativeCore=nativeCoreContext(),rect=board.current?.getBoundingClientRect();if(!nativeCore||!rect){respond("Видимая доска или редактор пока недоступны. Ничего не изменено.");return;}
+        const plan={actions:[nativeRequest.action],summary:[prompt],needsConfirmation:nativeRequest.action.kind==='erase-path'||nativeRequest.action.mode==='duplicate-next'};
+        const prepared=prepareBoardAgentPlan(plan,{items:itemsRef.current,visibleItems:items=>assistantContextItems(items,true),selectedIds:agentSelectionRef.current,center:world({x:rect.width/2,y:rect.height/2}),createId,canEdit,isStudent,canChangeObjectLocks,actorId:authUser.id,isBoardOwner,canCreateKind:kind=>canUseBoardCreationTool(kind,roleCapabilities),canUseTool:toolAllowedForRole,inkPreferences:agentInkSettingsRef.current.inkPreferences,nativeCore});
+        if(prepared.status==='blocked'){respond(prepared.message);return;}
+        if(prepared.needsConfirmation){pendingBoardAgentPlan.current={prepared,scope,permissions:planPermissions(),view:JSON.stringify(viewRef.current),localSettings:planLocalSettings(),expires:Date.now()+120000};respond(`План подготовлен. Ещё ничего не изменено.\n${prepared.receipt.join("\n")}\nПодтвердите «Выполни план» или «Отмени план»; срок 2 минуты.`);return;}
+        await executePlan(prepared,false);return;
+      }
       const labRequest=parseLabPreparationRequest(prompt);
       if(labRequest){
         aiTutorDialogue.current=null;

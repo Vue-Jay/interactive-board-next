@@ -8,7 +8,7 @@ import {imageCropFrameFields,undoImageCropFrame} from "./imageCropGeometry";
  * separate participant's later changes.
  */
 type InkHistoryFamily={root:string;before:Item[];after:Item[]};
-export type PersonalBoardEdit={before:Item[];after:Item[];beforeOrder?:string[];afterOrder?:string[];inkFamilies?:InkHistoryFamily[];inkGesture?:string;coveredInkRoots?:readonly string[]};
+export type PersonalBoardEdit={before:Item[];after:Item[];beforeOrder?:string[];afterOrder?:string[];inkFamilies?:InkHistoryFamily[];inkGesture?:string;coveredInkRoots?:readonly string[];nativeEraseOrder?:{before:string[];after:string[]}};
 const historyInkRoot=(item:Item|undefined)=>item&&(item.kind==="pen"||item.kind==="marker")?
  (item.inkRoot??item.id):undefined;
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
@@ -182,6 +182,13 @@ export function applyPersonalBoardEdit(
  current:readonly Item[],edit:PersonalBoardEdit,direction:"undo"|"redo",
  canonicalize?:(item:Item)=>Item
 ):{items:Item[];changed:boolean;conflicts:number}{
+ // An explicit assistant eraser is a sealed single action, including its
+ // source layer slots. If a peer changed object order/identity afterward,
+ // decline this exact inverse rather than append restored ink on top.
+ const exactOrder=edit.nativeEraseOrder;
+ const exactExpected=exactOrder&&(direction==="undo"?exactOrder.after:exactOrder.before);
+ const exactDesired=exactOrder&&(direction==="undo"?exactOrder.before:exactOrder.after);
+ if(exactExpected&&!same(current.map(item=>item.id),exactExpected))return {items:current as Item[],changed:false,conflicts:1};
  const expected=direction==="undo"?edit.after:edit.before;
  const desired=direction==="undo"?edit.before:edit.after;
  const expectedById=new Map(expected.map(item=>[item.id,item]));
@@ -333,6 +340,11 @@ export function applyPersonalBoardEdit(
    for(let i=0;i<result.length;i++)if(shared.has(result[i].id))result[i]=byId.get(targetSurvivors[index++])!;
    reordered=true;
   }
+ }
+ if(exactDesired){
+  const byId=new Map(result.map(item=>[item.id,item]));
+  if(conflicts||byId.size!==exactDesired.length||new Set(exactDesired).size!==exactDesired.length||exactDesired.some(id=>!byId.has(id)))return {items:current as Item[],changed:false,conflicts:Math.max(1,conflicts)};
+  const ordered=exactDesired.map(id=>byId.get(id)!);return {items:ordered,changed:changes.size>0||!same(current.map(item=>item.id),exactDesired),conflicts:0};
  }
  const changed=changes.size>0||reordered;
  return {items:changed?result:current as Item[],changed,conflicts};
