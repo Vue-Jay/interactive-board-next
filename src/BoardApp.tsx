@@ -3261,7 +3261,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const agentEditorEvidence=useRef<string[]>([]);
   agentEditorEvidence.current=[editing,imageCropEditorId,linkMediaOpen?linkMediaEditId:null,tableEditorId,checklistEditorId,quizEditorId,flashcardEditorId,graphEditorId,chartEditorItem?.id,formulaEditorId,frameNotesEditorId,fractionEditorId,scienceEditorItem?.id,schoolEditorItem?.id,circuitEditorItem?.id,periodicEditorItem?.id,atomEditorItem?.id,subjectBoardEditor?`${subjectBoardEditor.boardId}:${subjectBoardEditor.entryId}`:null].filter((v):v is string=>typeof v==="string");
   const aiNativeModalOpen=!!(linkMediaOpen||tableEditorId||checklistEditorId||quizEditorId||flashcardEditorId||graphEditorId||chartEditorItem||formulaEditorId||frameNotesEditorId||fractionEditorId||scienceEditorItem||schoolEditorItem||circuitEditorItem||periodicEditorItem||atomEditorItem||subjectBoardEditor);
-  useLayoutEffect(()=>{if(boardAiOpen&&aiNativeModalOpen&&!aiAssistantInFlight.current)closeBoardAi();},[boardAiOpen,aiNativeModalOpen]);
+  useLayoutEffect(()=>{if(boardAiOpen&&aiNativeModalOpen&&!aiAssistantInFlight.current)closeBoardAi();},[boardAiOpen,aiNativeModalOpen,boardAssistantBusy]);
   const [draft, setDraft] = useState("");
   const draftRef = useRef("");
   const textEditSession=useRef<TextEditSession|null>(null);
