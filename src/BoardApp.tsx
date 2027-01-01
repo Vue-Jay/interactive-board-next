@@ -1,3 +1,4 @@
+import {parseLabPreparationRequest,numberedLabCondition,buildLabPreparation} from "./aiBoardLabPreparation";
 import {parseExperimentRequest,parseExperimentCondition,buildExperiment,experimentExamples} from "./aiBoardExperiment";
 import {applyGraphAssistant,supportsGraphAssistant,graphAssistantHelp} from "./aiBoardGraphDraft";
 import BoardNativeDraftAssistant from "./BoardNativeDraftAssistant";
@@ -2314,7 +2315,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const aiAssistantRun=useRef(0);
   const aiTutorDialogue=useRef<TutorDialogue|null>(null);
   const pendingBoardAgentPlan=useRef<{prepared:BoardAgentReady;scope:string;permissions:string;view:string;localSettings:string;expires:number}|null>(null);
-  const pendingExperiment=useRef<{item:Item;preview:string[];scope:string;epoch:number;baseline:string;selection:string;view:string;source?:{id:string;text:string};expires:number}|null>(null);
+  const pendingExperiment=useRef<{item:Item;extraItem?:Item;subject?:"Химия";preview:string[];scope:string;epoch:number;baseline:string;selection:string;view:string;source?:{id:string;text:string;index?:number};expires:number}|null>(null);
   const pendingObjectResponse=useRef<{prepared:Extract<ResponsePrepared,{status:"ready"}>;scope:string;expires:number}|null>(null);
   const aiAssistantInFlight=useRef(false);
   const aiGenerationInFlight=useRef(false);
@@ -5200,27 +5201,29 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       respond(`План выполнен. Локальный результат проверен.\n${prepared.receipt.join("\n")}${prepared.changed?"\nИзменения переданы штатному сохранению; серверное подтверждение отдельно.":"\nДокумент не изменялся."}`);
     };
     try{
-      const experimentAllowed=()=>current()&&canEdit&&!isStudent&&roleCapabilities.canUseTeacherTools&&canUseBoardCreationTool("graph",roleCapabilities)&&!demoMode&&lectrisBoardOrganization.subject==="Физика"&&!layoutEditing&&!presentation&&!gesture.current&&!eraserSession.current&&!editing&&!saveBlocked&&!boardResumePendingRef.current&&!agentEditorEvidence.current.length&&!boardAiDraft&&!pendingMathItem&&!pendingStudyItem&&!studyOpen&&!linkMediaOpen;
-      const visibleCondition=(id:string)=>{
+      const experimentAllowed=(subject="Физика")=>current()&&canEdit&&!isStudent&&roleCapabilities.canUseTeacherTools&&canUseBoardCreationTool("graph",roleCapabilities)&&!demoMode&&lectrisBoardOrganization.subject===subject&&!layoutEditing&&!presentation&&!gesture.current&&!eraserSession.current&&!editing&&!saveBlocked&&!boardResumePendingRef.current&&!agentEditorEvidence.current.length&&!boardAiDraft&&!pendingMathItem&&!pendingStudyItem&&!studyOpen&&!linkMediaOpen;
+      const visibleCondition=(id:string,index?:number)=>{
         const durable=itemsRef.current.find(item=>item.id===id);
         const shown=renderedObjectResponseTarget(committedDisplayItems,remoteLiveItems,remoteObjectPoses,id);
-        return durable&&shown&&["text","sticky"].includes(durable.kind)&&JSON.stringify(durable)===JSON.stringify(shown)&&typeof durable.text==="string"?durable.text:undefined;
+        if(!durable||!shown||JSON.stringify(durable)!==JSON.stringify(shown))return undefined;
+        return index!==undefined?numberedLabCondition(durable,index):["text","sticky"].includes(durable.kind)&&typeof durable.text==="string"?durable.text:undefined;
       };
       if(/^(?:выполни|подтверди)\s+план[.!]?$/iu.test(prompt)){
         const experiment=pendingExperiment.current;pendingExperiment.current=null;
         if(experiment){
-          if(!experimentAllowed()||experiment.scope!==scope||experiment.epoch!==membershipWrite.current.epoch||Date.now()>experiment.expires||
+          if(!experimentAllowed(experiment.subject??"Физика")||(experiment.extraItem&&!canUseBoardCreationTool("checklist",roleCapabilities))||experiment.scope!==scope||experiment.epoch!==membershipWrite.current.epoch||Date.now()>experiment.expires||
             experiment.baseline!==JSON.stringify(itemsRef.current)||experiment.selection!==JSON.stringify(agentSelectionRef.current)||experiment.view!==JSON.stringify(viewRef.current)||
-            experiment.source&&visibleCondition(experiment.source.id)!==experiment.source.text||
-            itemsRef.current.some(item=>item.id===experiment.item.id)){
+            experiment.source&&visibleCondition(experiment.source.id,experiment.source.index)!==experiment.source.text||
+            itemsRef.current.some(item=>item.id===experiment.item.id||item.id===experiment.extraItem?.id)){
             respond("Условия, доска или права изменились. Подготовьте опыт заново; ничего не добавлено.");return;
           }
-          const expected=stampNewBoardItemAuthors(itemsRef.current,[experiment.item],authUser.id)[0];
-          if(!commit([...itemsRef.current,expected],{immediatePaint:true})||!acceptedLegacyEditorDraft(itemsRef.current.find(item=>item.id===expected.id),expected)){
+          const expected=stampNewBoardItemAuthors(itemsRef.current,[experiment.item,...(experiment.extraItem?[experiment.extraItem]:[])],authUser.id);
+          if(!commit([...itemsRef.current,...expected],{immediatePaint:true})||!expected.every(value=>acceptedLegacyEditorDraft(itemsRef.current.find(item=>item.id===value.id),value))){
             respond("Не удалось подтвердить добавление модели локально. Проверьте доску.");return;
           }
-          setTool("select");setSelected([expected.id]);
-          respond("Модель добавлена на доску и проверена локально. Серверное сохранение отдельно.\n"+experiment.preview.join("\n"));return;
+          setTool("select");setSelected([expected[0].id]);
+          if(experiment.subject==="Химия")fitToBounds(visualBoundsOf(expected));
+          respond((experiment.subject==="Химия"?"Пустой виртуальный стол и список реагентов добавлены и проверены локально. Серверное сохранение отдельно.":"Модель добавлена на доску и проверена локально. Серверное сохранение отдельно.")+"\n"+experiment.preview.join("\n"));return;
         }
         const response=pendingObjectResponse.current;pendingObjectResponse.current=null;
         const pending=pendingBoardAgentPlan.current;pendingBoardAgentPlan.current=null;aiTutorDialogue.current=null;
@@ -5235,6 +5238,25 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
       // A new unrelated request invalidates an older prepared plan.
       pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;
+      const labRequest=parseLabPreparationRequest(prompt);
+      if(labRequest){
+        aiTutorDialogue.current=null;
+        if(labRequest.kind==="clarify"){respond("Выберите видимый список или предметную доску с заданием и укажите точный номер.");return;}
+        if(!experimentAllowed("Химия")||!canUseBoardCreationTool("checklist",roleCapabilities)){respond("Подготовка виртуального стола доступна преподавателю на доске предмета «Химия». Ничего не изменено.");return;}
+        const id=agentSelectionRef.current.length===1?agentSelectionRef.current[0]:undefined;
+        const condition=id?visibleCondition(id,labRequest.index):undefined;
+        if(!id||condition===undefined){respond("Выберите один видимый список заданий, химическую предметную доску или текст с явной нумерацией. Не использую ключи, скрытые записи и изображения.");return;}
+        const rect=board.current?.getBoundingClientRect();
+        if(!rect){respond("Доска ещё недоступна.");return;}
+        const made=buildLabPreparation(condition,labRequest.index,world({x:rect.width/2,y:rect.height/2}),createId);
+        if(!made){respond("Не распознана поддерживаемая безопасная учебная реакция. Автоматически не выбираю вещества или дозировки; ничего не добавлено.");return;}
+        let items:Item[];
+        try{items=parseDocument(JSON.stringify({version:1,title:"Виртуальный опыт",view:{x:0,y:0,zoom:1},items:made.items})).items;}
+        catch{respond("Модель не прошла проверку документа.");return;}
+        if(items.length!==2||new Set(items.map(item=>item.id)).size!==2){respond("Не удалось подготовить модель.");return;}
+        pendingExperiment.current={item:items[0],extraItem:items[1],subject:"Химия",preview:made.preview,scope,epoch:membershipWrite.current.epoch,baseline:JSON.stringify(itemsRef.current),selection:JSON.stringify(agentSelectionRef.current),view:JSON.stringify(viewRef.current),source:{id,text:condition,index:labRequest.index},expires:Date.now()+120000};
+        respond("План подготовлен. Ещё ничего не изменено.\n"+made.preview.join("\n")+"\nПодтвердите «Выполни план» или «Отмени план»; срок 2 минуты.");return;
+      }
       const experimentRequest=parseExperimentRequest(prompt);
       if(experimentRequest){
         aiTutorDialogue.current=null;
