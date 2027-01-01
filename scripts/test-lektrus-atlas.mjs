@@ -145,6 +145,28 @@ assert.equal(validAtlasDocument({...atlas,markers:Array.from({length:41},(_,i)=>
  id:String(i),title:"Метка",lat:0,lon:0,year:1914,description:""
 }))}),false);
 const map=fs.readFileSync(new URL("../src/LektrusMapAtlas.tsx",import.meta.url),"utf8");
+
+// Execute the actual source-selection statements. A historical map must
+// never start an unused modern request (which could reject outside main).
+const resetMarker="setPrevious(null);setSelectedMarker(null);";
+const sourceSelection=map.slice(map.indexOf(resetMarker)+resetMarker.length,map.indexOf("  const before=historical"));
+assert.ok(sourceSelection.includes("const main="));
+const selectMain=new Function("modernBorders","needsPoliticalGeometry","snapshot","loadAtlasLayer","loadHistoricalSnapshot",sourceSelection+"\nreturn main;");
+const calls=[];
+const modernLoader=(id)=>{calls.push(id);return Promise.reject(new Error("offline modern"));};
+const historicalLoader=(year)=>{calls.push(year);return Promise.resolve({year});};
+assert.deepEqual(await selectMain(false,true,{year:1815},modernLoader,historicalLoader),{year:1815});
+assert.deepEqual(calls,[1815],"Historical mode must not fetch modern boundaries");
+calls.length=0;
+await assert.rejects(selectMain(false,true,{year:1815},modernLoader,year=>{calls.push(year);return Promise.reject(new Error("offline historical"));}),/offline historical/);
+assert.deepEqual(calls,[1815],"Historical failure must not trigger an extra modern request");
+calls.length=0;
+await assert.rejects(selectMain(true,true,{year:2026},modernLoader,historicalLoader),/offline modern/);
+assert.deepEqual(calls,["countries-russian"]);
+calls.length=0;
+assert.equal(await selectMain(true,false,{year:2026},modernLoader,historicalLoader),null);
+assert.deepEqual(calls,[]);
+
 const regions=fs.readFileSync(new URL("../src/lektrusAtlasRegions.ts",import.meta.url),"utf8");
 assert.match(regions,/atlasDistanceScale/);
 assert.match(map,/lektrus-atlas-linear-scale/);
