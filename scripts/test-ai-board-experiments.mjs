@@ -6,6 +6,7 @@ const server=await createServer({configFile:'./vite.config.ts',server:{middlewar
 try{
  const {parseExperimentRequest:r,parseExperimentCondition:p,buildExperiment:b}=await server.ssrLoadModule('/src/aiBoardExperiment.ts');
  const {parseDocument}=await server.ssrLoadModule('/src/boardModel.ts');
+ const {parseLabPreparationRequest,numberedLabCondition,buildLabPreparation}=await server.ssrLoadModule('/src/aiBoardLabPreparation.ts');
  const {traceOpticalRay}=await server.ssrLoadModule('/src/lektrusOpticsModel.ts');
  let id=0,n=0;const makeId=()=>String(++id);
  const make=(condition)=>{const parsed=p(condition);assert.ok(parsed.ok,condition);const result=b(parsed.experiment,{x:300,y:300},makeId);assert.ok(result,condition);const item=parseDocument(JSON.stringify({version:1,title:'T',view:{x:0,y:0,zoom:1},items:[result.item]})).items[0];n++;return {item,preview:result.preview,condition:parsed.experiment}};
@@ -31,15 +32,15 @@ try{
  const app=readFileSync(new URL('../src/BoardApp.tsx',import.meta.url),'utf8');
  assert.match(app,/pendingExperiment.current=\{item,preview:made.preview/);
  assert.match(app,/experiment.baseline!==JSON.stringify\(itemsRef.current\)/);
- assert.match(app,/experiment.source&&visibleCondition\(experiment.source.id\)!==experiment.source.text/);
- assert.match(app,/!commit\(\[\.\.\.itemsRef.current,expected\],\{immediatePaint:true\}\)\|\|!acceptedLegacyEditorDraft/);
+ assert.match(app,/experiment.source&&visibleCondition\(experiment.source.id,experiment.source.index\)!==experiment.source.text/);
+ assert.match(app,/!commit\(\[\.\.\.itemsRef.current,\.\.\.expected\],\{immediatePaint:true\}\)\|\|!expected.every/);
  const {renderedObjectResponseTarget}=await server.ssrLoadModule('/src/aiBoardObjectResponse.ts');
  const {stampNewBoardItemAuthors,acceptedLegacyEditorDraft}=await server.ssrLoadModule('/src/lektrusBoardObjectAuth.ts');
  const code=app.slice(app.indexOf("      const experimentAllowed="),app.indexOf("      const responseRequest="));
  const bare={id:'condition',kind:'text',x:0,y:0,width:300,height:100,text:'Равномерное движение со скоростью 3 м/с в течение 5 с'};
  const wire=(changes={})=>{
    const messages=[],commits=[];
-   const c={current:()=>true,canEdit:true,isStudent:false,roleCapabilities:{canUseTeacherTools:true},canUseBoardCreationTool:()=>true,demoMode:false,lectrisBoardOrganization:{subject:'Физика'},layoutEditing:false,presentation:false,gesture:{current:null},eraserSession:{current:null},editing:null,saveBlocked:false,boardResumePendingRef:{current:false},agentEditorEvidence:{current:[]},boardAiDraft:null,pendingMathItem:null,pendingStudyItem:null,studyOpen:false,linkMediaOpen:false,itemsRef:{current:[bare]},agentSelectionRef:{current:[bare.id]},committedDisplayItems:[bare],remoteLiveItems:{},remoteObjectPoses:{},renderedObjectResponseTarget,pendingExperiment:{current:null},pendingBoardAgentPlan:{current:null},pendingObjectResponse:{current:null},aiTutorDialogue:{current:null},scope:'scope',membershipWrite:{current:{epoch:1}},viewRef:{current:{x:0,y:0,zoom:1}},authUser:{id:'teacher'},stampNewBoardItemAuthors,acceptedLegacyEditorDraft,commit:next=>{commits.push(next);c.itemsRef.current=next;return true},setTool:()=>{},setSelected:()=>{},respond:x=>messages.push(x),parseExperimentRequest:r,parseExperimentCondition:p,buildExperiment:b,experimentExamples:'examples',board:{current:{getBoundingClientRect:()=>({width:800,height:600})}},world:p=>p,createId:makeId,parseDocument,...changes};
+   const c={current:()=>true,canEdit:true,isStudent:false,roleCapabilities:{canUseTeacherTools:true},canUseBoardCreationTool:()=>true,demoMode:false,lectrisBoardOrganization:{subject:'Физика'},layoutEditing:false,presentation:false,gesture:{current:null},eraserSession:{current:null},editing:null,saveBlocked:false,boardResumePendingRef:{current:false},agentEditorEvidence:{current:[]},boardAiDraft:null,pendingMathItem:null,pendingStudyItem:null,studyOpen:false,linkMediaOpen:false,itemsRef:{current:[bare]},agentSelectionRef:{current:[bare.id]},committedDisplayItems:[bare],remoteLiveItems:{},remoteObjectPoses:{},renderedObjectResponseTarget,pendingExperiment:{current:null},pendingBoardAgentPlan:{current:null},pendingObjectResponse:{current:null},aiTutorDialogue:{current:null},scope:'scope',membershipWrite:{current:{epoch:1}},viewRef:{current:{x:0,y:0,zoom:1}},authUser:{id:'teacher'},stampNewBoardItemAuthors,acceptedLegacyEditorDraft,commit:next=>{commits.push(next);c.itemsRef.current=next;return true},setTool:()=>{},setSelected:()=>{},respond:x=>messages.push(x),parseExperimentRequest:r,parseExperimentCondition:p,buildExperiment:b,parseLabPreparationRequest,numberedLabCondition,buildLabPreparation,experimentExamples:'examples',board:{current:{getBoundingClientRect:()=>({width:800,height:600})}},world:p=>p,createId:makeId,parseDocument,...changes};
    const invoke=new Function(...Object.keys(c),ts.transpileModule('return async(prompt)=>{'+code+'}',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText)(...Object.values(c));
    return {c,invoke,messages,commits};
  };
