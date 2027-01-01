@@ -1,3 +1,5 @@
+import BoardNativeDraftAssistant from "./BoardNativeDraftAssistant";
+import {opticsAssistant,opticsAssistantHelp} from "./aiBoardSubjectDraft";
 import {subjectEditorStyle} from "./lektrusSubjectAccent";
 import {mergeEditedValue} from "./lektrusLiveEditorMerge";
 import {useEffect,useRef,useState,type PointerEvent as ReactPointerEvent} from "react";
@@ -7,7 +9,7 @@ import LektrusOpticsView,{opticsSvgPoint,type OpticsSelection,type OpticsTool} f
 import LektrusSubjectToolIcon from "./LektrusSubjectToolIcons";
 import LektrusOpticsToolIcon from "./LektrusOpticsToolIcon";
 import {emptyOptics,makeOpticalElement,opticsId,validOptics,traceOptics,type OpticalElement,type OpticalKind,type OpticsDocument} from "./lektrusOpticsModel";
-type Props={item:Item;onSave:(item:Item)=>void;onCancel:()=>void;onClose?:(item:Item)=>void;onLiveChange?:(before:OpticsDocument,next:OpticsDocument)=>void;shared?:boolean};
+type Props={item:Item;onSave:(item:Item)=>void;onCancel:()=>void;onClose?:(item:Item)=>void;onLiveChange?:(before:OpticsDocument,next:OpticsDocument)=>void;shared?:boolean;assistantApply?:(before:OpticsDocument,next:OpticsDocument)=>{ok:boolean;message:string}};
 type History={past:OpticsDocument[];present:OpticsDocument;future:OpticsDocument[]};
 const tools:{id:OpticsTool;name:string;hint:string}[]=[
  {id:"select",name:"Выбор",hint:"Перемещайте и настраивайте оптические объекты"},
@@ -42,7 +44,7 @@ function fromLegacy(item:Item):OpticsDocument{
  d.legacy=legacy.slice(0,200);
  return d;
 }
-export default function LektrusOpticsEditor({item,onSave,onCancel,onClose,onLiveChange,shared=false}:Props){
+export default function LektrusOpticsEditor({item,onSave,onCancel,onClose,onLiveChange,shared=false,assistantApply}:Props){
  const [history,setHistory]=useState<History>(()=>({past:[],present:fromLegacy(item),future:[]}));
  const doc=history.present;
   // The shared object is updated incrementally, while incoming peer edits
@@ -255,6 +257,18 @@ export default function LektrusOpticsEditor({item,onSave,onCancel,onClose,onLive
        !doc.rays.length?"Нажмите «+ Луч» над чертежом. Направление можно изменить, выделив луч.":"Выделите луч на чертеже, чтобы изменить его угол и цвет в правой панели.")}</div>
     </div>
    </div>
+   {assistantApply&&<BoardNativeDraftAssistant kind="subject" live={shared} help={opticsAssistantHelp} apply={prompt=>{
+    if(drag.current)return "Сначала завершите перетаскивание.";
+    const result=opticsAssistant(doc,selected,prompt);
+    if(!result.ok)return result.message;
+    if(result.next===doc)return "Без изменений.";
+    const status=assistantApply(doc,result.next);
+    if(status.ok){
+      livePrevious.current=result.next;
+      setHistory(h=>({past:shared?[]:[...h.past.slice(-59),h.present],present:result.next,future:[]}));
+    }
+    return status.message;
+   }}/>}
    <footer className="lektrus-optics-footer"><span>Лучи проходят через последовательные линзы и зеркала. Используются учебные приближения тонких линз и преломления.</span>
     <button type="button" onClick={shared?close:onCancel}>{shared?"Закрыть":"Отмена"}</button><button type="button" className="lektrus-optics-primary" onClick={()=>onSave(saveValue())}>{shared?"Готово":"Сохранить на доску"}</button>
    </footer>

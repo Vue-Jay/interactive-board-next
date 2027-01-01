@@ -1,3 +1,5 @@
+import BoardNativeDraftAssistant from "./BoardNativeDraftAssistant";
+import {atlasAssistant,atlasAssistantHelp} from "./aiBoardSubjectDraft";
 import {subjectToneForToolId,subjectEditorStyle} from "./lektrusSubjectAccent";
 import {compatibleRandomUUID} from "./cryptoUuidCompatibility";
 import {useEffect,useState} from "react";
@@ -21,7 +23,7 @@ import LektrusProgrammingControls from "./LektrusProgrammingControls";
 import LektrusGeographyTrainingControls from "./LektrusGeographyTrainingControls";
 type Props={item:Item;existing:boolean;studentMode?:boolean;userId?:string;
  onCancel:()=>void;onSave:(item:Item)=>void;
- onLiveChange?:(before:SchoolDiagram,next:SchoolDiagram)=>void;};
+ onLiveChange?:(before:SchoolDiagram,next:SchoolDiagram)=>void;assistantStage?:()=>boolean;};
 const max=(s:string,n:number)=>s.slice(0,n);
 const roleNames:Record<FoodRole,string>={producer:"Продуцент",consumer:"Консумент",decomposer:"Редуцент"};
 const keys=(cell:"plant"|"animal"):CellOrganelle[]=>cell==="plant"?
@@ -49,7 +51,7 @@ const titles:Record<SchoolDiagramId,string>={
  "ru-sentence-builder":"Конструктор предложений","language-sentence-builder":"Составление предложений","civics-structure":"Государственное устройство и общество","literature-analysis":"Анализ произведения"
 };
 const newKey=()=>compatibleRandomUUID();
-export default function LektrusSchoolDiagramEditor({item,existing,studentMode=false,userId="",onCancel,onSave,onLiveChange}:Props){
+export default function LektrusSchoolDiagramEditor({item,existing,studentMode=false,userId="",onCancel,onSave,onLiveChange,assistantStage}:Props){
  const id=isSchoolDiagramId(item.graphFigureId)?item.graphFigureId:"bio-cell";
  const [localDraft,setDraft]=useState<SchoolDiagram>(()=>{
   if(isSchoolDiagram(item.schoolDiagram)){
@@ -355,6 +357,12 @@ export default function LektrusSchoolDiagramEditor({item,existing,studentMode=fa
      <div className={"lektrus-school-preview"+(draft.kind==="bio-microscope"?" lektrus-school-preview--bio":"")} aria-label={isGeoTraining?"Компактный предпросмотр задания":undefined}><LektrusSchoolDiagramView diagram={draft} onChange={isAtlas?set:undefined} editorMode={isAtlas} userId={userId}/></div>
     </div>
    </div>
+   {assistantStage&&!isContour&&draft.kind==="atlas"&&<BoardNativeDraftAssistant kind="subject" help={atlasAssistantHelp} apply={prompt=>{
+     const result=atlasAssistant(draft,prompt);if(!result.ok)return result.message;
+     if(result.next===draft)return "Без изменений.";
+     if(!assistantStage())return "Объект изменился или недоступен. Черновик не изменён.";
+     set(result.next);return "Черновик изменён. Сохраните карту штатной кнопкой.";
+   }}/>}
    <footer className="lektrus-school-footer">
     <span>{error||(isContour?"Задание, территория, содержание подложки и инструменты ученика сохранятся при добавлении карты.":isAtlas?"Перемещайте карту и изменяйте масштаб. Вид сохранится после добавления.":"Изменения видны в предпросмотре. На доску объект попадает после сохранения.")}</span>
     <button type="button" className="lektrus-school-secondary" onClick={close}>{draft.kind==="geo-training"?"Отмена":existing?"Закрыть":"Отмена"}</button>

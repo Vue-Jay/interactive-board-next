@@ -3097,10 +3097,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   },[notice.message,tool]);
   const detachedEditorOrigin=useRef<{base:Item;existing:boolean}|null>(null);
+  const subjectAssistantFence=useRef<{base:Item;epoch:number}|null>(null);
   const markDetachedEditor=(item:Item)=>{
     const stored=itemsRef.current.find(candidate=>candidate.id===item.id);
     const base=stored??item;
-    detachedEditorOrigin.current={base,existing:!!stored};
+    detachedEditorOrigin.current={base,existing:!!stored};subjectAssistantFence.current=null;
     return base;
   };
   const canOpenGraphContentEditor=(item:Item|null|undefined)=>
@@ -3118,11 +3119,36 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     return mergeDetachedBoardItem(origin?.base.id===base.id?origin.base:base,next,latest,
       create&&origin?.base.id===base.id&&!origin.existing,fields);
   };
+  const subjectAssistantEnabled=()=>canEdit&&!isStudent&&roleCapabilities.canUseTeacherTools&&!demoMode;
+  const subjectAssistantTarget=(base:Item,strictBase:boolean)=>{
+    const origin=detachedEditorOrigin.current,latest=itemsRef.current.find(item=>item.id===base.id);
+    if(!subjectAssistantEnabled()||!membershipCanSend()||saveBlocked||boardResumePendingRef.current||layoutEditing||presentation||gesture.current||
+       !origin||origin.base!==base||agentEditorEvidence.current.length!==1||agentEditorEvidence.current[0]!==base.id||
+       (subjectAssistantFence.current&&(subjectAssistantFence.current.base!==base||subjectAssistantFence.current.epoch!==membershipWrite.current.epoch)))return false;
+    if(!latest)return !origin.existing&&!base.locked&&!base.hidden;
+    const rendered=renderedObjectResponseTarget(committedDisplayItems,remoteLiveItems,remoteObjectPoses,base.id);
+    return origin.existing&&latest.kind===base.kind&&latest.graphFigureId===base.graphFigureId&&!latest.locked&&!latest.hidden&&!remoteEditorFor(base.id)&&
+       !!rendered&&JSON.stringify(rendered)===JSON.stringify(latest)&&agentSelectionRef.current.length===1&&agentSelectionRef.current[0]===base.id&&
+       (!strictBase||JSON.stringify(latest)===JSON.stringify(base));
+  };
+  const subjectAssistantStage=(base:Item)=>{
+    if(!subjectAssistantTarget(base,true))return false;
+    subjectAssistantFence.current={base,epoch:membershipWrite.current.epoch};return true;
+  };
+  const subjectAssistantSaveAllowed=(base:Item)=>{
+    if(!subjectAssistantFence.current)return true;
+    if(subjectAssistantTarget(base,true))return true;
+    setNotice("Объект или права изменились после команды помощника. Черновик оставлен открытым.");return false;
+  };
   const saveDetachedEditor=(base:Item,next:Item,create:boolean,fields:readonly (keyof Item)[])=>{
+    if(!canEdit||!membershipCanSend()||boardResumePendingRef.current||!subjectAssistantSaveAllowed(base))return false;
     const result=detachedEditorResult(base,next,create,fields);
     if(!result){setNotice("Объект удалён или заблокирован другим участником");return false;}
     const current=itemsRef.current;
-    commit(current.some(item=>item.id===result.id)?current.map(item=>item.id===result.id?result:item):[...current,result]);
+    const previous=current.find(item=>item.id===result.id);
+    const expected=stampNewBoardItemAuthors(current,[result],authUser.id)[0];
+    if(!commit(previous?current.map(item=>item.id===result.id?expected:item):[...current,expected])&&JSON.stringify(previous)!==JSON.stringify(expected))return false;
+    if(!acceptedLegacyEditorDraft(itemsRef.current.find(item=>item.id===result.id),expected)){setNotice("Сохранение не подтверждено локально.");return false;}
     return true;
   };
   const scienceEditorFields=(base:Item,next:Item)=>
@@ -7915,11 +7941,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   const finalizePhysicalEditor=(next:Item,create:boolean)=>{
     const origin=detachedEditorOrigin.current;
-    if(origin?.base.id!==next.id)return;
+    if(origin?.base.id!==next.id)return false;
     // Existing component changes are committed live. Finalize only the title,
     // never restore old geometry or resurrect an existing deleted object.
-    if(!create&&!origin.existing&&!itemsRef.current.some(item=>item.id===next.id))return;
-    saveDetachedEditor(origin.base,next,create,["text"]);
+    if(!create&&!origin.existing&&!itemsRef.current.some(item=>item.id===next.id))return true;
+    return saveDetachedEditor(origin.base,next,create,["text"]);
   };
   const isMotionGraph=(id:string|undefined)=>[
     "physics-motion","physics-speed","physics-accelerated-speed",
@@ -8162,14 +8188,28 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
    const livePhysicalEditorUpdate=(itemId:string,field:"scienceMechanics"|"scienceOptics"|"scienceCircuit",
     before:unknown,next:unknown)=>{
     const latest=itemsRef.current.find(candidate=>candidate.id===itemId);
-    if(!latest||latest.hidden||latest.locked||!canEdit||structurallyLockedForStudent(latest))return;
+    if(!latest||latest.hidden||latest.locked||!canEdit||!membershipCanSend()||boardResumePendingRef.current||structurallyLockedForStudent(latest))return;
     const merged=mergeEditedValue(before,next,latest[field]??before);
     const valid=field==="scienceMechanics"?mechanicsValid(merged):
       field==="scienceOptics"?validOptics(merged):circuitIsDocument(merged);
     if(!valid||JSON.stringify(merged)===JSON.stringify(latest[field]))return;
     const updated={...latest,[field]:merged};
     commitSubjectChange(latest,updated);
-    workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
+    if(acceptedLegacyEditorDraft(itemsRef.current.find(item=>item.id===latest.id),updated))workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
+  };
+  const subjectPhysicalAssistant=(base:Item,field:"scienceMechanics"|"scienceOptics",before:unknown,next:unknown)=>{
+    if(!subjectAssistantTarget(base,false))return {ok:false,message:"Объект изменился или недоступен. Команда не применена."};
+    const valid=field==="scienceMechanics"?mechanicsValid(next):validOptics(next);
+    if(!valid)return {ok:false,message:"Схема не прошла проверку."};
+    const latest=itemsRef.current.find(item=>item.id===base.id);
+    if(!latest){
+      if(!subjectAssistantStage(base))return {ok:false,message:"Черновик недоступен."};
+      return {ok:true,message:"Черновик изменён. Нажмите «Сохранить на доску»."};
+    }
+    if(JSON.stringify(latest[field])!==JSON.stringify(before))return {ok:false,message:"Схема изменилась. Команда не применена."};
+    const expected={...latest,[field]:next} as Item;
+    livePhysicalEditorUpdate(base.id,field,before,next);
+    return acceptedLegacyEditorDraft(itemsRef.current.find(item=>item.id===base.id),expected)?{ok:true,message:"Схема изменена и проверена локально. Серверное сохранение отдельно."}:{ok:false,message:"Схема не подтверждена локально."};
   };
   const graphDraftFromItem=(item:Item):GraphDraft=>({boardWidth:item.width,boardHeight:item.height,constraints:Array.isArray(item.graphConstraints)?item.graphConstraints.filter(c=>c&&typeof c==="object"&&Number.isInteger(c.a)&&Number.isInteger(c.b)):[],magneticSnap:item.graphMagneticSnap!==false,freePathStart:item.graphFreePathStart??0,figureId:item.graphFigureId??"",rotationX:item.graphRotationX??25,rotationY:item.graphRotationY??-35,parallelMarks:[...(item.graphParallelMarks??[])],title:item.text??"",intervalStartClosed:item.graphIntervalStartClosed!==false,intervalEndClosed:item.graphIntervalEndClosed!==false,purpose:item.graphPurpose??((item.graphCircles?.length??0)>0?"unit-circle":(item.graphPolygons?.length??0)>0?"geometry":item.graphExpression?"function":"coordinates"),axisMode:item.graphAxisMode??"both",type:item.graphType??"quadratic",expression:item.graphExpression??"",connectPoints:item.graphConnectPoints!==false,a:item.graphA??1,b:item.graphB??0,c:item.graphC??0,xMin:item.graphXMin??-10,xMax:item.graphXMax??10,yMin:item.graphYMin??-10,yMax:item.graphYMax??10,grid:item.graphGrid!==false,points:(item.graphPurpose==="geometry"||item.graphFigureId==="free"?repairGeometryPointLabels(Array.isArray(item.graphPoints)?item.graphPoints:[]):(Array.isArray(item.graphPoints)?item.graphPoints:[])).map(p=>({...p})),showLabels:item.graphShowLabels!==false,snap:graphPointSnapEnabled(item),axisLabels:item.graphAxisLabels!==false,axisLabelScale:item.graphAxisLabelScale,axisLabelStep:item.graphAxisLabelStep,gridStep:item.graphGridStep??1,showCurve:item.graphShowCurve!==false,projections:item.graphProjections===true,segments:(Array.isArray(item.graphSegments)?item.graphSegments:[]).map(s=>({...s})),angles:(Array.isArray(item.graphAngles)?item.graphAngles:[]).map(g=>({...g})),circles:(Array.isArray(item.graphCircles)?item.graphCircles:[]).map(g=>({...g})),polygons:(Array.isArray(item.graphPolygons)?item.graphPolygons:[]).map(g=>({...g,points:Array.isArray(g.points)?[...g.points]:[]})),midpoints:(Array.isArray(item.graphMidpoints)?item.graphMidpoints:[]).map(g=>({...g})),triangleLines:[...(Array.isArray(item.graphTriangleLines)?item.graphTriangleLines:[])],triangleVertex:item.graphTriangleVertex??0,showArea:false,givenSides:[...(Array.isArray(item.graphGivenSides)?item.graphGivenSides:[])],givenAngles:[...(Array.isArray(item.graphGivenAngles)?item.graphGivenAngles:[])],triangleInputMode:item.graphTriangleInputMode??"SSS"});
   const graphItemFromDraft=(item:Item,d:GraphDraft):Item=>({...item,...(d.purpose==="coordinates"?{width:d.boardWidth??item.width,height:d.boardHeight??item.height}:{}),text:d.title.slice(0,100),graphFigureId:d.figureId,graphRotationX:d.rotationX,graphRotationY:d.rotationY,graphParallelMarks:d.parallelMarks,graphIntervalStartClosed:d.intervalStartClosed,graphIntervalEndClosed:d.intervalEndClosed,graphPurpose:d.purpose,graphAxisMode:d.axisMode,graphType:d.type,graphExpression:d.purpose==="function"?d.expression:"",graphConnectPoints:d.connectPoints,graphA:d.a,graphB:d.b,graphC:d.c,graphXMin:d.xMin,graphXMax:d.xMax,graphYMin:d.yMin,graphYMax:d.yMax,graphGrid:d.grid,graphPoints:d.points,graphShowLabels:d.showLabels,graphSnap:d.snap,graphConstraints:d.constraints,graphMagneticSnap:d.magneticSnap,graphFreePathStart:d.freePathStart??0,graphAxisLabels:d.axisLabels,graphAxisLabelScale:d.purpose==="coordinates"?d.axisLabelScale:undefined,graphAxisLabelStep:d.purpose==="coordinates"?d.axisLabelStep:undefined,graphGridStep:d.gridStep,graphShowCurve:d.purpose==="function"&&d.showCurve,graphProjections:d.projections,graphSegments:d.segments,graphAngles:d.angles,graphCircles:d.circles,graphPolygons:d.polygons,graphMidpoints:d.midpoints,graphTriangleLines:d.triangleLines,graphTriangleVertex:d.triangleVertex,graphShowArea:false,graphGivenSides:d.givenSides,graphGivenAngles:d.givenAngles,graphTriangleInputMode:d.triangleInputMode});
@@ -11420,15 +11460,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           }}/>}
         {periodicEditorItem&&<LektrusPeriodicTableEditor key={periodicEditorItem.id}
           item={periodicEditorItem}
+          assistantStage={subjectAssistantEnabled()?()=>subjectAssistantStage(periodicEditorItem):undefined}
           onCancel={()=>{setPeriodicEditorItem(null)}}
           onClose={next=>{
 
-            if(detachedEditorOrigin.current?.existing&&saveDetachedEditor(periodicEditorItem,next,false,["text","sciencePeriodicHighlights","sciencePeriodicLayout","sciencePeriodicShowNames"]))setNotice("Периодическая таблица сохранена");
+            if(detachedEditorOrigin.current?.existing&&!saveDetachedEditor(periodicEditorItem,next,false,["text","sciencePeriodicHighlights","sciencePeriodicLayout","sciencePeriodicShowNames"]))return;
             setPeriodicEditorItem(null);
           }}
           onSave={next=>{
 
-            if(saveDetachedEditor(periodicEditorItem,next,true,["text","sciencePeriodicHighlights","sciencePeriodicLayout","sciencePeriodicShowNames"]))setNotice("Периодическая таблица сохранена");
+            if(!saveDetachedEditor(periodicEditorItem,next,true,["text","sciencePeriodicHighlights","sciencePeriodicLayout","sciencePeriodicShowNames"]))return;
+            setNotice("Периодическая таблица проверена локально");
             setPeriodicEditorItem(null);
           }}/>}
         {circuitEditorItem&&<LektrusCircuitEditor key={circuitEditorItem.id}
@@ -11443,6 +11485,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           item={remoteLiveItems[schoolEditorItem.id]??items.find(item=>item.id===schoolEditorItem.id)??schoolEditorItem}
           userId={authUser.id} studentMode={isStudent&&schoolEditorItem.graphFigureId==="contour-atlas"}
           existing={detachedEditorOrigin.current?.base.id===schoolEditorItem.id&&detachedEditorOrigin.current.existing}
+          assistantStage={subjectAssistantEnabled()&&["history-atlas","maps-atlas"].includes(schoolEditorItem.graphFigureId??"")?()=>subjectAssistantStage(schoolEditorItem):undefined}
           onCancel={()=>setSchoolEditorItem(null)}
           onLiveChange={(before,next)=>{
             const latest=itemsRef.current.find(item=>item.id===schoolEditorItem.id);
@@ -11464,6 +11507,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
           }}
           onSave={next=>{
+            if(!subjectAssistantSaveAllowed(schoolEditorItem))return;
             // Students may complete maps, but cannot change the teacher's
             // assignment, territory, base layers or permitted instruments.
             const saved=itemsRef.current.find(i=>i.id===next.id);
@@ -11486,8 +11530,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             if(merged){
               const fitted=fitLanguageFlashcardItem(fitGeoMatchingItem(merged),saved);
               const current=itemsRef.current;
-              commit(saved?current.map(i=>i.id===next.id?fitted:i):[...current,fitted]);
-              setNotice(studentContour?"Контурная карта сохранена":"Учебная схема сохранена");
+              const expected=stampNewBoardItemAuthors(current,[fitted],authUser.id)[0];
+              if(!commit(saved?current.map(i=>i.id===next.id?expected:i):[...current,expected])&&JSON.stringify(saved)!==JSON.stringify(expected))return;
+              if(!acceptedLegacyEditorDraft(itemsRef.current.find(i=>i.id===next.id),expected)){setNotice("Изменения не подтверждены локально.");return;}
+              setNotice("Учебная схема проверена локально");
             }else setNotice("Учебная схема удалена или заблокирована другим участником");
             setSchoolEditorItem(null);
           }}/>}
@@ -11526,15 +11572,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         {scienceEditorItem&&<>{scienceEditorItem.scienceMechanics?
           <LektrusMechanicsEditor key={scienceEditorItem.id} shared={getCurrentItemIndex(items).has(scienceEditorItem.id)} item={remoteLiveItems[scienceEditorItem.id]??getCurrentItemIndex(items).get(scienceEditorItem.id)??scienceEditorItem}
             onLiveChange={(before,next)=>livePhysicalEditorUpdate(scienceEditorItem.id,"scienceMechanics",before,next)}
+            assistantApply={subjectAssistantEnabled()?(before,next)=>subjectPhysicalAssistant(scienceEditorItem,"scienceMechanics",before,next):undefined}
             onCancel={()=>{setScienceEditorItem(null)}}
-            onClose={next=>{finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
-            onSave={next=>{finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Механика синхронизирована")}}/>:
+            onClose={next=>{if(finalizePhysicalEditor(next,false))setScienceEditorItem(null)}}
+            onSave={next=>{if(!finalizePhysicalEditor(next,true))return;setScienceEditorItem(null);setNotice("Схема проверена локально")}}/>:
         (scienceEditorItem.scienceOptics||["physics-optics","physics-refraction","physics-lens","physics-diverging-lens","physics-plane-mirror","physics-total-reflection","physics-prism"].includes(scienceEditorItem.graphFigureId??""))?
           <LektrusOpticsEditor key={scienceEditorItem.id} shared={getCurrentItemIndex(items).has(scienceEditorItem.id)} item={remoteLiveItems[scienceEditorItem.id]??getCurrentItemIndex(items).get(scienceEditorItem.id)??scienceEditorItem}
             onLiveChange={(before,next)=>livePhysicalEditorUpdate(scienceEditorItem.id,"scienceOptics",before,next)}
+            assistantApply={subjectAssistantEnabled()?(before,next)=>subjectPhysicalAssistant(scienceEditorItem,"scienceOptics",before,next):undefined}
             onCancel={()=>{setScienceEditorItem(null)}}
-            onClose={next=>{finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
-            onSave={next=>{finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Оптика синхронизирована")}}/>:
+            onClose={next=>{if(finalizePhysicalEditor(next,false))setScienceEditorItem(null)}}
+            onSave={next=>{if(!finalizePhysicalEditor(next,true))return;setScienceEditorItem(null);setNotice("Схема проверена локально")}}/>:
           ["physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes(scienceEditorItem.graphFigureId??"")?
           <LektrusPhysicsGraphEditor key={scienceEditorItem.id}
             shared={getCurrentItemIndex(items).has(scienceEditorItem.id)}
