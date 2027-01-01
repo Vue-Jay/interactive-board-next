@@ -4,7 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/prepare-ocr-assets.mjs . public",
     "dev": "vite",
+    "prebuild": "node scripts/prepare-ocr-assets.mjs . public",
     "build": "tsc -b && vite build",
     "train:ai-subject-model": "python scripts/train-ai-subject-model.py",
     "eval:ai-curriculum": "node scripts/evaluate-ai-curriculum.mjs",
@@ -57,9 +59,13 @@
     "@capacitor/core": "8.5.3",
     "@capacitor/ios": "8.5.3",
     "@capacitor/screen-orientation": "8.0.2",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/rus": "1.0.0",
     "pdfjs-dist": "^4.10.38",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react-dom": "^19.2.8",
+    "tesseract.js": "6.0.1",
+    "tesseract.js-core": "6.0.0"
   },
   "devDependencies": {
     "@capacitor/cli": "8.5.3",

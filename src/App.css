@@ -8853,3 +8853,7 @@ html body .app.viewer-mode .workspace .board-controls{left:calc(12px + var(--lek
 .board-native-draft-assistant>div{display:flex;gap:6px;margin:6px 0;flex-wrap:wrap}
 .board-native-draft-assistant input{flex:1;min-width:120px;padding:7px;border:1px solid #aeb9ca;border-radius:6px}
 .board-native-draft-assistant p{margin:4px 0}
+.board-ai-ocr{flex:none;padding:8px;display:grid;gap:6px;border:1px solid #d5dce7;border-radius:8px;max-height:42vh;overflow:auto}
+.board-ai-ocr textarea{width:100%;min-height:90px;resize:vertical;font:inherit;box-sizing:border-box}
+.board-ai-ocr small{font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.board-ai-ocr>div{display:flex;flex-wrap:wrap;gap:6px}

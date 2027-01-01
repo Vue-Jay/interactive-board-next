@@ -225,6 +225,16 @@ export async function getAsset(id: string, boardId: string): Promise<Blob | null
   try { return await pending; } finally { if(downloads.get(key)===pending)downloads.delete(key); }
 }
 
+/** OCR needs an original tied to the specific board. Never use raw-ID
+ * legacy fallback or a cross-account memory cache as authorization. */
+export async function getOcrBoardAsset(id:string,boardId:string):Promise<Blob|null>{
+ const path=assetPath(boardId,id);
+ if(isDemoBoard(boardId))return null;
+ if(usesSelfhostAssets(boardId))return selfhostDownloadAsset(boardId,id);
+ if(isRemoteBackendEnabled())return remoteAssetRequest(path);
+ return await getLocalAsset(path);
+}
+
 // Upload legacy local attachments before publishing a document referencing them.
 export async function ensureBoardAssets(boardId: string, document: DocumentData) {
   if(isDemoBoard(boardId))return;
