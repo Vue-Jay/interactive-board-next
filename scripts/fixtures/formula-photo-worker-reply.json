@@ -1,0 +1,46 @@
+{
+  "agreement": "agreement",
+  "automaticAccept": false,
+  "candidates": {
+    "S": {
+      "actual": "\\frac{3x-2}{5}=\\frac{7}{10}",
+      "eos": true,
+      "raw": "\\frac { 3 x - 2 } { 5 } = \\frac { 7 } { 1 0 }",
+      "status": "candidate",
+      "warnings": [
+        "human-review-required"
+      ]
+    },
+    "U": {
+      "actual": "\\frac{3x-2}{5}=\\frac{7}{10}",
+      "eos": true,
+      "raw": "\\[Ġ\\frac{3x-2}{5}=\\frac{7}{10}Ġ\\]",
+      "status": "candidate",
+      "warnings": [
+        "human-review-required"
+      ]
+    }
+  },
+  "identity": {
+    "assetSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "boardId": "synthetic-board",
+    "byteLength": 1626,
+    "cropSha256": "6078c6ffc6406b5f676e64b0e6f3483ebff2d2d6d751996da3ebcb236e45116f",
+    "height": 57,
+    "objectId": "synthetic-image",
+    "requestNonce": "00000000-0000-4000-8000-000000000001",
+    "sourceRevision": 7,
+    "width": 126
+  },
+  "models": {
+    "S": "23dbffb631c0c2c2609b88f95a4edd1f00966e3f",
+    "U": "e8f55f72013d544cbd6c27c576946ac63da247ed"
+  },
+  "requiresReview": true,
+  "status": "ok",
+  "v": 1,
+  "warnings": [
+    "human-review-required",
+    "agreement-not-validation"
+  ]
+}

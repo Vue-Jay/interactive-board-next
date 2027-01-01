@@ -1,4 +1,6 @@
 import type {OcrResult} from "./aiBoardOcr";
+import {FORMULA_PHOTO_ENABLED,makeFormulaPhotoSource,type FormulaPhotoSource} from "./aiBoardFormulaPhoto";
+import BoardFormulaPhotoReview from "./BoardFormulaPhotoReview";
 import {ocrCriticalTokens} from "./aiBoardOcrRaster";
 import {visibleOcrImageTarget,renderedOcrImageVisible} from "./aiBoardOcrSource";
 import {parseLabPreparationRequest,numberedLabCondition,buildLabPreparation} from "./aiBoardLabPreparation";
@@ -2329,7 +2331,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const ocrActiveFence=useRef<(()=>boolean)|null>(null);
   const ocrFenceTimer=useRef<ReturnType<typeof setInterval>|null>(null);
   const ocrReview=useRef<{result:OcrResult;options:{signal:AbortSignal;isCurrent:()=>boolean}}|null>(null);
-  const [ocrView,setOcrView]=useState<{status:"running"|"review"|"error";text:string;confidence?:number;progress?:number;cropUrl?:string;raw?:string;checked?:boolean}|null>(null);
+  const [ocrView,setOcrView]=useState<{status:"running"|"review"|"error";text:string;confidence?:number;progress?:number;cropUrl?:string;raw?:string;checked?:boolean;formulaSource?:FormulaPhotoSource}|null>(null);
   const clearBoardOcr=()=>{
     ++ocrGeneration.current;ocrAbort.current?.abort();ocrAbort.current=null;ocrReview.current=null;ocrActiveFence.current=null;
     if(ocrFenceTimer.current!==null){clearInterval(ocrFenceTimer.current);ocrFenceTimer.current=null;}
@@ -5135,7 +5137,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!ocrSelected?.assetId||!ocrSourceKey||!membershipCanSend()||agentEditorEvidence.current.length||gesture.current||eraserSession.current||boardAssistantBusy||aiGenerationInFlight.current)return;
     if(!renderedOcrImageVisible(board.current,ocrSelected.id)){setNotice("Покажите изображение целиком, дождитесь загрузки и уберите перекрывающие инструменты.");return;}
     clearBoardOcr();pendingExperiment.current=null;pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;aiTutorDialogue.current=null;
-    const generation=ocrGeneration.current,key=ocrSourceKey,item=ocrSelected,controller=new AbortController();ocrAbort.current=controller;
+    const generation=ocrGeneration.current,key=ocrSourceKey,item=ocrSelected,controller=new AbortController(),formulaRevision=remoteVersion.current;ocrAbort.current=controller;
     const isCurrent=()=>!controller.signal.aborted&&boardMounted.current&&membershipCanSend()&&ocrGeneration.current===generation&&ocrSourceKeyRef.current===key&&
       itemsRef.current.filter(value=>value.id===item.id).length===1&&JSON.stringify(itemsRef.current.find(value=>value.id===item.id))===JSON.stringify(item)&&agentSelectionRef.current.length===1&&agentSelectionRef.current[0]===item.id&&!gesture.current&&!eraserSession.current&&!agentEditorEvidence.current.length&&!boardResumePendingRef.current&&!fastPanDirty.current&&!viewerPendingPan.current&&renderedOcrImageVisible(board.current,item.id);
     ocrActiveFence.current=isCurrent;
@@ -5147,12 +5149,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if(!isCurrent())throw Error("Выбор изменился.");
       const blob=await getOcrBoardAsset(item.assetId!,boardSummary.id,authUser.id,controller.signal);
       if(!blob||!isCurrent())throw Error("Оригинал изображения недоступен.");
+      const formulaSource=FORMULA_PHOTO_ENABLED&&selfhostMode&&formulaRevision===remoteVersion.current?
+        await makeFormulaPhotoSource(item,boardSummary.id,authUser.id,formulaRevision,blob).catch(()=>null):null;
+      if(!isCurrent())return;
       const raster=await visibleOcrRaster(blob,item.imageCrop,isCurrent);
       const options={signal:controller.signal,isCurrent,progress:(progress:number)=>{if(isCurrent())setOcrView({status:"running",text:"",progress});}};
       const result=await createLocalOcr(window.location.origin).recognize(raster,options);
       if(!isCurrent())return;
       const cropUrl=URL.createObjectURL(new Blob([Uint8Array.from(raster).buffer],{type:"image/png"}));
-      ocrCropUrl.current=cropUrl;ocrReview.current={result,options};setOcrView({status:"review",text:result.text,raw:result.text,cropUrl,checked:false,confidence:result.confidence});
+      ocrCropUrl.current=cropUrl;ocrReview.current={result,options};setOcrView({status:"review",text:result.text,raw:result.text,cropUrl,checked:false,confidence:result.confidence,formulaSource:formulaSource&&remoteVersion.current===formulaRevision?formulaSource:undefined});
     }catch{
       if(isCurrent()){ocrActiveFence.current=null;setOcrView({status:"error",text:"Не удалось распознать изображение локально. Проверьте доступность оригинала, формат статичного PNG/JPEG/WebP и качество печатного текста."});}
     }finally{clearTimeout(deadline);}
@@ -12331,6 +12336,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 {ocrView?.status==="error"&&<><p role="alert">{ocrView.text}</p><button type="button" onClick={clearBoardOcr}>Закрыть</button></>}
                 {ocrView?.status==="review"&&<><strong>Проверьте распознанный печатный текст</strong><small>OCR оценивает уверенность примерно в {Math.round(ocrView.confidence??0)}%. Это не точность. Формулы, рукопись, знаки и числа могут быть распознаны неверно. Сравните с видимой областью и исправьте текст.</small>
                   <div className="board-ai-ocr-compare"><img src={ocrView.cropUrl} alt="Видимая область выбранного изображения"/><textarea aria-label="Проверенный текст условия" value={ocrView.text} maxLength={12000} onChange={event=>setOcrView({...ocrView,text:event.target.value,checked:false})}/></div>
+                  {FORMULA_PHOTO_ENABLED&&ocrView.formulaSource&&ocrView.cropUrl&&<BoardFormulaPhotoReview key={JSON.stringify(ocrView.formulaSource)} cropUrl={ocrView.cropUrl} source={ocrView.formulaSource}
+                    isCurrent={()=>!!ocrReview.current?.options.isCurrent()&&remoteVersion.current===ocrView.formulaSource?.sourceRevision}
+                    onUse={text=>setOcrView(old=>old?.status==="review"?{...old,text,checked:false}:old)}/>}
                   <details><summary>Исходный результат OCR</summary><pre>{ocrView.raw}</pre></details>
                   <small>Особенно проверьте: {ocrCriticalTokens(ocrView.text).join(" · ")||"числа, единицы и символы"}</small>
                   <label><input type="checkbox" checked={ocrView.checked===true} onChange={event=>setOcrView({...ocrView,checked:event.target.checked})}/> Сверил текст с видимой областью изображения</label>

@@ -2580,6 +2580,9 @@ async def board_events(websocket: WebSocket, board_id: UUID):
 # checks; nothing under the private upload directory is served by Caddy.
 from assets import make_asset_router
 app.include_router(make_asset_router(current_user, board_access, board_participant))
+from formula_ocr import make_formula_ocr_router
+from assets import assets_root as formula_assets_root, file_path as formula_asset_file_path
+app.include_router(make_formula_ocr_router(current_user,board_access,board_participant,formula_assets_root,formula_asset_file_path))
 from invitations import make_invitation_router
 app.include_router(make_invitation_router(current_user, board_access))
 from registration import make_registration_router

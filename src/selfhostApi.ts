@@ -441,6 +441,29 @@ export async function selfhostRequest<T>(path:string,init:RequestInit={},timeout
   if(response.status===204)return undefined as T;
   return await response.json() as T;
 }
+/** Optional formula-photo metadata and strictly bounded response transport.
+ * No image upload, no retry after 401, cancellation remains live after headers. */
+export async function selfhostFormulaOcrRequest(boardId:string,actorId:string,body:string,signal:AbortSignal,isCurrent:()=>boolean):Promise<unknown>{
+ const controller=new AbortController(),abort=()=>controller.abort();signal.addEventListener("abort",abort,{once:true});if(signal.aborted)abort();
+ const timer=setTimeout(abort,110000),limit=70*1024;
+ const current=()=>!controller.signal.aborted&&isCurrent()&&getCachedSelfhostAccountId()===actorId;
+ try{
+  if(!current()||!/^[-0-9a-f]{36}$/i.test(boardId)||new TextEncoder().encode(body).length>4096)throw Error("Источник формулы изменился.");
+  const session=await selfhostSession();if(!current()||session?.user.id!==actorId)throw Error("Учетная запись изменилась.");
+  const response=await rawRequest(`/api/v1/boards/${encodeURIComponent(boardId)}/formula-ocr`,{method:"POST",body,signal:controller.signal,redirect:"error"},session.access_token,110000);
+  if(!response.ok||!response.body||!current()||!/^application\/json(?:;|$)/i.test(response.headers.get("content-type")??"")){void response.body?.cancel().catch(()=>{});throw Error("Результат модели недоступен.");}
+  const length=Number(response.headers.get("content-length"));if(Number.isFinite(length)&&length>limit){void response.body.cancel().catch(()=>{});throw Error("Результат модели слишком велик.");}
+  const reader=response.body.getReader(),chunks:Uint8Array[]=[];let total=0;
+  const stop=()=>{void reader.cancel().catch(()=>{});};controller.signal.addEventListener("abort",stop,{once:true});
+  try{
+   while(current()){
+    const next=await reader.read();if(next.done){if(!current())break;const all=new Uint8Array(total);let offset=0;for(const part of chunks){all.set(part,offset);offset+=part.length;}return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(all));}
+    total+=next.value.byteLength;if(total>limit)break;chunks.push(Uint8Array.from(next.value));
+   }
+   throw Error("Результат модели не подтверждён.");
+  }finally{controller.signal.removeEventListener("abort",stop);await reader.cancel().catch(()=>{});reader.releaseLock();}
+ }finally{clearTimeout(timer);signal.removeEventListener("abort",abort);}
+}
 export type MaintenanceStatus={
   state:"off"|"scheduled"|"active";starts_at:string|null;ends_at:string|null;
   notice:string;access_allowed:boolean;server_time:string;

@@ -8862,3 +8862,10 @@ html body .app.viewer-mode .workspace .board-controls{left:calc(12px + var(--lek
 .board-ai-ocr-compare img{display:block;width:100%;height:auto;object-fit:contain;background:white;border:1px solid #d5dce7;box-sizing:border-box}
 .board-ai-ocr pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:4px 0}
 .board-ai-ocr label{display:flex;align-items:flex-start;gap:6px;line-height:1.35}
+
+.board-formula-photo-review{display:grid!important;gap:6px;border:1px solid #d5dce7;padding:6px;border-radius:6px}
+.board-formula-photo-crop{position:relative;width:100%;touch-action:none;user-select:none;overflow:hidden}
+.board-formula-photo-crop img{display:block;width:100%;height:auto;pointer-events:none}
+.board-formula-photo-selection{position:absolute;border:2px solid #3158c9;background:#3158c91c;box-sizing:border-box;pointer-events:none}
+.board-formula-photo-candidate{display:grid;gap:4px;padding:4px;border:1px solid #d5dce7;border-radius:6px}
+.board-formula-photo-review textarea{width:100%;min-height:70px;box-sizing:border-box}
