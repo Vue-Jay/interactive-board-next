@@ -15,7 +15,7 @@ const clarify=():SelectionParse=>({kind:'clarify',message:'Укажите отд
 export function parseBoardSelectionRequest(prompt:string):SelectionParse{
  const s=prompt.trim().replace(/^пожалуйста,\s*/iu,'').replace(/[.!?]$/u,'').trim();
  const request=(request:SelectionRequest):SelectionParse=>({kind:'request',request});
- const type=s.match(/^выдели все видимые\s+(.+)$/iu);if(type){const kind=types[type[1].toLocaleLowerCase('ru')];return kind?request({kind:'type',itemKind:kind}):clarify();}
+ const type=s.match(/^выдели все видимые\s+(.+)$/iu);if(type){const key=type[1].toLocaleLowerCase('ru'),kind=Object.prototype.hasOwnProperty.call(types,key)?types[key]:undefined;return kind?request({kind:'type',itemKind:kind}):clarify();}
  const region=s.match(new RegExp(`^выдели объекты с центрами в прямоугольнике ${point}\\s*[-–—]\\s*${point}$`,'iu'));
  if(region){const [left,top,right,bottom]=region.slice(1).map(x=>Number(x.replace(',','.')));return [left,top,right,bottom].every(world)&&left<right&&top<bottom?request({kind:'region',left,top,right,bottom}):clarify();}
  const ids=s.match(/^выдели (?:объект|объекты) с ID\s+(.+)$/iu);
