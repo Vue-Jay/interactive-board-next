@@ -2333,12 +2333,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const ocrGeneration=useRef(0);
   const ocrSourceKeyRef=useRef("");
   const ocrCropUrl=useRef<string|null>(null);
+  const ocrEnhancedUrl=useRef<string|null>(null);
+  const ocrComparisonJob=useRef<object|null>(null);
+  const ocrSourceRaster=useRef<{png:Uint8Array;options:{signal:AbortSignal;isCurrent:()=>boolean};cropUrl:string;formulaSource?:FormulaPhotoSource;original?:OcrResult;enhanced?:OcrResult;comparisonAttempted?:boolean;drafts:{original?:string;enhanced?:string}}|null>(null);
+  const [ocrCompare,setOcrCompare]=useState<{status:"running"|"none"|"error"|"ready";cropUrl?:string;raw?:string}|null>(null);
   const ocrActiveFence=useRef<(()=>boolean)|null>(null);
   const ocrFenceTimer=useRef<ReturnType<typeof setInterval>|null>(null);
   const ocrReview=useRef<{result:OcrResult;options:{signal:AbortSignal;isCurrent:()=>boolean}}|null>(null);
-  const [ocrView,setOcrView]=useState<{status:"running"|"review"|"error";text:string;confidence?:number;progress?:number;cropUrl?:string;raw?:string;checked?:boolean;formulaSource?:FormulaPhotoSource}|null>(null);
+  const [ocrView,setOcrView]=useState<{status:"running"|"review"|"error";text:string;confidence?:number;progress?:number;cropUrl?:string;raw?:string;checked?:boolean;formulaSource?:FormulaPhotoSource;candidate?:"original"|"enhanced"}|null>(null);
   const clearBoardOcr=()=>{
-    ++ocrGeneration.current;ocrAbort.current?.abort();ocrAbort.current=null;ocrReview.current=null;ocrActiveFence.current=null;
+    ++ocrGeneration.current;ocrAbort.current?.abort();ocrAbort.current=null;ocrReview.current=null;ocrActiveFence.current=null;ocrSourceRaster.current=null;ocrComparisonJob.current=null;setOcrCompare(null);if(ocrEnhancedUrl.current){URL.revokeObjectURL(ocrEnhancedUrl.current);ocrEnhancedUrl.current=null;}
     if(ocrFenceTimer.current!==null){clearInterval(ocrFenceTimer.current);ocrFenceTimer.current=null;}
     if(ocrCropUrl.current){URL.revokeObjectURL(ocrCropUrl.current);ocrCropUrl.current=null;}setOcrView(null);
   };
@@ -3590,7 +3594,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   useLayoutEffect(()=>{clearBoardOcr();},[ocrSourceKey]);
   useEffect(()=>{
     const invalidate=()=>clearBoardOcr();window.addEventListener("lektrus:session-changed",invalidate);
-    return()=>{if(ocrFenceTimer.current!==null)clearInterval(ocrFenceTimer.current);window.removeEventListener("lektrus:session-changed",invalidate);ocrAbort.current?.abort();if(ocrCropUrl.current)URL.revokeObjectURL(ocrCropUrl.current);};
+    return()=>{if(ocrFenceTimer.current!==null)clearInterval(ocrFenceTimer.current);window.removeEventListener("lektrus:session-changed",invalidate);ocrAbort.current?.abort();if(ocrCropUrl.current)URL.revokeObjectURL(ocrCropUrl.current);if(ocrEnhancedUrl.current)URL.revokeObjectURL(ocrEnhancedUrl.current);};
   },[]);
 
   const boardResumeRequestRunning=useRef(false);
@@ -5180,22 +5184,45 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if(!isCurrent())return;
       const raster=await visibleOcrRaster(blob,item.imageCrop,isCurrent);
       const options={signal:controller.signal,isCurrent,progress:(progress:number)=>{if(isCurrent())setOcrView({status:"running",text:"",progress});}};
+      const cropUrl=URL.createObjectURL(new Blob([Uint8Array.from(raster).buffer],{type:"image/png"}));
+      ocrCropUrl.current=cropUrl;
+      const source={png:raster,options,cropUrl,formulaSource:formulaSource&&remoteVersion.current===formulaRevision?formulaSource:undefined,drafts:{}} as NonNullable<typeof ocrSourceRaster.current>;
+      ocrSourceRaster.current=source;
       const result=await createLocalOcr(window.location.origin).recognize(raster,options);
       if(!isCurrent())return;
-      const cropUrl=URL.createObjectURL(new Blob([Uint8Array.from(raster).buffer],{type:"image/png"}));
-      ocrCropUrl.current=cropUrl;ocrReview.current={result,options};setOcrView({status:"review",text:result.text,raw:result.text,cropUrl,checked:false,confidence:result.confidence,formulaSource:formulaSource&&remoteVersion.current===formulaRevision?formulaSource:undefined});
+      source.original=result;source.drafts.original=result.text;
+      ocrReview.current={result,options};setOcrView({status:"review",text:result.text,raw:result.text,cropUrl,checked:false,confidence:result.confidence,formulaSource:source.formulaSource,candidate:"original"});
     }catch{
-      if(isCurrent()){ocrActiveFence.current=null;setOcrView({status:"error",text:"Не удалось распознать изображение локально. Проверьте доступность оригинала, формат статичного PNG/JPEG/WebP и качество печатного текста."});}
+      if(isCurrent()){if(!ocrSourceRaster.current)ocrActiveFence.current=null;setOcrView({status:"error",cropUrl:ocrSourceRaster.current?.cropUrl,text:"Не удалось распознать изображение локально. Проверьте доступность оригинала, формат статичного PNG/JPEG/WebP и качество печатного текста."});}
     }finally{clearTimeout(deadline);}
+  };
+  const startOcrIlluminationCompare=async()=>{
+    const source=ocrSourceRaster.current;if(!source||!source.options.isCurrent()||source.comparisonAttempted||ocrComparisonJob.current||ocrCompare||boardAssistantBusy||ocrView?.status==="running")return;
+    source.comparisonAttempted=true;const job={};ocrComparisonJob.current=job;const current=()=>ocrComparisonJob.current===job&&ocrSourceRaster.current===source&&source.options.isCurrent();
+    setOcrCompare({status:"running"});setOcrView(old=>old?.status==="review"?{...old,checked:false}:old);
+    try{
+      const [{proposeIllumination},{createLocalOcr}]=await Promise.all([import("./aiBoardIllumination"),import("./aiBoardOcr")]);
+      if(!current())return;const enhanced=await proposeIllumination(source.png,{signal:source.options.signal,isCurrent:current});
+      if(!current())return;if(!enhanced){setOcrCompare({status:"none"});return;}
+      // Each candidate has its own original worker receipt; the board fence is unchanged.
+      const result=await createLocalOcr(window.location.origin).recognize(enhanced,{signal:source.options.signal,isCurrent:source.options.isCurrent});
+      if(!current())return;const url=URL.createObjectURL(new Blob([Uint8Array.from(enhanced).buffer],{type:"image/png"}));ocrEnhancedUrl.current=url;source.enhanced=result;source.drafts.enhanced=result.text;setOcrCompare({status:"ready",cropUrl:url,raw:result.text});
+    }catch{if(current())setOcrCompare({status:"error"});}finally{if(ocrComparisonJob.current===job)ocrComparisonJob.current=null;}
+  };
+  const chooseOcrCandidate=(candidate:"original"|"enhanced")=>{
+    const source=ocrSourceRaster.current,result=source?.[candidate];if(!source||!result||!source.options.isCurrent()||ocrComparisonJob.current)return;
+    if(ocrView?.status==="review"&&ocrView.candidate)source.drafts[ocrView.candidate]=ocrView.text;
+    ocrReview.current={result,options:source.options};setOcrView({status:"review",text:source.drafts[candidate]??result.text,raw:result.text,cropUrl:source.cropUrl,confidence:result.confidence,checked:false,formulaSource:source.formulaSource,candidate});
   };
   const applyReviewedOcr=async(action:"solve"|"model")=>{
     const review=ocrReview.current,text=ocrView?.text;
-    if(!review||ocrView?.status!=="review"||!ocrView.checked||!text||!review.options.isCurrent())return;
+    if(ocrComparisonJob.current||!review||ocrView?.status!=="review"||!ocrView.checked||!text||!review.options.isCurrent())return;
     if(action==="model"&&lectrisBoardOrganization.subject!=="Физика"){setNotice("Модель по тексту доступна на доске предмета «Физика».");return;}
-    ocrReview.current=null; // claim the single-use review before the await
+    ocrReview.current=null;ocrSourceRaster.current=null; // claim the single-use review and disable candidate switches before the await
     let checked:string;try{const {acceptReviewedOcr}=await import("./aiBoardOcr");checked=acceptReviewedOcr(review.result,text,review.options);}catch{if(review.options.isCurrent())clearBoardOcr();return;}
     if(!review.options.isCurrent())return;
     if(ocrCropUrl.current){URL.revokeObjectURL(ocrCropUrl.current);ocrCropUrl.current=null;}
+    if(ocrEnhancedUrl.current){URL.revokeObjectURL(ocrEnhancedUrl.current);ocrEnhancedUrl.current=null;}ocrSourceRaster.current=null;setOcrCompare(null);
     setOcrView(null);aiTutorDialogue.current=null;
     const append=(message:string)=>setBoardAssistantMessages(old=>[...old,{id:createId(),role:"assistant" as const,text:message}].slice(-30));
     if(action==="solve"){
@@ -12362,16 +12389,23 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               {ocrSourceKey&&<div className="board-ai-ocr">
                 {!ocrView&&<button type="button" className="secondary" disabled={boardAssistantBusy} onClick={()=>void startBoardOcr()}>Распознать текст выделенного изображения</button>}
                 {ocrView?.status==="running"&&<><p role="status">Локальное распознавание… {Math.round((ocrView.progress??0)*100)}%</p><button type="button" onClick={clearBoardOcr}>Отменить распознавание</button></>}
-                {ocrView?.status==="error"&&<><p role="alert">{ocrView.text}</p><button type="button" onClick={clearBoardOcr}>Закрыть</button></>}
-                {ocrView?.status==="review"&&<><strong>Проверьте распознанный печатный текст</strong><small>OCR оценивает уверенность примерно в {Math.round(ocrView.confidence??0)}%. Это не точность. Формулы, рукопись, знаки и числа могут быть распознаны неверно. Сравните с видимой областью и исправьте текст.</small>
+                {ocrView?.status==="error"&&<><p role="alert">{ocrView.text}</p>{ocrView.cropUrl&&<img src={ocrView.cropUrl} alt="Видимая область оригинала"/>}<button type="button" onClick={clearBoardOcr}>Закрыть</button></>}
+                {ocrView?.status==="review"&&<><strong>Проверьте распознанный печатный текст {ocrView.candidate==="enhanced"?"(вариант освещения)":"(оригинал)"}</strong><small>OCR оценивает уверенность примерно в {Math.round(ocrView.confidence??0)}%. Это не точность. Формулы, рукопись, знаки и числа могут быть распознаны неверно. Сравните с видимой областью и исправьте текст.</small>
                   <div className="board-ai-ocr-compare"><img src={ocrView.cropUrl} alt="Видимая область выбранного изображения"/><textarea aria-label="Проверенный текст условия" value={ocrView.text} maxLength={12000} onChange={event=>setOcrView({...ocrView,text:event.target.value,checked:false})}/></div>
                   {FORMULA_PHOTO_ENABLED&&ocrView.formulaSource&&ocrView.cropUrl&&<BoardFormulaPhotoReview key={JSON.stringify(ocrView.formulaSource)} cropUrl={ocrView.cropUrl} source={ocrView.formulaSource}
                     isCurrent={()=>!!ocrReview.current?.options.isCurrent()&&remoteVersion.current===ocrView.formulaSource?.sourceRevision}
                     onUse={text=>setOcrView(old=>old?.status==="review"?{...old,text,checked:false}:old)}/>}
-                  <details><summary>Исходный результат OCR</summary><pre>{ocrView.raw}</pre></details>
+                  <details><summary>Неотредактированный результат выбранного варианта OCR</summary><pre>{ocrView.raw}</pre></details>
                   <small>Особенно проверьте: {ocrCriticalTokens(ocrView.text).join(" · ")||"числа, единицы и символы"}</small>
-                  <label><input type="checkbox" checked={ocrView.checked===true} onChange={event=>setOcrView({...ocrView,checked:event.target.checked})}/> Сверил текст с видимой областью изображения</label>
-                  <div><button type="button" onClick={clearBoardOcr}>Отмена</button><button type="button" disabled={!ocrView.checked||!ocrView.text.trim()||boardAssistantBusy} onClick={()=>void applyReviewedOcr("solve")}>Проверил текст · решить</button>{lectrisBoardOrganization.subject==="Физика"&&<button type="button" disabled={!ocrView.checked||!ocrView.text.trim()||boardAssistantBusy} onClick={()=>void applyReviewedOcr("model")}>Проверил текст · подготовить модель</button>}</div></>}
+                  <label><input type="checkbox" disabled={ocrCompare?.status==="running"} checked={ocrView.checked===true} onChange={event=>setOcrView({...ocrView,checked:event.target.checked})}/> Сверил текст с видимой областью изображения</label>
+                  <div><button type="button" onClick={clearBoardOcr}>Отмена</button><button type="button" disabled={!ocrView.checked||!ocrView.text.trim()||boardAssistantBusy||ocrCompare?.status==="running"} onClick={()=>void applyReviewedOcr("solve")}>Проверил текст · решить</button>{lectrisBoardOrganization.subject==="Физика"&&<button type="button" disabled={!ocrView.checked||!ocrView.text.trim()||boardAssistantBusy||ocrCompare?.status==="running"} onClick={()=>void applyReviewedOcr("model")}>Проверил текст · подготовить модель</button>}</div></>}
+                {ocrSourceRaster.current&&ocrView?.status!=="running"&&<div className="board-ai-illumination" aria-label="Сравнение освещения">
+                  {!ocrCompare&&<button type="button" disabled={boardAssistantBusy} onClick={()=>void startOcrIlluminationCompare()}>Сравнить вариант освещения</button>}
+                  {ocrCompare?.status==="running"&&<><p role="status">Проверяем освещение локально…</p><button type="button" onClick={clearBoardOcr}>Отменить сравнение и распознавание</button></>}
+                  {ocrCompare?.status==="none"&&<small>Подходящий вариант освещения не найден. Оригинал сохранён.</small>}
+                  {ocrCompare?.status==="error"&&<small role="alert">Сравнение не завершилось. Оригинал не изменён.</small>}
+                  {ocrCompare?.status==="ready"&&<><small>Это дополнительный вариант, не доказательство точности. Проверьте числа, знаки и единицы по оригиналу.</small><div className="board-ai-illumination-pair"><div><b>Оригинал</b><img src={ocrSourceRaster.current.cropUrl} alt="Оригинальная видимая область"/><pre>{ocrSourceRaster.current.original?.text??"Нет исходного текста"}</pre>{ocrSourceRaster.current.original&&<button type="button" onClick={()=>chooseOcrCandidate("original")}>Выбрать текст оригинала</button>}</div><div><b>Вариант освещения</b><img src={ocrCompare.cropUrl} alt="Локальный вариант освещения"/><pre>{ocrCompare.raw}</pre><button type="button" onClick={()=>chooseOcrCandidate("enhanced")}>Выбрать текст варианта</button></div></div></>}
+                </div>}
               </div>}
               </div>
               {(pendingBoardAgentPlan.current||pendingObjectResponse.current||pendingExperiment.current)&&<div className="board-ai-plan-actions" role="group" aria-label="Подтверждение плана"><button type="button" className="secondary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Отмени план")}>Отменить план</button><button type="button" className="primary" disabled={boardAssistantBusy} onClick={()=>void runBoardAssistant("Выполни план")}>Выполнить план</button></div>}
