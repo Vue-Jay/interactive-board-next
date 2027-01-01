@@ -1,3 +1,4 @@
+import {cachedStickerVisualBounds} from './stickerInk';
 import type {Item} from "./boardModel";
 import {imageCropFrameFields,undoImageCropFrame} from "./imageCropGeometry";
 
@@ -8,7 +9,12 @@ import {imageCropFrameFields,undoImageCropFrame} from "./imageCropGeometry";
  * separate participant's later changes.
  */
 type InkHistoryFamily={root:string;before:Item[];after:Item[]};
-export type PersonalBoardEdit={before:Item[];after:Item[];beforeOrder?:string[];afterOrder?:string[];inkFamilies?:InkHistoryFamily[];inkGesture?:string;coveredInkRoots?:readonly string[];nativeEraseOrder?:{before:string[];after:string[]}};
+export type PersonalBoardEdit={before:Item[];after:Item[];beforeOrder?:string[];afterOrder?:string[];inkFamilies?:InkHistoryFamily[];inkGesture?:string;coveredInkRoots?:readonly string[];nativeEraseOrder?:{before:string[];after:string[]};nativeLayoutOrder?:{before:string[];after:string[];beforeFence:string;afterFence:string}};
+/** Geometry and attachment scope only; no source text or answer contents.
+ * An exact layout redo must not enclose a peer's moved object or create a
+ * page spread against a different original page/asset. */
+export function nativeLayoutOrderFence(items:readonly Item[]):string{return JSON.stringify(items.map(i=>[i.id,i.kind,i.x,i.y,i.width,i.height,i.rotation??0,!!i.hidden,!!i.locked,i.groupId??null,i.connectorStartBinding?[i.connectorStartBinding.itemId,i.connectorStartBinding.nx,i.connectorStartBinding.ny]:null,i.connectorEndBinding?[i.connectorEndBinding.itemId,i.connectorEndBinding.nx,i.connectorEndBinding.ny]:null,i.assetId??null,i.kind==='pdf'?[i.pdfPage??1,i.name??null,i.mime??null]:null,i.presentationOrder??null,i.kind==='cover'?[!!i.coverOpen,i.coverOpacity??1]:null,!!i.inkMasks?.length,i.inkRoot??null,i.stickerInk?.length?cachedStickerVisualBounds(i):null,i.instrumentType??null,i.instrumentScale??null,i.weight??null,i.arrowHeadSize??null]));}
+export function nativeLayoutOrderFor(before:readonly Item[],after:readonly Item[]){return {before:before.map(i=>i.id),after:after.map(i=>i.id),beforeFence:nativeLayoutOrderFence(before),afterFence:nativeLayoutOrderFence(after)};}
 const historyInkRoot=(item:Item|undefined)=>item&&(item.kind==="pen"||item.kind==="marker")?
  (item.inkRoot??item.id):undefined;
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
@@ -185,7 +191,8 @@ export function applyPersonalBoardEdit(
  // An explicit assistant eraser is a sealed single action, including its
  // source layer slots. If a peer changed object order/identity afterward,
  // decline this exact inverse rather than append restored ink on top.
- const exactOrder=edit.nativeEraseOrder;
+ const exactOrder=edit.nativeLayoutOrder??edit.nativeEraseOrder;
+ if(edit.nativeLayoutOrder&&nativeLayoutOrderFence(current)!==(direction==="undo"?edit.nativeLayoutOrder.afterFence:edit.nativeLayoutOrder.beforeFence))return {items:current as Item[],changed:false,conflicts:1};
  const exactExpected=exactOrder&&(direction==="undo"?exactOrder.after:exactOrder.before);
  const exactDesired=exactOrder&&(direction==="undo"?exactOrder.before:exactOrder.after);
  if(exactExpected&&!same(current.map(item=>item.id),exactExpected))return {items:current as Item[],changed:false,conflicts:1};

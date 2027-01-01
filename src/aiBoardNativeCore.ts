@@ -19,7 +19,7 @@ export function parseBoardNativeCoreRequest(raw:string):NativeCoreRequest{
  if(/pdf/iu.test(s)&&/страниц/iu.test(s)&&/^(?:открой|покажи|добавь|переключ|листай|следующ|предыдущ|перейди|выполни по шагам|сделай по шагам)/iu.test(s))return {kind:'clarify',message:'Выделите один PDF и укажите точную страницу, следующую/предыдущую страницу или «Добавь следующую страницу выделенного PDF рядом». Ничего не изменено.'};
  return null;
 }
-export type NativeCoreContext={stamp:string;visibleIds:ReadonlySet<string>;canTransform:(item:Item)=>boolean;pdf?:{id:string;assetId:string;count:number};textTarget?:{id:string};viewport:{left:number;top:number;right:number;bottom:number}};
+export type NativeCoreContext={stamp:string;visibleIds:ReadonlySet<string>;canTransform:(item:Item)=>boolean;pdf?:{id:string;assetId:string;count:number};textTarget?:{id:string};selectedRenderedIds?:ReadonlySet<string>;viewport:{left:number;top:number;right:number;bottom:number}};
 export type NativeCoreStage={next:Item[];selectedIds:string[];affected:Set<string>;receipt:string;confirm:boolean};
 export function stageNativeCoreAction(action:NativeCoreAction,items:Item[],selectedIds:string[],ctx:NativeCoreContext,actorId:string,isStudent:boolean,isBoardOwner:boolean,canCreateKind:(kind:Item['kind'])=>boolean,freshId:()=>string):NativeCoreStage|string{
  if(!ctx.stamp||!actorId)return 'Состояние редактора недоступно.';

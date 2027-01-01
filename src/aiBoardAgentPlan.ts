@@ -1,3 +1,4 @@
+import {parseBoardLayoutNativeRequest,type LayoutNativeAction} from './aiBoardLayoutNative';
 import {parseContextualBoardAction} from './aiBoardActionContext';
 import {parseBoardSelectionRequest} from './aiBoardSelection';
 import {parseBoardStyleBackgroundRequest,type RichTextAction,type BackgroundAction} from './aiBoardStyleBackground';
@@ -12,6 +13,7 @@ import type { Point, ShapeType } from './boardModel';
 
 export type BoardAgentAction =
   | NativeCoreAction
+  | LayoutNativeAction
   | BoundConnectorAction
   | FrameAction
   | RichTextAction
@@ -63,7 +65,7 @@ function maskQuotes(text:string):{mask:string;balanced:boolean}{
   }
   return {mask,balanced:!closing};
 }
-const startsAction=/^(?:подчеркни|зачеркни|опиши|выдели|выбери|сними|снять|переключи|переключись|включи|приблизь|отдали|умести|сбрось|покажи|создай|добавь|размести|нарисуй|напиши|вставь|найди|отыщи|переименуй|измени|удали|удалить|убери|скопируй|дублируй|дублировать|перемести|сдвинь|увеличь|уменьши|расширь|сузь|сделай|поверни|подними|опусти|заблокируй|разблокируй|скрой|спрячь|восстанови|сгруппируй|разгруппируй|объедини|разъедини|выровняй|распредели|отмени|повтори|очисти|загрузи|прикрепи|покрась|перекрась|установи|поставь|прокрути)(?=$|[\s:,.!?])/iu;
+const startsAction=/^(?:разложи|подчеркни|зачеркни|опиши|выдели|выбери|сними|снять|переключи|переключись|включи|приблизь|отдали|умести|сбрось|покажи|создай|добавь|размести|нарисуй|напиши|вставь|найди|отыщи|переименуй|измени|удали|удалить|убери|скопируй|дублируй|дублировать|перемести|сдвинь|увеличь|уменьши|расширь|сузь|сделай|поверни|подними|опусти|заблокируй|разблокируй|скрой|спрячь|восстанови|сгруппируй|разгруппируй|объедини|разъедини|выровняй|распредели|отмени|повтори|очисти|загрузи|прикрепи|покрась|перекрась|установи|поставь|прокрути)(?=$|[\s:,.!?])/iu;
 const cannotScope=/\b(?:or|except)\b|(?:^|[\s,])(?:кроме|за исключением|или|либо|не трогай|не изменяй|не надо|не нужно|не удаляй|если|при условии)(?=$|[\s,.!?])/iu;
 const deictic=/^(?:(?:его|её|ее|их|это|этот|эту|эти|ему|ей|данный|новый|новую|последний|последнюю)(?:\s+(?:объект|элемент|фигуру|текст))?|(?:только что )?созданн[а-яё]*(?:\s+(?:объект[а-яё]*|фигур[а-яё]*|элемент[а-яё]*))?)$/iu;
 const selected=/^(?:выделенн(?:ое|ый|ые)|выбранн(?:ое|ый|ые))(?:\s+(?:объект(?:ы)?|элемент(?:ы)?))?$/iu;
@@ -352,6 +354,7 @@ export function parseBoardAgentPlan(prompt:string):BoardAgentPlanResult{
   }
   const actions:BoardAgentAction[]=[];
   for(const part of parts){
+    if(parseBoardLayoutNativeRequest(part))return clarify('Фрейм вокруг объектов и раскладку PDF выполняйте отдельной командой. Ничего не изменено.');
     if(parseContextualBoardAction(part))return clarify('Контекстную команду выполняйте отдельно после проверенного точного выделения. Ничего не изменено.');
     if(parseBoardSelectionRequest(part))return clarify('Точное выделение по типу, области, ID или описание геометрии выполняйте отдельной командой. Ничего не изменено.');
     if(multi){const rich=parseBoardStyleBackgroundRequest(part);if(rich){if(rich.kind==='clarify'||rich.action.kind!=='rich-text'||!prefixed)return clarify('В составном оформлении допустимы только точные команды одного текста. Ничего не изменено.');actions.push(rich.action);continue;}}
