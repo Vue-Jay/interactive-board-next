@@ -9,6 +9,13 @@ const idPattern=/^[A-Za-z0-9:_-]{1,80}$/;
 const number='[+-]?\\d{1,6}(?:[.,]\\d{1,2})?';
 const point=`\\(\\s*(${number})\\s*;\\s*(${number})\\s*\\)`;
 const world=(n:number)=>Number.isFinite(n)&&Math.abs(n)<=100000;
+/** Read-only help question. Literal object-creation strings are not commands. */
+export function parseBoardCapabilityRequest(raw:string):'query'|'clarify'|null{
+ const s=raw.trim().replace(/^пожалуйста,\s*/iu,'').replace(/[.!?]$/u,'').trim();
+ if(/^(?:что (?:я могу|можно) сделать с выделенным объектом|какие действия доступны для выделенного|покажи доступные команды для выделенного)$/iu.test(s))return 'query';
+ if(/^(?:что (?:я могу|можно) сделать с выделенн|какие действия доступны для выделенн|покажи доступные команды для выделенн)/iu.test(s))return 'clarify';
+ return null;
+}
 export type SelectionRequest={kind:'type';itemKind:Item['kind']}|{kind:'region';left:number;top:number;right:number;bottom:number}|{kind:'ids';ids:string[]}|{kind:'describe'};
 export type SelectionParse={kind:'request';request:SelectionRequest}|{kind:'clarify';message:string}|null;
 const clarify=():SelectionParse=>({kind:'clarify',message:'Укажите отдельную точную команду: «Выдели все видимые текстовые объекты», «Выдели объекты с центрами в прямоугольнике (10; 20)–(300; 400)», «Выдели объекты с ID «a», «b»» или «Опиши геометрию выделенного». Ничего не изменено.'});

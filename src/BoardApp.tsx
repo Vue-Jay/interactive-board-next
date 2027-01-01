@@ -1,7 +1,8 @@
+import {buildSelectedBoardCapabilities,buildBoardHelp} from './aiBoardCapabilities';
 import {parseBoardImageCropRequest} from './aiBoardImageCrop';
 import {parseBoardLayoutNativeRequest} from './aiBoardLayoutNative';
 import {makeActionContextReceipt,validateActionContextReceipt,discardActionContextReceipt,parseContextualBoardAction,resolveContextualBoardAction,type ContextReceipt,type ActionContextEvidence} from './aiBoardActionContext';
-import {parseBoardSelectionRequest,prepareBoardSelection} from './aiBoardSelection';
+import {parseBoardSelectionRequest,prepareBoardSelection,parseBoardCapabilityRequest} from './aiBoardSelection';
 import {parseBoardStyleBackgroundRequest,validateBoardBackgroundAction,type BackgroundState,type BackgroundContext} from './aiBoardStyleBackground';
 import {parseBoardFrameRequest} from './aiBoardFrameActions';
 import {parseBoardBoundConnectorRequest} from './aiBoardBoundConnectors';
@@ -5541,6 +5542,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         respond(`План подготовлен. Ещё ничего не изменено.\n${resolved.description}\n${prepared.receipt.join("\n")}\nПодтвердите «Выполни план» или «Отмени план»; срок 2 минуты.`);return;
       }
       invalidateBoardActionContext();
+      const capabilityRequest=parseBoardCapabilityRequest(prompt);
+      if(capabilityRequest){
+        if(capabilityRequest==='clarify'){respond("Спросите отдельно: «Что можно сделать с выделенным объектом?». Ничего не изменено.");return;}
+        const nativeCore=nativeCoreContext(),rect=board.current?.getBoundingClientRect();if(!nativeCore||!rect){respond("Текущий видимый объект или редактор пока недоступен. Проверьте выделение.");return;}
+        const before=JSON.stringify(agentSelectionRef.current),result=buildSelectedBoardCapabilities({items:itemsRef.current,visibleItems:items=>assistantContextItems(items,true),selectedIds:agentSelectionRef.current,center:world({x:rect.width/2,y:rect.height/2}),createId:()=>{throw Error("Read-only help cannot allocate an ID");},canEdit,isStudent,canChangeObjectLocks,actorId:authUser.id,isBoardOwner,canCreateKind:kind=>canUseBoardCreationTool(kind,roleCapabilities),canUseTool:toolAllowedForRole,nativeCore},{isGuest:authUser.isGuest===true,teacherActual:rolePreview==='actual'&&!demoMode&&!rollbackEditor&&roleCapabilities.canUseTeacherTools&&!authUser.isGuest});
+        if(current()&&nativeCoreContext()?.stamp===nativeCore.stamp&&JSON.stringify(agentSelectionRef.current)===before)respond(result.message);else respond("Выделение изменилось. Повторите вопрос.");return;
+      }
       const selectionRequest=parseBoardSelectionRequest(prompt);
       if(selectionRequest){
         if(selectionRequest.kind==='clarify'){respond(selectionRequest.message);return;}
@@ -5786,7 +5794,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         respond("Управление скрытием и блокировкой объектов доступно преподавателю.");return;
       }
       if(command.kind==="help"){
-        respond("Я могу искать и анализировать элементы и историю; создавать все основные типы объектов; загружать изображения и PDF; редактировать найденные элементы: переименовывать, двигать, менять размер, поворачивать, блокировать, скрывать, копировать, удалять с подтверждением, менять порядок слоёв, группировать, выравнивать и распределять. Также можно отменять и повторять действия и готовить задания. Новые команды: «выдели все объекты», «сними выделение», «выбери карандаш», «приблизь доску», «перемести выделенное вправо». Можно выбрать любой доступный инструмент панели командой «выбери инструмент …»; выбор Фото/PDF или Видео сам по себе ничего не загружает. Точные действия: «установи масштаб доски 150%», «нарисуй круг с центром (100; 200) радиусом 40», «покрась выделенное в красный цвет». Координаты относятся к самой доске, размеры — к габаритам объекта (у круга — диаметр габарита), а не математической системе координат. Предметный редактор можно открыть командой «открой предметный инструмент Координатная плоскость» на доске соответствующего предмета или «открой редактор выделенного». Это открытие редактора, а не автоматическое заполнение. Отдельные учебные действия: «отметь пункт 2», «выбери вариант 2», «покажи обратную сторону карточки», «открой шторку», «добавь точку (2; 3) на выделенной координатной плоскости». Сначала выделите нужный объект. Произвольные жесты ластиком, загрузка без выбора файла и нераспознанные действия не выполняются автоматически. Для составного запроса используйте «выполни по шагам: …; затем …», проверьте план и подтвердите. Учебные вопросы: «реши 2x + 3 = 11», «объясни правило -тся и -ться», «реши выделенное», «реши задание 2» (из выделенного списка), «поясни шаг 1», «подскажи задание 2», «мой ответ: 4». Я решаю только поддерживаемые виды задач локально. Примеры: «создай график функции: y = x^2 - 4x + 3», «найди формулу плотности», «поверни треугольник на 45° вправо», «сгруппируй выделенное», «выровняй выделенное по левому краю», «скрой старую схему», «покажи скрытую схему», «перемести формулу на передний план», «добавь изображение», «создай дробь: 3/4».");
+        respond(buildBoardHelp({isStudent,isGuest:authUser.isGuest===true,teacherActual:rolePreview==='actual'&&!demoMode&&!rollbackEditor&&roleCapabilities.canUseTeacherTools&&!authUser.isGuest,canUseTeacherTools:roleCapabilities.canUseTeacherTools,canManageBoard:canManageBoard&&isBoardOwner&&rolePreview==='actual',backgroundShared:assistantBackgroundState.current.shared}));
       }else if(command.kind==="analyze"){
         respond(summarizeBoard(assistantItems));
       }else if(command.kind==="find"){
