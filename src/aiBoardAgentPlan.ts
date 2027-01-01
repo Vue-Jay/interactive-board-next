@@ -7,6 +7,7 @@ import type { Point, ShapeType } from './boardModel';
 
 export type BoardAgentAction =
   | NativeCoreAction
+  | {kind:'clipboard-paste'}
   | {kind:'board-command'; command:BoardAssistantCommand; selectedTarget?:boolean}
   | {kind:'select'; target:'all'|'none'|{query:string}}
   | {kind:'tool'; tool:'select'|'pen'|'marker'|'eraser'|'hand'|'lasso'|'sticky'|'text'|'shape'|'connector'|'frame'|'table'|'formula'|'graph'|'checklist'|'quiz'|'flashcard'|'cover'|'media'|'linkmedia'}

@@ -1,3 +1,4 @@
+import {parseBoardClipboardRequest,copyBoardClipboard,validateBoardClipboardSlot,clipboardSourceStillCurrent,advanceBoardClipboard,type ClipboardContext,type ClipboardSlot} from './aiBoardClipboard';
 import {parseBoardNativeCoreRequest,type NativeCoreContext} from './aiBoardNativeCore';
 import type {OcrResult} from "./aiBoardOcr";
 import {useBoardAiPanelLayout} from "./boardAiPanelLayout";
@@ -2325,6 +2326,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const aiGeneration=useRef(0);
   const aiAssistantRun=useRef(0);
   const aiTutorDialogue=useRef<TutorDialogue|null>(null);
+  const assistantClipboard=useRef<ClipboardSlot|null>(null);
   const pendingBoardAgentPlan=useRef<{prepared:BoardAgentReady;scope:string;permissions:string;view:string;localSettings:string;expires:number}|null>(null);
   const pendingExperiment=useRef<{item:Item;extraItem?:Item;subject?:"Химия";preview:string[];scope:string;epoch:number;baseline:string;selection:string;view:string;source?:{id:string;text:string;index?:number};imageFence?:()=>boolean;expires:number}|null>(null);
   const pendingObjectResponse=useRef<{prepared:Extract<ResponsePrepared,{status:"ready"}>;scope:string;expires:number}|null>(null);
@@ -2353,7 +2355,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     aiDraftScope.current="";setBoardAiDraft(null);setBoardAiError("");setBoardAiGenerating(false);
   };
   const closeBoardAi=()=>{
-    clearBoardOcr();
+    assistantClipboard.current=null;clearBoardOcr();
     ++aiAssistantRun.current;aiAssistantInFlight.current=false;aiTutorDialogue.current=null;pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;setBoardAssistantBusy(false);
     discardAiDraft();setBoardAiCollapsed(false);setBoardAiOpen(false);
   };
@@ -3125,6 +3127,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // from its starting position to its final position after pointer release.
   type RemotePose=BoardObjectPose&{clientId:string;seq:number;updatedAt:number;finished:boolean};
   const [remoteObjectPoses,setRemoteObjectPoses]=useState<Record<string,RemotePose>>({});
+  useLayoutEffect(()=>{
+    const slot=assistantClipboard.current;if(!slot)return;
+    const shown=assistantContextItems(committedDisplayItems,true),visible=new Set(shown.map(item=>item.id));
+    const touched=new Set([...Object.keys(remoteObjectPoses),...Object.keys(remoteLiveItems)]);
+    // A live peer cover change can obscure a source before the durable revision arrives.
+    if(committedDisplayItems.some(item=>item.kind==='cover'&&touched.has(item.id))||!clipboardSourceStillCurrent(slot,committedDisplayItems,visible,touched))assistantClipboard.current=null;
+  },[committedDisplayItems,remoteObjectPoses,remoteLiveItems]);
   const remoteLiveBases=useRef(new Map<string,{item:Item;serialized:string}>());
   const pendingEditorBases=useRef(new Map<string,Item>());
   const modalEditorBase=useRef<Item|null>(null);
@@ -3594,8 +3603,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   if(ocrSourceKeyRef.current!==ocrSourceKey){ocrSourceKeyRef.current=ocrSourceKey;++ocrGeneration.current;}
   useLayoutEffect(()=>{clearBoardOcr();},[ocrSourceKey]);
   useEffect(()=>{
-    const invalidate=()=>clearBoardOcr();window.addEventListener("lektrus:session-changed",invalidate);
-    return()=>{if(ocrFenceTimer.current!==null)clearInterval(ocrFenceTimer.current);window.removeEventListener("lektrus:session-changed",invalidate);ocrAbort.current?.abort();if(ocrCropUrl.current)URL.revokeObjectURL(ocrCropUrl.current);if(ocrEnhancedUrl.current)URL.revokeObjectURL(ocrEnhancedUrl.current);};
+    const invalidate=()=>{assistantClipboard.current=null;clearBoardOcr();};window.addEventListener("lektrus:session-changed",invalidate);
+    return()=>{assistantClipboard.current=null;if(ocrFenceTimer.current!==null)clearInterval(ocrFenceTimer.current);window.removeEventListener("lektrus:session-changed",invalidate);ocrAbort.current?.abort();if(ocrCropUrl.current)URL.revokeObjectURL(ocrCropUrl.current);if(ocrEnhancedUrl.current)URL.revokeObjectURL(ocrEnhancedUrl.current);};
   },[]);
 
   const boardResumeRequestRunning=useRef(false);
@@ -4502,6 +4511,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     // Keep model state synchronous for pointer math, but paint at most once per frame.
     // This prevents 100+ React renders/sec on fast mouse/touch drags.
+    if(assistantClipboard.current&&!clipboardSourceStillCurrent(assistantClipboard.current,synced))assistantClipboard.current=null;
     itemsRef.current = synced;
     // Explicit undo/cancel restores an ID. Do not retain its deletion intent.
     if(localInkDeletes.current.size)for(const item of synced)localInkDeletes.current.delete(item.id);
@@ -4648,6 +4658,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       return false;
     }
     if(!fromRemote&&!canChangeBoardMetadata)data={...data,title,subject:lectrisBoardOrganization.subject};
+    closeBoardAi(); // full document replacement is a new assistant/clipboard scope
     end(true);
     if (saveTimer.current) clearTimeout(saveTimer.current);
     textEditSession.current=null;
@@ -5303,6 +5314,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const stamp=JSON.stringify([membershipWrite.current.epoch,authUser.id,roleCapabilities,viewport,Array.from(visibleIds),pdf??null]);
       return {stamp,visibleIds,canTransform:canTransformBoardObject,pdf,viewport};
     };
+    const clipboardContext=(native=nativeCoreContext()):ClipboardContext|undefined=>native?{scope:JSON.stringify([scope,membershipWrite.current.epoch,authUser.id,boardSummary.id,roleCapabilities]),items:itemsRef.current,selectedIds:agentSelectionRef.current,visibleIds:native.visibleIds,canEdit,isStudent,actorId:authUser.id,canCreateKind:kind=>canUseBoardCreationTool(kind,roleCapabilities),viewport:native.viewport,createId}:undefined;
     const planPermissions=()=>JSON.stringify([roleCapabilities,canEdit,canChangeObjectLocks,isStudent,isBoardOwner]);
     const planLocalSettings=()=>JSON.stringify([agentInkSettingsRef.current,viewerToolRef.current]);
     const executePlan=async(prepared:BoardAgentReady,confirmed:boolean)=>{
@@ -5310,6 +5322,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         respond("Состояние доски, выделение или права изменились. Подготовьте новый план; ничего не применено.");return;
       }
       if(prepared.nativeStamp&&nativeCoreContext()?.stamp!==prepared.nativeStamp){respond("Видимая область, PDF, права или редактор изменились. Подготовьте новый план; ничего не применено.");return;}
+      if(prepared.clipboardToken){const ctx=clipboardContext();if(!ctx||assistantClipboard.current?.token!==prepared.clipboardToken||!validateBoardClipboardSlot(assistantClipboard.current,ctx,prepared.clipboardOrdinal)){assistantClipboard.current=null;respond("Буфер или исходные объекты изменились. Скопируйте заново; ничего не применено.");return;}}
       if(prepared.changed&&(saveBlocked||boardResumePendingRef.current)){
         respond("Доска пока не готова к изменению. План не применён.");return;
       }
@@ -5347,9 +5360,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if(prepared.nativeErase)for(const id of prepared.removedIds){const item=itemsRef.current.find(i=>i.id===id);if(item&&isInkItem(item)&&!localInkDeletes.current.has(id)){localInkDeletes.current.add(id);registeredEraseIds.push(id);}}
       if(prepared.changed&&!commit(prepared.nextItems,{immediatePaint:true,nativeEraseOrder:prepared.nativeErase})){
         for(const id of registeredEraseIds)localInkDeletes.current.delete(id);
+        if(prepared.clipboardToken)assistantClipboard.current=null;
         respond("Редактор отклонил изменение. План не выполнен; проверьте права и синхронизацию.");return;
       }
       if(!verifyBoardAgentReadback(prepared,itemsRef.current)){
+        if(prepared.clipboardToken)assistantClipboard.current=null;
         respond("Не удалось подтвердить точный результат по локальной модели. Проверьте доску; повтор автоматически не выполняется.");return;
       }
       const expectedTool=prepared.tool??((prepared.changed||!prepared.settings?.length)&&prepared.selectedIds.length?"select":undefined);
@@ -5371,7 +5386,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const cameraOk=!expectedView||["x","y","zoom"].every(key=>Math.abs(viewRef.current[key as keyof View]-expectedView![key as keyof View])<.001);
       const documentOk=verifyBoardAgentReadback(prepared,itemsRef.current);
       const settingsOk=!prepared.settings?.length||(JSON.stringify(agentInkSettingsRef.current.inkPreferences)===JSON.stringify(expectedInk)&&agentInkSettingsRef.current.eraserSize===expectedEraser);
-      if(!selectionOk||!toolOk||!cameraOk||!documentOk||!settingsOk){respond("Часть локального результата не подтверждена. Проверьте доску; повторять план автоматически не буду.");return;}
+      if(!selectionOk||!toolOk||!cameraOk||!documentOk||!settingsOk){if(prepared.clipboardToken)assistantClipboard.current=null;respond("Часть локального результата не подтверждена. Проверьте доску; повторять план автоматически не буду.");return;}
+      if(prepared.clipboardToken&&!advanceBoardClipboard(assistantClipboard.current,prepared.clipboardToken,prepared.clipboardOrdinal!)){assistantClipboard.current=null;respond("Вставка локально видна, но состояние буфера не подтверждено. Повторять автоматически не буду.");return;}
       respond(`План выполнен. Локальный результат проверен.\n${prepared.receipt.join("\n")}${prepared.changed?"\nИзменения переданы штатному сохранению; серверное подтверждение отдельно.":"\nДокумент не изменялся."}`);
     };
     try{
@@ -5413,6 +5429,21 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
       // A new unrelated request invalidates an older prepared plan.
       pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;
+      const clipboardRequest=parseBoardClipboardRequest(prompt);
+      if(clipboardRequest){
+        if(clipboardRequest==='clear'){assistantClipboard.current=null;respond("Буфер доски очищен. Документ не изменялся.");return;}
+        if(clipboardRequest==='clarify'){assistantClipboard.current=null;respond("Используйте отдельную команду: «Скопируй выделенное в буфер доски», «Вставь из буфера доски» или «Очисти буфер доски». Ничего не изменено.");return;}
+        const nativeCore=nativeCoreContext(),ctx=clipboardContext(nativeCore),rect=board.current?.getBoundingClientRect();
+        if(clipboardRequest==='copy'){
+          assistantClipboard.current=null;if(!ctx){respond("Выделение или редактор сейчас недоступны. Буфер пуст.");return;}
+          const slot=copyBoardClipboard(ctx);if(typeof slot==='string'){respond(slot+" Буфер пуст.");return;}
+          assistantClipboard.current=slot;respond(`Скопировано в приватный буфер этой доски: ${slot.count} объектов. Документ не изменялся.`);return;
+        }
+        if(!ctx||!nativeCore||!rect){respond("Буфер или редактор сейчас недоступны. Ничего не изменено.");return;}
+        const prepared=prepareBoardAgentPlan({actions:[{kind:'clipboard-paste'}],summary:[prompt],needsConfirmation:true},{items:itemsRef.current,visibleItems:items=>assistantContextItems(items,true),selectedIds:agentSelectionRef.current,center:world({x:rect.width/2,y:rect.height/2}),createId,canEdit,isStudent,canChangeObjectLocks,actorId:authUser.id,isBoardOwner,canCreateKind:kind=>canUseBoardCreationTool(kind,roleCapabilities),canUseTool:toolAllowedForRole,nativeCore,clipboard:{slot:assistantClipboard.current,context:ctx}});
+        if(prepared.status==='blocked'){respond(prepared.message);return;}
+        pendingBoardAgentPlan.current={prepared,scope,permissions:planPermissions(),view:JSON.stringify(viewRef.current),localSettings:planLocalSettings(),expires:Date.now()+120000};respond(`План подготовлен. Ещё ничего не изменено.\n${prepared.receipt.join("\n")}\nПодтвердите «Выполни план» или «Отмени план»; срок 2 минуты.`);return;
+      }
       const nativeRequest=parseBoardNativeCoreRequest(prompt);
       if(nativeRequest){
         if(nativeRequest.kind==='clarify'){respond(nativeRequest.message);return;}
