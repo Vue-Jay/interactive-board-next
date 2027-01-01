@@ -21,6 +21,20 @@
     file_server
   }
 
+  # Pinned local OCR resources: missing assets must fail, not return SPA HTML.
+  handle /ocr/tesseract-6.0.1/* {
+    root * /srv/web
+    @ocr_worker path /ocr/tesseract-6.0.1/guarded-worker.js
+    header @ocr_worker Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' data:; object-src 'none'; base-uri 'none'"
+    @ocr_language path /ocr/tesseract-6.0.1/lang/*.traineddata.gz
+    header @ocr_language Content-Type application/octet-stream
+    header Cache-Control "public, max-age=31536000, immutable"
+    file_server
+  }
+  handle /ocr/* {
+    header Cache-Control "no-store"
+    respond 404
+  }
   handle /assets/* {
     root * /srv/web
     header Cache-Control "public, max-age=31536000, immutable"

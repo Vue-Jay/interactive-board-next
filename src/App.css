@@ -8857,3 +8857,8 @@ html body .app.viewer-mode .workspace .board-controls{left:calc(12px + var(--lek
 .board-ai-ocr textarea{width:100%;min-height:90px;resize:vertical;font:inherit;box-sizing:border-box}
 .board-ai-ocr small{font-size:12px;line-height:1.35;overflow-wrap:anywhere}
 .board-ai-ocr>div{display:flex;flex-wrap:wrap;gap:6px}
+
+.board-ai-ocr .board-ai-ocr-compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));align-items:start;gap:8px}
+.board-ai-ocr-compare img{display:block;width:100%;height:auto;object-fit:contain;background:white;border:1px solid #d5dce7;box-sizing:border-box}
+.board-ai-ocr pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:4px 0}
+.board-ai-ocr label{display:flex;align-items:flex-start;gap:6px;line-height:1.35}

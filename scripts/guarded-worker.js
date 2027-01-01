@@ -7,16 +7,16 @@ const allowed=new Set([
   'core/tesseract-core-lstm.wasm','core/tesseract-core-simd-lstm.wasm',
   'lang/rus.traineddata.gz','lang/eng.traineddata.gz'
 ].map(p=>new URL(p,base).href));
-const checked=input=>{
+const checked=(input,allowData=false)=>{
   const url=new URL(typeof input==='string'||input instanceof URL?String(input):input.url,base);
-  if(url.protocol==='data:'&&url.href.startsWith('data:application/octet-stream;base64,'))return url.href;
+  if(allowData&&url.protocol==='data:'&&url.href.startsWith('data:application/octet-stream;base64,'))return url.href;
   if(url.origin!==base.origin||!allowed.has(url.href))throw Error('OCR_EXTERNAL_RESOURCE_BLOCKED');
   return url.href;
 };
 const importLocal=self.importScripts.bind(self);
-self.importScripts=(...urls)=>importLocal(...urls.map(checked));
+self.importScripts=(...urls)=>importLocal(...urls.map(url=>checked(url)));
 const fetchLocal=self.fetch.bind(self);
-self.fetch=(input,init)=>fetchLocal(checked(input),{...init,redirect:'error',credentials:'omit'});
+self.fetch=(input,init)=>fetchLocal(checked(input,true),{...init,redirect:'error',credentials:'omit'});
 if(typeof self.XMLHttpRequest!=='undefined'){
   const open=self.XMLHttpRequest.prototype.open;
   self.XMLHttpRequest.prototype.open=function(method,url,...rest){return open.call(this,method,checked(url),...rest)};

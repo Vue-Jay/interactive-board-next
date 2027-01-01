@@ -503,13 +503,15 @@ function assetEndpoint(boardId:string,assetId:string):string{
     throw new Error("Некорректный идентификатор вложения.");
   return "/api/v1/boards/"+encodeURIComponent(boardId)+"/assets/"+encodeURIComponent(assetId);
 }
-async function selfhostAssetRequest(path:string,init:RequestInit,timeoutMs=TIMEOUT_MS):Promise<Response>{
+async function selfhostAssetRequest(path:string,init:RequestInit,timeoutMs=TIMEOUT_MS,expectedActor?:string):Promise<Response>{
   let session=await selfhostSession();
   if(!session)throw new SelfhostHttpError(401,"Сессия завершена. Войдите в Lektrus заново.");
+  if(expectedActor&&session.user.id!==expectedActor)throw new Error("Учетная запись изменилась.");
   let response=await rawRequest(path,init,session.access_token,timeoutMs,true);
   if(response.status===401){
     session=await refreshAfterUnauthorized(session);
     if(!session)throw new SelfhostHttpError(401,"Сессия завершена. Войдите снова.");
+    if(expectedActor&&session.user.id!==expectedActor)throw new Error("Учетная запись изменилась.");
     response=await rawRequest(path,init,session.access_token,timeoutMs,true);
   }
   return response;
@@ -532,6 +534,25 @@ export async function selfhostDownloadAsset(boardId:string,assetId:string):Promi
   if(response.status===404)return null;
   if(!response.ok)throw await responseError(response);
   return response.blob();
+}
+/** OCR-only original asset read: current actor, bounded streamed body,
+ * no cache or fallback, cancellation remains active after the headers. */
+export async function selfhostDownloadOcrAsset(boardId:string,assetId:string,actorId:string,signal:AbortSignal):Promise<Blob|null>{
+ const limit=20*1024*1024;
+ if(signal.aborted||getCachedSelfhostAccountId()!==actorId)return null;
+ const response=await selfhostAssetRequest(assetEndpoint(boardId,assetId),{method:"GET",signal,redirect:"error"},15000,actorId);
+ if(!response.ok||!response.body||signal.aborted||getCachedSelfhostAccountId()!==actorId){void response.body?.cancel().catch(()=>{});return null;}
+ const length=Number(response.headers.get("content-length"));
+ if(Number.isFinite(length)&&length>limit){void response.body.cancel().catch(()=>{});return null;}
+ const reader=response.body.getReader(),chunks:ArrayBuffer[]=[];let total=0;
+ const abort=()=>{void reader.cancel().catch(()=>{});};signal.addEventListener("abort",abort,{once:true});
+ try{
+  while(!signal.aborted&&getCachedSelfhostAccountId()===actorId){
+   const next=await reader.read();if(next.done){if(!signal.aborted&&getCachedSelfhostAccountId()===actorId&&total>0)return new Blob(chunks,{type:response.headers.get("content-type")??"application/octet-stream"});break;}
+   total+=next.value.byteLength;if(total>limit)break;chunks.push(Uint8Array.from(next.value).buffer);
+  }
+  return null;
+ }finally{signal.removeEventListener("abort",abort);await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
 type JsonObject=Record<string,unknown>;
 type PointEdit={id:string;stroke_id?:string;count:number;keep:number;points:JsonObject[];geometry?:JsonObject};
