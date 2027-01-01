@@ -418,4 +418,10 @@ html.lektrus-native-app .lektrus-lab-bench.is-compact-fullscreen:not(.is-drawer-
     right:calc(var(--board-ai-reserve-right,0px) + 12px + var(--lektrus-safe-right))!important;
     width:clamp(80px,calc(100vw - var(--board-ai-reserve-right,0px) - 260px - var(--lektrus-safe-right)),var(--lektrus-minimap-width,224px))!important;
   }
+  /* When native selection actions are visible, their hit targets take
+     priority over the optional navigator. Deselect or collapse AI to restore
+     the navigator; the ordinary zoom/fit controls remain available. */
+  html body .workspace.board-ai-open.board-ai-side.board-has-selection-toolbar:not(.board-ai-collapsed) .minimap {
+    display:none!important;
+  }
 }
