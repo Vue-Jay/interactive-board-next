@@ -17,7 +17,8 @@ export function numberedLabCondition(item:Item,index:number):string|undefined{
    const entry=entries[index-1],value=entry?.prompt;
    // Read only the actual rendered condition. Other populated fields may
    // introduce constraints; don't silently drop them or inspect answers.
-   if(!entry||entry.kind!=="task"||entry.activity||Object.values(entry.details??{}).some(v=>v.trim()))return undefined;
+   if(!entry||entry.kind!=="task"||entry.activity||Object.values(entry.details??{}).some(v=>v.trim())||
+     entry.title.trim()&&!/^(?:задача|задание)\s+\d{1,2}$/iu.test(entry.title.trim()))return undefined;
    return typeof value==="string"&&value.trim()&&value.length<=1000&&!containsKey(value)?value.trim():undefined;
  }
  if(item.kind==="checklist"){
@@ -27,10 +28,12 @@ export function numberedLabCondition(item:Item,index:number):string|undefined{
  if(!["text","sticky"].includes(item.kind)||typeof item.text!=="string"||item.text.length>20000||containsKey(item.text))return undefined;
  // A selected text can contain several numbered lines. Require one exact
  // explicit numbering match; never infer task order from visual position.
- const matches=item.text.split(/\r?\n/).flatMap(line=>{
-   const m=line.trim().match(/^(?:(?:задача|задание)\s+)?(\d{1,2})[.):]\s+(.+)$/iu);
-   return m&&Number(m[1])===index?[m[2].trim()]:[];
- });
+ const lines=item.text.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+ const rows=lines.map(line=>line.match(/^(?:(?:задача|задание)\s+)?(\d{1,2})[.):]\s+(.+)$/iu));
+ // An unnumbered continuation can reverse or qualify a condition; do not
+ // silently discard any text that cannot be assigned to one numbered row.
+ if(rows.some(row=>!row))return undefined;
+ const matches=rows.flatMap(row=>row&&Number(row[1])===index?[row[2].trim()]:[]);
  return matches.length===1&&matches[0].length<=1000?matches[0]:undefined;
 }
 /** Strict allowlist: educational reagent identities only, no product,

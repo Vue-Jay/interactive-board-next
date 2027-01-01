@@ -16,7 +16,7 @@ try{
  const item={id:'worksheet',kind:'checklist',x:0,y:0,width:400,height:300,text:'Задачи',checklistItems:['1','2','3','4',condition],checklistDone:[false,false,false,false,false]};
  assert.equal(c(item,5),condition);assert.equal(c(item,6),undefined);assert.equal(c({...item,hidden:true},5),undefined);assert.equal(c({...item,checklistItems:[...item.checklistItems.slice(0,4),condition+'\nОтвет: key']},5),undefined);n+=4;
  const text={...item,kind:'text',text:'Задача 4: Другое\nЗадача 5: '+condition};
- assert.equal(c(text,5),condition);assert.equal(c({...text,text:text.text+'\n5. '+condition},5),undefined);assert.equal(c({...text,text:text.text+'\nОтвет: key'},5),undefined);n+=3;
+ assert.equal(c(text,5),condition);assert.equal(c({...text,text:text.text+'\n5. '+condition},5),undefined);assert.equal(c({...text,text:text.text+'\nОтвет: key'},5),undefined);assert.equal(c({...text,text:text.text+'\nНе проводить эту реакцию.'},5),undefined);n+=4;
  const entry=(i,p)=>({...newSubjectBoardEntry('e'+i,'task','chemistry'),prompt:p,activity:undefined,details:{},answer:'private key',solution:'private solution'});
  const native={...item,kind:'graph',graphFigureId:'subject-board-chemistry',subjectBoardEntries:[entry(1,'one'),entry(2,'two'),entry(3,'three'),entry(4,'four'),entry(5,condition)]};
  assert.equal(c(native,5),condition);assert.equal(c({...native,subjectBoardEntries:[...native.subjectBoardEntries.slice(0,4),{...native.subjectBoardEntries[4],details:{given:'extra'}}]},5),undefined);n+=2;
