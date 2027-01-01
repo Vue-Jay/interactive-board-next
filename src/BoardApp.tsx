@@ -4850,6 +4850,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     labSimulationOnly.current=isLabSimulation;
     if(!isLabSimulation)labCheckpointStartedAt.current=null;
+    const inheritedExactLayout=!usePersonalUndo&&isLabSimulation?nativeLayoutSnapshotEdits.current.get(history.current[index.current]):undefined;
     const nextHistory=appendBoardSnapshotHistory(history.current,index.current,normalized,usePersonalUndo,isLabSimulation);
     history.current=nextHistory.entries;
     index.current=nextHistory.cursor;
@@ -4857,6 +4858,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     // its generic merge appends new IDs on redo. Keep only this exact native
     // transition, keyed by its actual successor snapshot (GC on truncation).
     if(!usePersonalUndo&&!isLabSimulation&&options?.nativeLayoutOrder){const exact=personalBoardEdit(current,normalized);if(exact){exact.nativeLayoutOrder=nativeLayoutOrderFor(current,normalized);nativeLayoutSnapshotEdits.current.set(normalized,exact);}}
+    else if(inheritedExactLayout)nativeLayoutSnapshotEdits.current.set(normalized,inheritedExactLayout);
     // Every committed non-ink object edit takes the same low-latency path,
     // not just the few subject editors that already emit specialized deltas.
     // Durable document saves remain authoritative and retain permissions/undo.
