@@ -418,8 +418,9 @@ function AtlasMap({diagram:d,onChange:emitChange,editorMode=false,userId=""}:Pro
   let active=true;
   setError("");setLayerWarning("");setLoading(true);setSource(null);setSourceYear(null);setSelected(null);
   setPrevious(null);setSelectedMarker(null);
-  const modern=needsPoliticalGeometry?loadAtlasLayer("countries-russian"):Promise.resolve(null);
-  const main=modernBorders?modern:loadHistoricalSnapshot(snapshot.year);
+  // Start only the selected source: an unused rejected modern promise
+  // would otherwise escape the historical load's error handler.
+  const main=modernBorders?(needsPoliticalGeometry?loadAtlasLayer("countries-russian"):Promise.resolve(null)):loadHistoricalSnapshot(snapshot.year);
   const before=historical&&!modernReference&&index>0?
    loadHistoricalSnapshot(historicalSnapshots[index-1].year).catch(()=>null):Promise.resolve(null);
   // Optional thematic layers never replace the original geographic geometry.
