@@ -61,5 +61,9 @@ try{
  const fetchEvent=async(path)=>{let response;handlers.fetch({request:{url:'https://lectrus.invalid'+path,method:'GET',mode:'cors'},respondWith:p=>response=p});if(response)await response;return !!response;};
  assert.equal(await fetchEvent('/ocr/tesseract-6.0.1/lang/rus.traineddata.gz'),true);assert.equal(cache.length,1);assert.equal(seen[0][1].redirect,'error');assert.equal(seen[0][1].credentials,'omit');ok();
  for(const path of ['/ocr/tesseract-6.0.1/private.png','/ocr/tesseract-6.0.1/lang/rus.traineddata.gz?private=1','/api/v1/boards/abc/assets/abc'])assert.equal(await fetchEvent(path),false);ok();
+ for(const file of ['deploy/amvera/Dockerfile','deploy/selfhost/web.Dockerfile']){
+  const docker=readFileSync(file,'utf8'),ignore=readFileSync(file+'.dockerignore','utf8');
+  assert.match(docker,/COPY scripts\/prepare-ocr-assets\.mjs scripts\/guarded-worker\.js \.\/scripts\//);assert.match(ignore,/^!scripts\/prepare-ocr-assets\.mjs$/m);assert.match(ignore,/^!scripts\/guarded-worker\.js$/m);assert.match(ignore,/^public\/ocr\/\*\*$/m);ok();
+ }
  console.log('OCR current source/crop/account/review/PWA checks:',count);
 }finally{await server.close()}

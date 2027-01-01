@@ -5,6 +5,7 @@ RUN npm ci --no-audit --no-fund
 COPY tsconfig*.json vite.config.ts index.html ./
 COPY src ./src
 COPY public ./public
+COPY scripts/prepare-ocr-assets.mjs scripts/guarded-worker.js ./scripts/
 ARG VITE_LEKTRUS_KEEP_TRIAL_ORIGIN=false
 RUN VITE_LEKTRUS_BACKEND=selfhost VITE_LEKTRUS_API_ORIGIN= VITE_LEKTRUS_KEEP_TRIAL_ORIGIN=$VITE_LEKTRUS_KEEP_TRIAL_ORIGIN npm run build
 

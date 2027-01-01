@@ -8,6 +8,10 @@
 !src/**
 !public
 !public/**
+public/ocr/**
+!scripts/
+!scripts/prepare-ocr-assets.mjs
+!scripts/guarded-worker.js
 !deploy/
 !deploy/selfhost/
 !deploy/selfhost/Caddyfile
