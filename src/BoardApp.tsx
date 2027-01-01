@@ -1,3 +1,4 @@
+import {applyGraphAssistant,supportsGraphAssistant,graphAssistantHelp} from "./aiBoardGraphDraft";
 import BoardNativeDraftAssistant from "./BoardNativeDraftAssistant";
 import {applyNativeDraftCommand,type NativeDraft} from "./aiBoardNativeDraft";
 import {captureTouchTapClock,touchTapWithin,type TouchTapClock} from "./touchTapTiming";
@@ -8182,6 +8183,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setSelected([id]);
   };
   const liveGraphDraftRef=useRef<GraphDraft|null>(null);
+  const [graphAssistantRevision,setGraphAssistantRevision]=useState(0);
+  const graphAssistantPendingFence=useRef<{item:Item;epoch:number}|null>(null);
   const graphLiveBaseRef=useRef<Item|null>(null);
   const openGraphEditor = (item: Item) => {
 
@@ -8211,13 +8214,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(itemsRef.current.some(existing=>existing.id===item.id))setSelected([item.id]);
     const next=graphDraftFromItem(item);
     liveGraphDraftRef.current=next;
-    graphLiveBaseRef.current=item;
+    graphLiveBaseRef.current=item;graphAssistantPendingFence.current=null;
     setGraphEditorId(item.id);setGraphDraft(next);
   };
   const closeGraphEditor=()=>{
 
     setGraphEditorId(null);setGraphDraft(null);setPendingMathItem(null);
-    liveGraphDraftRef.current=null;graphLiveBaseRef.current=null;
+    liveGraphDraftRef.current=null;graphLiveBaseRef.current=null;graphAssistantPendingFence.current=null;
   };
   const changeLiveGraphDraft=(update:GraphDraft|null|((current:GraphDraft|null)=>GraphDraft|null))=>{
     const before=liveGraphDraftRef.current;
@@ -8236,26 +8239,66 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       blockedStudentObjectEdits([latest],[changedItem],authUser.id).length){
       setNotice("Это изменение защищено преподавателем");return;
     }
-    liveGraphDraftRef.current=merged;setGraphDraft(merged);
     if(latest&&changedItem){
+      if(!membershipCanSend()||latest.locked||latest.hidden||boardResumePendingRef.current||!canEdit)return;
       if(!graphLiveBaseRef.current)graphLiveBaseRef.current=latest;
       commitSubjectChange(latest,changedItem);
-      {
-        const accepted=itemsRef.current.find(candidate=>candidate.id===latest.id);
-        if(latest.graphPurpose!=="function"||accepted&&JSON.stringify(accepted)===JSON.stringify(changedItem))workChannel.current?.publishEdit(latest.id,editorDiff(latest,changedItem));
+      const accepted=itemsRef.current.find(candidate=>candidate.id===latest.id);
+      if(!accepted||JSON.stringify(accepted)!==JSON.stringify(changedItem)){
+        setNotice("Изменение графика не подтверждено локально.");return;
       }
-    }
+      workChannel.current?.publishEdit(latest.id,editorDiff(latest,changedItem));
+    }else if(!pendingMathItem||pendingMathItem.id!==graphEditorId||!membershipCanSend()||!canEdit)return;
+    liveGraphDraftRef.current=merged;setGraphDraft(merged);
+  };
+  const graphAssistantCommand=(prompt:string)=>{
+    const id=graphEditorId,before=liveGraphDraftRef.current;
+    if(!id||!before||!graphDraft||!supportsGraphAssistant(before)||!canEdit||isStudent||!roleCapabilities.canUseTeacherTools||demoMode||
+      !membershipCanSend()||saveBlocked||boardResumePendingRef.current||layoutEditing||presentation||gesture.current||
+      agentEditorEvidence.current.length!==1||agentEditorEvidence.current[0]!==id||JSON.stringify(before)!==JSON.stringify(graphDraft))
+      return "График или права изменились. Команда не применена.";
+    const latest=itemsRef.current.find(item=>item.id===id);
+    const pending=pendingMathItem?.id===id&&pendingMathItem.kind==="graph"&&graphLiveBaseRef.current===pendingMathItem;
+    const fence=graphAssistantPendingFence.current;
+    if(fence&&(fence.item!==pendingMathItem||fence.epoch!==membershipWrite.current.epoch))return "Права или исходный черновик изменились. Команда не применена.";
+    const rendered=renderedObjectResponseTarget(committedDisplayItems,remoteLiveItems,remoteObjectPoses,id);
+    if(latest?latest.kind!=="graph"||latest.locked||latest.hidden||!canEditMathDefinition(latest,authUser.id,isStudent,isBoardOwner)||
+      remoteEditorFor(id)||!rendered||JSON.stringify(rendered)!==JSON.stringify(latest)||
+      agentSelectionRef.current.length!==1||agentSelectionRef.current[0]!==id||JSON.stringify(graphDraftFromItem(latest))!==JSON.stringify(before):!pending)
+      return "Объект изменился, скрыт или недоступен. Команда не применена.";
+    const epoch=membershipWrite.current.epoch,result=applyGraphAssistant(before,prompt);
+    if(!result.ok)return result.message;
+    if(JSON.stringify(result.draft)===JSON.stringify(before))return "Без изменений.";
+    if(epoch!==membershipWrite.current.epoch||!membershipCanSend()||liveGraphDraftRef.current!==before)return "Состояние изменилось. Повторите команду.";
+    // Keep the native canonical model and reject invalid/unrequested data
+    // before applying a live action.
+    const expected=graphItemFromDraft(latest??pendingMathItem!,result.draft);
+    try{parseDocument(JSON.stringify({version:1,title:"Graph",view:{x:0,y:0,zoom:1},items:[expected]}));}
+    catch{return "Такое построение не прошло проверку модели.";}
+    changeLiveGraphDraft(result.draft);
+    if(JSON.stringify(liveGraphDraftRef.current)!==JSON.stringify(result.draft)||
+      latest&&JSON.stringify(itemsRef.current.find(item=>item.id===id))!==JSON.stringify(expected))
+      return "Изменение не подтверждено локально. Проверьте график.";
+    if(!latest&&pendingMathItem)graphAssistantPendingFence.current={item:pendingMathItem,epoch};
+    setGraphAssistantRevision(value=>value+1);
+    return latest?"График изменён и проверен локально. Серверное сохранение отдельно.":"Черновик построения изменён. Нажмите «Сохранить».";
   };
   const saveGraphEditor=()=>{
     if(!graphEditorId||!liveGraphDraftRef.current){closeGraphEditor();return;}
     const d=liveGraphDraftRef.current;
-
+    if(!membershipCanSend()||!canEdit||boardResumePendingRef.current)return;
     if(!itemsRef.current.some(item=>item.id===graphEditorId)){
       const pending=pendingMathItem?.kind==="graph"&&pendingMathItem.id===graphEditorId?pendingMathItem:null;
-      if(pending)commit([...itemsRef.current,graphItemFromDraft(pending,d)]);
+      if(!pending){setNotice("Исходный объект больше недоступен.");return;}
+      const fence=graphAssistantPendingFence.current;
+      if(fence&&(fence.item!==pending||fence.epoch!==membershipWrite.current.epoch||isStudent||!roleCapabilities.canUseTeacherTools||saveBlocked)){setNotice("Права или исходный черновик изменились. Редактор оставлен открытым.");return;}
+      const expected=stampNewBoardItemAuthors(itemsRef.current,[graphItemFromDraft(pending,d)],authUser.id)[0];
+      if(!commit([...itemsRef.current,expected])||!acceptedLegacyEditorDraft(itemsRef.current.find(item=>item.id===pending.id),expected)){
+        setNotice("Создание не подтверждено локально. Редактор оставлен открытым.");return;
+      }
+      closeGraphEditor();setNotice("Построение добавлено локально");return;
     }
-    closeGraphEditor();
-    setNotice(d.purpose==="geometry"?"Построение синхронизировано":"График сохранён");
+    closeGraphEditor();setNotice("Редактор закрыт. Изменения применялись по мере редактирования.");
   };
   // Refresh an editor after another participant updates its object. Local edits
   // already use the latest item synchronously and never overwrite the whole
@@ -11596,6 +11639,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             collaborative={getCurrentItemIndex(items).has(graphEditorId)}
             definitionLocked={graphDraft.purpose==="function"&&!!getCurrentItemIndex(items).get(graphEditorId)&&
               !canEditMathDefinition(getCurrentItemIndex(items).get(graphEditorId),authUser.id,isStudent,isBoardOwner)}
+            assistantRevision={graphAssistantRevision}
+            assistant={canEdit&&!isStudent&&roleCapabilities.canUseTeacherTools&&!demoMode&&supportsGraphAssistant(graphDraft)
+              ?<BoardNativeDraftAssistant key={graphEditorId} kind="graph" live help={graphAssistantHelp} apply={graphAssistantCommand}/>:null}
             onChange={changeLiveGraphDraft} onCancel={closeGraphEditor} onSave={saveGraphEditor} onClose={closeGraphEditor}
             preview={<GraphView item={{
               id:"preview",kind:"graph",x:0,y:0,width:graphDraft.boardWidth??600,height:graphDraft.boardHeight??360,text:graphDraft.title,

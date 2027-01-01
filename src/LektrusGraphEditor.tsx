@@ -209,7 +209,7 @@ export function removeGraphBoardPoint(item:Item,index:number):Item {
 
 type Props = {
   draft:GraphDraft; userId:string; preview:ReactNode; mode:"coordinates"|"geometry";
-  collaborative?:boolean; definitionLocked?:boolean;
+  collaborative?:boolean; definitionLocked?:boolean; assistant?:ReactNode; assistantRevision?:number;
   onChange:(value:GraphDraft)=>void;
   onSave:()=>void; onCancel:()=>void; onClose:()=>void;
 };
@@ -274,7 +274,7 @@ function CoordinateRangePanel({range,labelStep,onApply}:{range:PlaneRange;labelS
   </form>;
 }
 
-export default function LektrusGraphEditor({draft,userId,preview,mode,collaborative=false,definitionLocked=false,onChange:emitChange,onSave,onCancel,onClose}:Props) {
+export default function LektrusGraphEditor({draft,userId,preview,mode,collaborative=false,definitionLocked=false,assistant,assistantRevision=0,onChange:emitChange,onSave,onCancel,onClose}:Props) {
   // Keep unfinished expressions local; collaborators must not receive half-typed syntax.
   const [expressionInput,setExpressionInput]=useState(draft.expression);
   useEffect(()=>setExpressionInput(draft.expression),[draft.expression,draft.purpose]);
@@ -287,6 +287,7 @@ export default function LektrusGraphEditor({draft,userId,preview,mode,collaborat
     lastGroup:string|null;lastWheelAt:number
   }>({past:[],future:[],current:draft,lastGroup:null,lastWheelAt:0});
   const [,refreshHistory]=useState(0);
+  useEffect(()=>{historyRef.current={past:[],future:[],current:draft,lastGroup:null,lastWheelAt:0};refreshHistory(v=>v+1);},[assistantRevision]);
   const groupRef=useRef<string|null>(null);
   const actionSequence=useRef(0);
   const pinchPointers=useRef(new Map<number,{x:number;y:number}>());
@@ -1656,6 +1657,7 @@ export default function LektrusGraphEditor({draft,userId,preview,mode,collaborat
           <div className="lektrus-graph-preview-hint">{mode==="geometry"?canvasHelp:connectionActive?"Нажимайте на существующие вершины. Выбранные точки подсвечиваются; линии создаются без новых вершин.":isSolid?"Поворачивайте фигуру, перетаскивая оси X, Y, Z в правом верхнем углу. Двойное нажатие на оси возвращает стандартный вид.":draft.figureId==="ray"?"Изменяйте направление луча, захватив его линию. На рисунке остаётся одна начальная точка.":draft.figureId==="free"?"Одно касание ставит точку. Коснитесь первой вершины для замыкания, а для перемещения удерживайте и перетаскивайте её.":"Перетаскивайте точки мышью или пальцем. Двойное нажатие добавляет или удаляет точку."}</div>
         </aside>
       </div>
+      {assistant}
       <footer className="graph-editor-footer lektrus-graph-footer">
         <span>{collaborative?"Общий редактор · изменения сразу видны на доске всем участникам":"Изменения сохраняются после подтверждения"}</span>
         <div>
