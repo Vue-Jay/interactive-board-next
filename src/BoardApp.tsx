@@ -1,3 +1,4 @@
+import {makeActionContextReceipt,validateActionContextReceipt,discardActionContextReceipt,parseContextualBoardAction,resolveContextualBoardAction,type ContextReceipt,type ActionContextEvidence} from './aiBoardActionContext';
 import {parseBoardSelectionRequest,prepareBoardSelection} from './aiBoardSelection';
 import {parseBoardStyleBackgroundRequest,validateBoardBackgroundAction,type BackgroundState,type BackgroundContext} from './aiBoardStyleBackground';
 import {parseBoardFrameRequest} from './aiBoardFrameActions';
@@ -2331,7 +2332,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const aiAssistantRun=useRef(0);
   const aiTutorDialogue=useRef<TutorDialogue|null>(null);
   const assistantClipboard=useRef<ClipboardSlot|null>(null);
-  const pendingBoardAgentPlan=useRef<{prepared:BoardAgentReady;scope:string;permissions:string;view:string;localSettings:string;expires:number}|null>(null);
+  const boardActionReceipt=useRef<ContextReceipt|null>(null),boardActionGeneration=useRef(0),boardActionReadbackRevision=useRef(0);
+  const invalidateBoardActionContext=useCallback(()=>{discardActionContextReceipt(boardActionReceipt.current);boardActionReceipt.current=null;++boardActionGeneration.current;++boardActionReadbackRevision.current;},[]);
+  const pendingBoardAgentPlan=useRef<{prepared:BoardAgentReady;scope:string;permissions:string;view:string;localSettings:string;expires:number;referent?:ContextReceipt;remember?:boolean}|null>(null);
   const pendingExperiment=useRef<{item:Item;extraItem?:Item;subject?:"Химия";preview:string[];scope:string;epoch:number;baseline:string;selection:string;view:string;source?:{id:string;text:string;index?:number};imageFence?:()=>boolean;expires:number}|null>(null);
   const pendingObjectResponse=useRef<{prepared:Extract<ResponsePrepared,{status:"ready"}>;scope:string;expires:number}|null>(null);
   const aiAssistantInFlight=useRef(false);
@@ -2359,11 +2362,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     aiDraftScope.current="";setBoardAiDraft(null);setBoardAiError("");setBoardAiGenerating(false);
   };
   const closeBoardAi=()=>{
-    assistantClipboard.current=null;clearBoardOcr();
+    assistantClipboard.current=null;invalidateBoardActionContext();clearBoardOcr();
     ++aiAssistantRun.current;aiAssistantInFlight.current=false;aiTutorDialogue.current=null;pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;setBoardAssistantBusy(false);
     discardAiDraft();setBoardAiCollapsed(false);setBoardAiOpen(false);
   };
   const collapseBoardAi=()=>{
+    invalidateBoardActionContext();
     // Ordinary prepared plans/drafts and conversation survive collapse. OCR
     // requires an actually visible source/review, not a hidden drawer token.
     if(ocrReview.current||ocrAbort.current||pendingExperiment.current?.imageFence){
@@ -2840,6 +2844,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!canEdit)return;
     const chosen=typeof next==="function"?next(viewerToolRef.current):next;
 
+    if(viewerToolRef.current!==chosen)invalidateBoardActionContext();
     viewerToolRef.current=chosen;
     writeBoardSessionTool(boardSummary.id,authUser.id,chosen);
     setToolState(chosen);
@@ -2993,7 +2998,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
   const mathematicalSubjectTools=useMemo(()=>subjectToolsFor(lectrisBoardOrganization.subject)
     .filter(entry=>realBoardUI||entry.id.startsWith("subject-task-")),[lectrisBoardOrganization.subject,realBoardUI]);
-  const [view, setView] = useState<View>(() => {
+  const [view, setViewState] = useState<View>(() => {
     if (!realBoardUI) return initial.data.view;
     try {
       const raw = localStorage.getItem(viewStorageKey)
@@ -3009,6 +3014,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     } catch {/* Fall back to the view stored in the board document. */}
     return initial.data.view;
   });
+  const setView:typeof setViewState=useCallback(next=>{invalidateBoardActionContext();setViewState(next);},[invalidateBoardActionContext]);
   const viewerPanFrame = useRef<number | null>(null);
   const viewerWheelTimer = useRef<ReturnType<typeof setTimeout>|null>(null);
   const viewerPendingPan = useRef<View | null>(null);
@@ -3264,7 +3270,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const objectTransformFrame=useRef<number|null>(null);
   const pendingObjectTransform=useRef<Pick<PE<HTMLElement>,
     "pointerId"|"clientX"|"clientY"|"altKey"|"shiftKey">|null>(null);
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelectedState] = useState<string[]>([]);
+  const setSelected:typeof setSelectedState=useCallback(next=>{invalidateBoardActionContext();setSelectedState(next);},[invalidateBoardActionContext]);
   const agentSelectionRef=useRef(selected);agentSelectionRef.current=selected;
 
   const [lectrisInspectorOpen,setLectrisInspectorOpen]=useState(false);
@@ -3608,6 +3615,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // document that another participant updated while this board was asleep.
   const [boardResumePending,setBoardResumePending]=useState(false);
   const boardResumePendingRef=useRef(false);
+  const boardActionRenderFence=useRef<readonly unknown[]>([]);
+  const actionContextModal=!!(objectEditorOpen||agentEditorEvidence.current.length||pendingMathItem||pendingStudyItem||subjectBoardSolution||studyOpen||boardAiDraft||linkMediaOpen||layoutEditing||presentation||saveBlocked||boardResumePending);
+  const actionContextRenderValues=[aiScope,items,committedDisplayItems,remoteLiveItems,remoteObjectPoses,selected,view,boardViewportSize.width,boardViewportSize.height,boardAiOpen,boardAiCollapsed,boardAiMode,actionContextModal,tool];
+  if(actionContextRenderValues.some((value,i)=>value!==boardActionRenderFence.current[i])){discardActionContextReceipt(boardActionReceipt.current);boardActionReceipt.current=null;++boardActionGeneration.current;boardActionRenderFence.current=actionContextRenderValues;}
+  // Expected React selection/item renders do not count as competing actions;
+  // external visibility/access/modal transitions and synchronous input/display do.
+  const actionContextExternalFence=useRef<readonly unknown[]>([]);
+  const actionContextExternalValues=[aiScope,remoteLiveItems,remoteObjectPoses,committedProjection,boardViewportSize.width,boardViewportSize.height,boardAiOpen,boardAiCollapsed,boardAiMode,actionContextModal];
+  if(actionContextExternalValues.some((value,i)=>value!==actionContextExternalFence.current[i])){++boardActionReadbackRevision.current;actionContextExternalFence.current=actionContextExternalValues;}
+  const actionContextModalRef=useRef(actionContextModal);actionContextModalRef.current=actionContextModal;
   const ocrSelected=selected.length===1&&items.filter(item=>item.id===selected[0]).length===1?items.find(item=>item.id===selected[0]&&item.kind==="image"&&item.assetId):undefined;
   const ocrDisplayed=ocrSelected?visibleOcrImageTarget(committedDisplayItems,remoteLiveItems,remoteObjectPoses,ocrSelected.id):undefined;
   const ocrSourceKey=boardAiOpen&&!boardAiCollapsed&&boardAiMode==="assistant"&&canEdit&&!isStudent&&roleCapabilities.canUseTeacherTools&&!demoMode&&!rollbackEditor&&!layoutEditing&&!presentation&&!saveBlocked&&!boardResumePendingRef.current&&!objectEditorOpen&&!agentEditorEvidence.current.length&&!gesture.current&&!eraserSession.current&&ocrSelected&&ocrDisplayed&&JSON.stringify(ocrSelected)===JSON.stringify(ocrDisplayed)?
@@ -3615,8 +3632,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   if(ocrSourceKeyRef.current!==ocrSourceKey){ocrSourceKeyRef.current=ocrSourceKey;++ocrGeneration.current;}
   useLayoutEffect(()=>{clearBoardOcr();},[ocrSourceKey]);
   useEffect(()=>{
-    const invalidate=()=>{assistantClipboard.current=null;clearBoardOcr();};window.addEventListener("lektrus:session-changed",invalidate);
-    return()=>{assistantClipboard.current=null;if(ocrFenceTimer.current!==null)clearInterval(ocrFenceTimer.current);window.removeEventListener("lektrus:session-changed",invalidate);ocrAbort.current?.abort();if(ocrCropUrl.current)URL.revokeObjectURL(ocrCropUrl.current);if(ocrEnhancedUrl.current)URL.revokeObjectURL(ocrEnhancedUrl.current);};
+    const invalidate=()=>{assistantClipboard.current=null;invalidateBoardActionContext();clearBoardOcr();};window.addEventListener("lektrus:session-changed",invalidate);
+    return()=>{assistantClipboard.current=null;invalidateBoardActionContext();if(ocrFenceTimer.current!==null)clearInterval(ocrFenceTimer.current);window.removeEventListener("lektrus:session-changed",invalidate);ocrAbort.current?.abort();if(ocrCropUrl.current)URL.revokeObjectURL(ocrCropUrl.current);if(ocrEnhancedUrl.current)URL.revokeObjectURL(ocrEnhancedUrl.current);};
   },[]);
 
   const boardResumeRequestRunning=useRef(false);
@@ -4503,6 +4520,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const display = (next: Item[],immediate=false) => {
+    invalidateBoardActionContext();
 
     journalActivity.current();
     const synced = syncBoundConnectors(next);
@@ -5326,11 +5344,19 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const stamp=JSON.stringify([membershipWrite.current.epoch,authUser.id,roleCapabilities,viewport,Array.from(visibleIds),pdf??null]);
       return {stamp,visibleIds,canTransform:canTransformBoardObject,pdf,viewport};
     };
+    const actionContextEvidence=():ActionContextEvidence=>{
+      const host=board.current,v=viewRef.current,shown=selectionDisplayEvidence.current,renderedIds=new Set<string>();
+      const ids=agentSelectionRef.current,selectedNode=ids.length===1?host?.querySelector<HTMLElement>(`[data-object="${CSS.escape(ids[0])}"]`):null;
+      if(host&&selectedNode){const a=selectedNode.getBoundingClientRect(),b=host.getBoundingClientRect();if(a.width>0&&a.height>0&&a.right>b.left&&a.left<b.right&&a.bottom>b.top&&a.top<b.bottom&&getComputedStyle(selectedNode).visibility!=="hidden"&&getComputedStyle(selectedNode).display!=="none")renderedIds.add(ids[0]);}
+      const viewport={left:-v.x/v.zoom,top:-v.y/v.zoom,right:((host?.clientWidth??0)-v.x)/v.zoom,bottom:((host?.clientHeight??0)-v.y)/v.zoom};
+      return {scope:JSON.stringify([scope,membershipWrite.current.epoch,authUser.id,boardSummary.id,roleCapabilities]),generation:boardActionGeneration.current,items:itemsRef.current,selectedIds:ids,visibleIds:new Set(assistantContextItems(shown.committedDisplayItems,true).map(item=>item.id)),renderedIds,viewport,actorId:authUser.id,isStudent,canTransform:canTransformBoardObject,safe:!!(current()&&canEdit&&host&&!actionContextModalRef.current&&!gesture.current&&!eraserSession.current&&!fastPanDirty.current&&!viewerPendingPan.current&&viewerToolRef.current==='select'&&!Object.keys(shown.remoteObjectPoses).length&&!Object.keys(shown.remoteLiveItems).length&&JSON.stringify(shown.committedDisplayItems)===JSON.stringify(itemsRef.current))};
+    };
+    const rememberActionContext=(revision:number,document:readonly Item[])=>{discardActionContextReceipt(boardActionReceipt.current);boardActionReceipt.current=boardActionReadbackRevision.current===revision&&itemsRef.current===document?makeActionContextReceipt(actionContextEvidence()):null;};
     const clipboardContext=(native=nativeCoreContext()):ClipboardContext|undefined=>native?{scope:JSON.stringify([scope,membershipWrite.current.epoch,authUser.id,boardSummary.id,roleCapabilities]),items:itemsRef.current,selectedIds:agentSelectionRef.current,visibleIds:native.visibleIds,canEdit,isStudent,actorId:authUser.id,canCreateKind:kind=>canUseBoardCreationTool(kind,roleCapabilities),viewport:native.viewport,createId}:undefined;
     const assistantBackgroundContext=(native=nativeCoreContext()):BackgroundContext|undefined=>native&&!membershipWrite.current.reconciling?{state:assistantBackgroundState.current,stamp:JSON.stringify([native.stamp,personalBackgroundKey,rolePreview,isBoardOwner,canManageBoard,assistantBackgroundGeneration.current]),canEdit,canManageBoard:canManageBoard&&isBoardOwner&&rolePreview==='actual'}:undefined;
     const planPermissions=()=>JSON.stringify([roleCapabilities,canEdit,canChangeObjectLocks,isStudent,isBoardOwner]);
     const planLocalSettings=()=>JSON.stringify([agentInkSettingsRef.current,viewerToolRef.current]);
-    const executePlan=async(prepared:BoardAgentReady,confirmed:boolean)=>{
+    const executePlan=async(prepared:BoardAgentReady,confirmed:boolean,remember=false)=>{
       if(!current()||!canEdit||layoutEditing||gesture.current||editing||!validateBoardAgentBaseline(prepared,itemsRef.current,agentSelectionRef.current,confirmed)){
         respond("Состояние доски, выделение или права изменились. Подготовьте новый план; ничего не применено.");return;
       }
@@ -5412,6 +5438,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       setSelected(prepared.selectedIds);
       if(expectedTool){if(expectedTool==="eraser")setSpace(false);setTool(expectedTool);}
       if(expectedView)setView(expectedView);
+      const contextReadbackRevision=boardActionReadbackRevision.current,contextReadbackDocument=itemsRef.current;
       // Verify actual rendered local selection/tool/camera, separately from the
       // synchronous shared document model. A pending server save is not success.
       await new Promise<void>(resolve=>window.setTimeout(resolve,100));
@@ -5427,6 +5454,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const settingsOk=!prepared.settings?.length||(JSON.stringify(agentInkSettingsRef.current.inkPreferences)===JSON.stringify(expectedInk)&&agentInkSettingsRef.current.eraserSize===expectedEraser);
       if(!selectionOk||!toolOk||!cameraOk||!documentOk||!richTextOk||!settingsOk){if(prepared.clipboardToken)assistantClipboard.current=null;respond("Часть локального результата не подтверждена. Проверьте доску; повторять план автоматически не буду.");return;}
       if(prepared.clipboardToken&&!advanceBoardClipboard(assistantClipboard.current,prepared.clipboardToken,prepared.clipboardOrdinal!)){assistantClipboard.current=null;respond("Вставка локально видна, но состояние буфера не подтверждено. Повторять автоматически не буду.");return;}
+      if(remember)rememberActionContext(contextReadbackRevision,contextReadbackDocument);
       respond(`План выполнен. Локальный результат проверен.\n${prepared.receipt.join("\n")}${prepared.changed?"\nИзменения переданы штатному сохранению; серверное подтверждение отдельно.":"\nДокумент не изменялся."}`);
     };
     try{
@@ -5460,14 +5488,28 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if(response){if(response.scope!==scope||Date.now()>response.expires){respond("План устарел. Повторите команду; ничего не изменено.");return;}executeResponse(response.prepared,true);return;}
         if(!pending){respond("Нет подготовленного плана. Сначала опишите действия.");return;}
         if(pending.scope!==scope||pending.permissions!==planPermissions()||pending.view!==JSON.stringify(viewRef.current)||pending.localSettings!==planLocalSettings()||Date.now()>pending.expires){respond("План устарел или изменились права, вид доски либо настройки инструмента. Подготовьте новый план; ничего не изменено.");return;}
-        await executePlan(pending.prepared,true);return;
+        if(pending.referent&&(!boardActionReceipt.current||boardActionReceipt.current!==pending.referent||!validateActionContextReceipt(pending.referent,actionContextEvidence()))){invalidateBoardActionContext();respond("Контекст изменился. Выделите объект заново; ничего не изменено.");return;}
+        if(pending.referent)invalidateBoardActionContext();
+        await executePlan(pending.prepared,true,!!pending.remember);return;
       }
       if(/^(?:отмени|отменить)\s+план[.!]?$/iu.test(prompt)){
+        invalidateBoardActionContext();
         const hadPlan=!!pendingBoardAgentPlan.current||!!pendingObjectResponse.current||!!pendingExperiment.current;pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;aiTutorDialogue.current=null;
         respond(hadPlan?"План отменён. Ничего не изменено.":"Нет подготовленного плана.");return;
       }
-      // A new unrelated request invalidates an older prepared plan.
+      // A new request invalidates an older prepared context, never acts on phantom state.
+      if(pendingBoardAgentPlan.current?.referent)invalidateBoardActionContext();
       pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;pendingExperiment.current=null;
+      const contextRequest=parseContextualBoardAction(prompt);
+      if(contextRequest){
+        const prior=boardActionReceipt.current,evidence=actionContextEvidence(),resolved=resolveContextualBoardAction(contextRequest,prior,evidence),rect=board.current?.getBoundingClientRect(),native=nativeCoreContext();
+        if(typeof resolved==='string'||!prior||!rect||!native){invalidateBoardActionContext();respond(typeof resolved==='string'?resolved:"Контекст недоступен. Выделите объект заново.");return;}
+        const prepared=prepareBoardAgentPlan(resolved.plan,{items:itemsRef.current,visibleItems:items=>assistantContextItems(items,true),selectedIds:agentSelectionRef.current,center:world({x:rect.width/2,y:rect.height/2}),createId,canEdit,isStudent,canChangeObjectLocks,actorId:authUser.id,isBoardOwner,canCreateKind:kind=>canUseBoardCreationTool(kind,roleCapabilities),canUseTool:toolAllowedForRole,inkPreferences:agentInkSettingsRef.current.inkPreferences,nativeCore:native});
+        if(prepared.status==='blocked'||!prepared.changed||prepared.selectedIds.length!==1||prepared.selectedIds[0]!==resolved.targetId){invalidateBoardActionContext();respond(prepared.status==='blocked'?prepared.message:"Действие не меняет точный объект; контекст сброшен.");return;}
+        pendingBoardAgentPlan.current={prepared,scope,permissions:planPermissions(),view:JSON.stringify(viewRef.current),localSettings:planLocalSettings(),expires:Date.now()+120000,referent:prior,remember:true};
+        respond(`План подготовлен. Ещё ничего не изменено.\n${resolved.description}\n${prepared.receipt.join("\n")}\nПодтвердите «Выполни план» или «Отмени план»; срок 2 минуты.`);return;
+      }
+      invalidateBoardActionContext();
       const selectionRequest=parseBoardSelectionRequest(prompt);
       if(selectionRequest){
         if(selectionRequest.kind==='clarify'){respond(selectionRequest.message);return;}
@@ -5489,8 +5531,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if(!current()||!displayUnchanged()||selectionStamp(nativeCoreContext())!==contextStamp||JSON.stringify(itemsRef.current)!==before||JSON.stringify(agentSelectionRef.current)!==beforeSelection){respond("Видимая область или выделение изменились; повторите запрос.");return;}
         if(prepared.describe){respond(prepared.receipt);return;}
         setSpace(false);setTool("select");setSelected(prepared.selectedIds);
+        const contextReadbackRevision=boardActionReadbackRevision.current,contextReadbackDocument=itemsRef.current;
         await new Promise<void>(resolve=>window.setTimeout(resolve,100));if(!current())return;
         if(!displayUnchanged()||selectionStamp(nativeCoreContext())!==contextStamp||JSON.stringify(itemsRef.current)!==before||JSON.stringify(agentSelectionRef.current)!==JSON.stringify(prepared.selectedIds)||viewerToolRef.current!=='select'||history.current!==oldHistory||history.current.length!==oldLength||index.current!==oldIndex||personalHistory.current!==oldPersonal||personalHistory.current.entries.length!==oldPersonalLength||personalHistory.current.cursor!==oldPersonalCursor){respond("Точное локальное выделение не подтверждено. Проверьте доску; повторять автоматически не буду.");return;}
+        rememberActionContext(contextReadbackRevision,contextReadbackDocument);
         respond(prepared.receipt+" Выделение проверено локально; документ и история изменений не изменялись.");return;
       }
       const styleRequest=parseBoardStyleBackgroundRequest(prompt);
@@ -5670,13 +5714,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const rect=board.current?.getBoundingClientRect();
         if(!current()||gesture.current||editing||!rect){respond("Завершите активное действие на доске и повторите запрос.");return;}
         const plan={...agentPlan.plan,needsConfirmation:agentPlan.plan.needsConfirmation||agentPlan.plan.actions.length>1};
+        const sole=plan.actions.length===1?plan.actions[0]:undefined;
+        const remember=!!sole&&(sole.kind==='select'&&typeof sole.target==='object'||sole.kind==='geometry'||sole.kind==='board-command'&&['create-text','create-sticky','create-shape'].includes(sole.command.kind));
         const prepared=prepareBoardAgentPlan(plan,{items:itemsRef.current,visibleItems:items=>assistantContextItems(items,true),selectedIds:agentSelectionRef.current,center:world({x:rect.width/2,y:rect.height/2}),createId,canEdit,isStudent,canChangeObjectLocks,actorId:authUser.id,isBoardOwner,canCreateKind:kind=>canUseBoardCreationTool(kind,roleCapabilities),canUseTool:toolAllowedForRole,inkPreferences:agentInkSettingsRef.current.inkPreferences,nativeCore:plan.actions.some(action=>action.kind==='position'||action.kind==='board-command'&&action.command.kind==='move')?nativeCoreContext():undefined});
         if(prepared.status==="blocked"){respond(prepared.message);return;}
         if(prepared.needsConfirmation){
-          pendingBoardAgentPlan.current={prepared,scope,permissions:planPermissions(),view:JSON.stringify(viewRef.current),localSettings:planLocalSettings(),expires:Date.now()+120000};
+          pendingBoardAgentPlan.current={prepared,scope,permissions:planPermissions(),view:JSON.stringify(viewRef.current),localSettings:planLocalSettings(),expires:Date.now()+120000,remember};
           respond(`План подготовлен. Ещё ничего не изменено.\n${prepared.receipt.join("\n")}${prepared.removedIds.length?`\nБудет удалено объектов: ${prepared.removedIds.length}.`:""}\nПодтвердите «Выполни план» или «Отмени план»; срок 2 минуты.`);return;
         }
-        await executePlan(prepared,false);return;
+        await executePlan(prepared,false,remember);return;
       }
       if(command.kind==="unknown"&&command.reason){respond(command.reason);return;}
       if(isStudent&&(command.kind==="show"||command.kind==="hide"||command.kind==="lock"||command.kind==="unlock")){
@@ -6542,6 +6588,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     return selected.includes(hit.id)?[...new Set([...selected,...family])]:family;
   };
   const down = (e: PE<HTMLElement>) => {
+    invalidateBoardActionContext();
     if (gesture.current || eraserSession.current || (e.target as HTMLElement).closest("textarea"))
       return;
     if (e.button !== 0 && e.button !== 1) return;

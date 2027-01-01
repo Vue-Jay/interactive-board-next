@@ -1,3 +1,4 @@
+import {parseContextualBoardAction} from './aiBoardActionContext';
 import {parseBoardSelectionRequest} from './aiBoardSelection';
 import type {RichTextAction,BackgroundAction} from './aiBoardStyleBackground';
 import type {FrameAction} from './aiBoardFrameActions';
@@ -351,6 +352,7 @@ export function parseBoardAgentPlan(prompt:string):BoardAgentPlanResult{
   }
   const actions:BoardAgentAction[]=[];
   for(const part of parts){
+    if(parseContextualBoardAction(part))return clarify('Контекстную команду выполняйте отдельно после проверенного точного выделения. Ничего не изменено.');
     if(parseBoardSelectionRequest(part))return clarify('Точное выделение по типу, области, ID или описание геометрии выполняйте отдельной командой. Ничего не изменено.');
     const action=makeAction(part,multi);
     if(!action)return multi?clarify('Не распознал один из шагов. Ничего не изменю.'):null;
