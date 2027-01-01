@@ -1,6 +1,6 @@
 import type {OcrResult} from "./aiBoardOcr";
 import {ocrCriticalTokens} from "./aiBoardOcrRaster";
-import {visibleOcrImageTarget} from "./aiBoardOcrSource";
+import {visibleOcrImageTarget,renderedOcrImageVisible} from "./aiBoardOcrSource";
 import {parseLabPreparationRequest,numberedLabCondition,buildLabPreparation} from "./aiBoardLabPreparation";
 import {parseExperimentRequest,parseExperimentCondition,buildExperiment,experimentExamples} from "./aiBoardExperiment";
 import {applyGraphAssistant,supportsGraphAssistant,graphAssistantHelp} from "./aiBoardGraphDraft";
@@ -2326,10 +2326,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const ocrGeneration=useRef(0);
   const ocrSourceKeyRef=useRef("");
   const ocrCropUrl=useRef<string|null>(null);
+  const ocrActiveFence=useRef<(()=>boolean)|null>(null);
+  const ocrFenceTimer=useRef<ReturnType<typeof setInterval>|null>(null);
   const ocrReview=useRef<{result:OcrResult;options:{signal:AbortSignal;isCurrent:()=>boolean}}|null>(null);
   const [ocrView,setOcrView]=useState<{status:"running"|"review"|"error";text:string;confidence?:number;progress?:number;cropUrl?:string;raw?:string;checked?:boolean}|null>(null);
   const clearBoardOcr=()=>{
-    ++ocrGeneration.current;ocrAbort.current?.abort();ocrAbort.current=null;ocrReview.current=null;
+    ++ocrGeneration.current;ocrAbort.current?.abort();ocrAbort.current=null;ocrReview.current=null;ocrActiveFence.current=null;
+    if(ocrFenceTimer.current!==null){clearInterval(ocrFenceTimer.current);ocrFenceTimer.current=null;}
     if(ocrCropUrl.current){URL.revokeObjectURL(ocrCropUrl.current);ocrCropUrl.current=null;}setOcrView(null);
   };
 
@@ -3554,12 +3557,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const ocrSelected=selected.length===1&&items.filter(item=>item.id===selected[0]).length===1?items.find(item=>item.id===selected[0]&&item.kind==="image"&&item.assetId):undefined;
   const ocrDisplayed=ocrSelected?visibleOcrImageTarget(committedDisplayItems,remoteLiveItems,remoteObjectPoses,ocrSelected.id):undefined;
   const ocrSourceKey=boardAiOpen&&boardAiMode==="assistant"&&canEdit&&!isStudent&&roleCapabilities.canUseTeacherTools&&!demoMode&&!rollbackEditor&&!layoutEditing&&!presentation&&!saveBlocked&&!boardResumePendingRef.current&&!objectEditorOpen&&!agentEditorEvidence.current.length&&!gesture.current&&!eraserSession.current&&ocrSelected&&ocrDisplayed&&JSON.stringify(ocrSelected)===JSON.stringify(ocrDisplayed)?
-    JSON.stringify([aiScope,membershipWrite.current.epoch,ocrSelected]):"";
+    JSON.stringify([aiScope,membershipWrite.current.epoch,view,boardViewportSize,ocrSelected]):"";
   if(ocrSourceKeyRef.current!==ocrSourceKey){ocrSourceKeyRef.current=ocrSourceKey;++ocrGeneration.current;}
   useLayoutEffect(()=>{clearBoardOcr();},[ocrSourceKey]);
   useEffect(()=>{
     const invalidate=()=>clearBoardOcr();window.addEventListener("lektrus:session-changed",invalidate);
-    return()=>{window.removeEventListener("lektrus:session-changed",invalidate);ocrAbort.current?.abort();if(ocrCropUrl.current)URL.revokeObjectURL(ocrCropUrl.current);};
+    return()=>{if(ocrFenceTimer.current!==null)clearInterval(ocrFenceTimer.current);window.removeEventListener("lektrus:session-changed",invalidate);ocrAbort.current?.abort();if(ocrCropUrl.current)URL.revokeObjectURL(ocrCropUrl.current);};
   },[]);
 
   const boardResumeRequestRunning=useRef(false);
@@ -5130,12 +5133,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   const startBoardOcr=async()=>{
     if(!ocrSelected?.assetId||!ocrSourceKey||!membershipCanSend()||agentEditorEvidence.current.length||gesture.current||eraserSession.current||boardAssistantBusy||aiGenerationInFlight.current)return;
+    if(!renderedOcrImageVisible(board.current,ocrSelected.id)){setNotice("Покажите изображение целиком, дождитесь загрузки и уберите перекрывающие инструменты.");return;}
     clearBoardOcr();pendingExperiment.current=null;pendingBoardAgentPlan.current=null;pendingObjectResponse.current=null;aiTutorDialogue.current=null;
     const generation=ocrGeneration.current,key=ocrSourceKey,item=ocrSelected,controller=new AbortController();ocrAbort.current=controller;
     const isCurrent=()=>!controller.signal.aborted&&boardMounted.current&&membershipCanSend()&&ocrGeneration.current===generation&&ocrSourceKeyRef.current===key&&
-      itemsRef.current.filter(value=>value.id===item.id).length===1&&JSON.stringify(itemsRef.current.find(value=>value.id===item.id))===JSON.stringify(item)&&agentSelectionRef.current.length===1&&agentSelectionRef.current[0]===item.id&&!gesture.current&&!eraserSession.current&&!agentEditorEvidence.current.length&&!boardResumePendingRef.current;
+      itemsRef.current.filter(value=>value.id===item.id).length===1&&JSON.stringify(itemsRef.current.find(value=>value.id===item.id))===JSON.stringify(item)&&agentSelectionRef.current.length===1&&agentSelectionRef.current[0]===item.id&&!gesture.current&&!eraserSession.current&&!agentEditorEvidence.current.length&&!boardResumePendingRef.current&&!fastPanDirty.current&&!viewerPendingPan.current&&renderedOcrImageVisible(board.current,item.id);
+    ocrActiveFence.current=isCurrent;
+    ocrFenceTimer.current=setInterval(()=>{if(!ocrActiveFence.current){if(ocrFenceTimer.current!==null)clearInterval(ocrFenceTimer.current);ocrFenceTimer.current=null;}else if(!ocrActiveFence.current())clearBoardOcr();},100);
     setOcrView({status:"running",text:"",progress:0});
-    const deadline=setTimeout(()=>{if(isCurrent()){setOcrView({status:"error",text:"Превышено время подготовки и распознавания изображения."});controller.abort();}},45000);
+    const deadline=setTimeout(()=>{if(isCurrent()){ocrActiveFence.current=null;setOcrView({status:"error",text:"Превышено время подготовки и распознавания изображения."});controller.abort();}},45000);
     try{
       const [{createLocalOcr},{visibleOcrRaster}]=await Promise.all([import("./aiBoardOcr"),import("./aiBoardOcrRaster")]);
       if(!isCurrent())throw Error("Выбор изменился.");
@@ -5148,7 +5154,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const cropUrl=URL.createObjectURL(new Blob([Uint8Array.from(raster).buffer],{type:"image/png"}));
       ocrCropUrl.current=cropUrl;ocrReview.current={result,options};setOcrView({status:"review",text:result.text,raw:result.text,cropUrl,checked:false,confidence:result.confidence});
     }catch{
-      if(isCurrent())setOcrView({status:"error",text:"Не удалось распознать изображение локально. Проверьте доступность оригинала, формат статичного PNG/JPEG/WebP и качество печатного текста."});
+      if(isCurrent()){ocrActiveFence.current=null;setOcrView({status:"error",text:"Не удалось распознать изображение локально. Проверьте доступность оригинала, формат статичного PNG/JPEG/WebP и качество печатного текста."});}
     }finally{clearTimeout(deadline);}
   };
   const applyReviewedOcr=async(action:"solve"|"model")=>{
@@ -5165,11 +5171,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       // OCR output is untrusted data, never a board command. The finite
       // tutor receives no selected objects or previous dialogue context.
       const answer=resolveBoardTutorTurn("Реши: "+checked,{kind:"unknown"},[],[],null);
-      append(answer?.text??"Проверенный текст не соответствует поддерживаемому виду учебной задачи.");
+      append(answer?.text??"Проверенный текст не соответствует поддерживаемому виду учебной задачи.");ocrActiveFence.current=null;
       return;
     }
     const parsed=parseExperimentCondition(checked);
-    if(!parsed.ok){append(parsed.message);return;}
+    if(!parsed.ok){append(parsed.message);ocrActiveFence.current=null;return;}
     if(!review.options.isCurrent()||!canUseBoardCreationTool("graph",roleCapabilities)||layoutEditing||presentation||saveBlocked||boardResumePendingRef.current||agentEditorEvidence.current.length||gesture.current||eraserSession.current)return;
     const rect=board.current?.getBoundingClientRect();if(!rect)return;
     const made=buildExperiment(parsed.experiment,world({x:rect.width/2,y:rect.height/2}),createId);if(!made)return;

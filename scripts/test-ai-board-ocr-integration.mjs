@@ -8,7 +8,7 @@ let count=0;const ok=()=>count++;
 const png=readFileSync('scripts/fixtures/ocr/clear.png');
 try{
  const {ocrCropRect,ocrSourceDimensions,visibleOcrRaster,ocrCriticalTokens}=await server.ssrLoadModule('/src/aiBoardOcrRaster.ts');
- const {visibleOcrImageTarget}=await server.ssrLoadModule('/src/aiBoardOcrSource.ts');
+ const {visibleOcrImageTarget,renderedOcrImageVisible}=await server.ssrLoadModule('/src/aiBoardOcrSource.ts');
  assert.deepEqual(ocrSourceDimensions(png),{width:1100,height:250});ok();
  for(const ext of ['webp','jpg']){assert.deepEqual(ocrSourceDimensions(readFileSync('scripts/fixtures/ocr/clear.'+ext)),{width:1100,height:250});ok();}
  const forged=Buffer.from(png);forged.writeUInt32BE(20000,16);assert.equal(ocrSourceDimensions(forged),null);ok();
@@ -23,6 +23,23 @@ try{
  assert.equal(visibleOcrImageTarget([target,{...cover,hidden:true}],{}, {},'img'),target);ok();
  assert.equal(visibleOcrImageTarget([target,{...cover,coverOpen:true}],{c:cover}, {},'img'),undefined);ok();
  assert.equal(visibleOcrImageTarget([target],{}, {img:{}},'img'),undefined);ok();
+ const ruler={id:'r',kind:'instrument',instrumentType:'ruler',instrumentScale:1,x:50,y:50,width:410,height:88};
+ assert.equal(visibleOcrImageTarget([ruler,target],{}, {},'img'),undefined);ok();
+ assert.equal(visibleOcrImageTarget([{...ruler,x:900,y:900},target],{}, {},'img'),target);ok();
+ assert.equal(visibleOcrImageTarget([{...ruler,x:900,y:900},target],{}, {r:{}},'img'),undefined);ok();
+ const prevWindow=globalThis.window,prevDoc=globalThis.document;let viewport={left:0,top:0,width:500,height:400},mediaBox={left:10,top:10,width:100,height:100},overlayBoxes=[];
+ const image={complete:true,naturalWidth:1100,naturalHeight:250};const host={querySelector:()=>image,getBoundingClientRect:()=>mediaBox};
+ const node={dataset:{object:'img'},querySelector:()=>host},boardDom={isConnected:true,querySelectorAll:selector=>selector==='.board-object[data-object]'?[node]:overlayBoxes.map(box=>({getBoundingClientRect:()=>box})),getBoundingClientRect:()=>viewport};
+ globalThis.document={visibilityState:'visible'};globalThis.window={innerWidth:500,innerHeight:400,getComputedStyle:()=>({display:'block',visibility:'visible',opacity:'1'})};
+ try{
+  assert.equal(renderedOcrImageVisible(boardDom,'img'),true);ok();
+  image.complete=false;assert.equal(renderedOcrImageVisible(boardDom,'img'),false);image.complete=true;ok();
+  image.naturalWidth=0;assert.equal(renderedOcrImageVisible(boardDom,'img'),false);image.naturalWidth=1100;ok();
+  for(const box of [{left:-1,top:10,width:100,height:100},{left:450,top:10,width:100,height:100},{left:10,top:350,width:100,height:100}]){mediaBox=box;assert.equal(renderedOcrImageVisible(boardDom,'img'),false);ok();}
+  mediaBox={left:10,top:10,width:100,height:100};overlayBoxes=[{left:60,top:60,width:50,height:50}];assert.equal(renderedOcrImageVisible(boardDom,'img'),false);ok();
+  overlayBoxes=[{left:200,top:200,width:50,height:50}];assert.equal(renderedOcrImageVisible(boardDom,'img'),true);ok();
+  globalThis.document.visibilityState='hidden';assert.equal(renderedOcrImageVisible(boardDom,'img'),false);ok();
+ }finally{globalThis.window=prevWindow;globalThis.document=prevDoc;}
  const tokens=ocrCriticalTokens('−12,3 кг; 2/3 моль; H₂O; x²=4; ⅔');for(const tok of ['−12,3','кг','2/3','моль','H₂O','²','=','⅔'])assert.ok(tokens.includes(tok),tokens.join('|'));ok();
  const calls=[],closed=[];let bitmapN=0;const oldBitmap=globalThis.createImageBitmap,oldDocument=globalThis.document;
  globalThis.createImageBitmap=async(...args)=>{calls.push(args);const id=++bitmapN;return {width:id===1?1100:550,height:id===1?250:100,close(){closed.push(id)}}};
@@ -46,7 +63,7 @@ try{
  const {parseExperimentCondition,buildExperiment}=await server.ssrLoadModule('/src/aiBoardExperiment.ts');
  const {parseDocument}=await server.ssrLoadModule('/src/boardModel.ts');
  const fixture=(text,checked=true,current=true)=>{
-  const messages=[],x={ocrReview:{current:{result:{},options:{isCurrent:()=>current}}},ocrView:{status:'review',text,checked},lectrisBoardOrganization:{subject:'Физика'},setNotice:()=>{},acceptReviewedOcr:(_r,t)=>t,clearBoardOcr:()=>{},ocrCropUrl:{current:null},setOcrView:()=>{},aiTutorDialogue:{current:{}},setBoardAssistantMessages:f=>messages.splice(0,messages.length,...f(messages)),createId:()=>String(Math.random()),resolveBoardTutorTurn,parseExperimentCondition,buildExperiment,canUseBoardCreationTool:()=>true,roleCapabilities:{},layoutEditing:false,presentation:false,saveBlocked:false,boardResumePendingRef:{current:false},agentEditorEvidence:{current:[]},gesture:{current:null},eraserSession:{current:null},board:{current:{getBoundingClientRect:()=>({width:800,height:600})}},world:p=>p,parseDocument,pendingExperiment:{current:null},aiScopeRef:{current:'scope'},membershipWrite:{current:{epoch:1}},itemsRef:{current:[target]},agentSelectionRef:{current:['img']},viewRef:{current:{x:0,y:0,zoom:1}}};
+  const messages=[],x={ocrReview:{current:{result:{},options:{isCurrent:()=>current}}},ocrView:{status:'review',text,checked},lectrisBoardOrganization:{subject:'Физика'},setNotice:()=>{},acceptReviewedOcr:(_r,t)=>t,clearBoardOcr:()=>{},ocrCropUrl:{current:null},ocrActiveFence:{current:null},setOcrView:()=>{},aiTutorDialogue:{current:{}},setBoardAssistantMessages:f=>messages.splice(0,messages.length,...f(messages)),createId:()=>String(Math.random()),resolveBoardTutorTurn,parseExperimentCondition,buildExperiment,canUseBoardCreationTool:()=>true,roleCapabilities:{},layoutEditing:false,presentation:false,saveBlocked:false,boardResumePendingRef:{current:false},agentEditorEvidence:{current:[]},gesture:{current:null},eraserSession:{current:null},board:{current:{getBoundingClientRect:()=>({width:800,height:600})}},world:p=>p,parseDocument,pendingExperiment:{current:null},aiScopeRef:{current:'scope'},membershipWrite:{current:{epoch:1}},itemsRef:{current:[target]},agentSelectionRef:{current:['img']},viewRef:{current:{x:0,y:0,zoom:1}}};
   const fn=new Function(...Object.keys(x),ts.transpileModule(body.replace('const {acceptReviewedOcr}=await import("./aiBoardOcr");','')+'\nreturn applyReviewedOcr;', {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText)(...Object.values(x));return {fn,x,messages};
  };
  let f=fixture('2x+3=11',false);await f.fn('solve');assert.equal(f.messages.length,0);ok();
