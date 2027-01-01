@@ -18,7 +18,7 @@ const idOk=(id:unknown):id is string=>typeof id==='string'&&/^[A-Za-z0-9:_-]{1,8
 const finite=(i:Item)=>[i.x,i.y,i.width,i.height,i.rotation??0].every(Number.isFinite)&&i.width>0&&i.height>0&&[i.x,i.y,i.x+i.width,i.y+i.height].every(v=>Math.abs(v)<=100000);
 const vis=(i:Item,ctx:NativeCoreContext,full=true)=>ctx.visibleIds.has(i.id)&&ctx.selectedRenderedIds?.has(i.id)&&!i.hidden&&!i.locked&&ctx.canTransform(i)&&finite(i)&&!i.rotation&&(full?i.x>=ctx.viewport.left&&i.y>=ctx.viewport.top&&i.x+i.width<=ctx.viewport.right&&i.y+i.height<=ctx.viewport.bottom:i.x+i.width>ctx.viewport.left&&i.y+i.height>ctx.viewport.top&&i.x<ctx.viewport.right&&i.y<ctx.viewport.bottom);
 const centerInside=(f:Item,i:Item)=>i.id!==f.id&&i.x+i.width/2>=f.x&&i.x+i.width/2<=f.x+f.width&&i.y+i.height/2>=f.y&&i.y+i.height/2<=f.y+f.height;
-const bounds=(i:Item)=>{
+export const layoutVisualBounds=(i:Item)=>{
  if(i.kind==='sticky'&&i.stickerInk?.length)return cachedStickerVisualBounds(i);
  if(i.kind==='pen'||i.kind==='marker'){const b=inkRasterBounds(i);return {x:b.left,y:b.top,width:b.right-b.left,height:b.bottom-b.top};}
  // Same world-space center anchors and native SVG dimensions as the existing
@@ -27,7 +27,7 @@ const bounds=(i:Item)=>{
  const w=size?size[0]*(i.instrumentScale??1):i.width,h=size?size[1]*(i.instrumentScale??1):i.height,a=(i.rotation??0)*Math.PI/180,width=Math.abs(Math.cos(a))*w+Math.abs(Math.sin(a))*h,height=Math.abs(Math.cos(a))*h+Math.abs(Math.sin(a))*w,pad=i.kind==='connector'?(i.weight??3)/2+(i.arrowHeadSize??8):0;
  return {x:i.x+(size?-width/2:(w-width)/2)-pad,y:i.y+(size?-height/2:(h-height)/2)-pad,width:width+2*pad,height:height+2*pad};
 };
-const overlap=(a:Item,b:Item)=>{const x=bounds(a),y=bounds(b);return x.x<y.x+y.width&&x.x+x.width>y.x&&x.y<y.y+y.height&&x.y+x.height>y.y;};
+const overlap=(a:Item,b:Item)=>{const x=layoutVisualBounds(a),y=layoutVisualBounds(b);return x.x<y.x+y.width&&x.x+x.width>y.x&&x.y<y.y+y.height&&x.y+x.height>y.y;};
 function canonical(i:Item):Item|undefined{try{const p=expandDocumentInk(parseDocument(JSON.stringify({version:1,title:'synthetic',view:{x:0,y:0,zoom:1},items:[i]})))[0];return p&&Object.keys(i).every(k=>i[k as keyof Item]===undefined||(['locked','hidden'].includes(k)&&i[k as keyof Item]===false)||same(i[k as keyof Item],p[k as keyof Item]))?p:undefined;}catch{return undefined;}}
 const eligibleKinds=new Set<Item['kind']>(['text','sticky','shape','pen','marker','connector']);
 const deck=(items:Item[])=>items.flatMap((f,index)=>f.kind==='frame'&&!f.hidden?[{id:f.id,key:f.presentationOrder??index}]:[]).sort((a,b)=>a.key-b.key);
@@ -57,7 +57,7 @@ export function stageBoardLayoutNative(action:LayoutNativeAction,items:Item[],se
   const meta=ctx.pdf,source=chosen.length===1?chosen[0]:undefined;if(!source||source.kind!=='pdf'||!meta||meta.id!==source.id||meta.assetId!==source.assetId||!source.assetId||source.assetId.length>200||typeof source.name!=='string'||source.name.length>1024||source.mime?.toLowerCase()!=='application/pdf'||!vis(source,ctx,false)||source.groupId||!canCreateKind('pdf')||Object.keys(source).some(k=>source[k as keyof Item]!==undefined&&!pdfFields.has(k))||!canonical(source)||!Number.isSafeInteger(meta.count)||meta.count<1||meta.count>10000||!resolvePdfAction(items,source,true,meta.count)||items.some(i=>i.kind==='connector'&&(i.connectorStartBinding?.itemId===source.id||i.connectorEndBinding?.itemId===source.id)))return 'Выберите один видимый разблокированный PDF с известным авторизованным файлом и числом страниц.';
   const first=source.pdfPage??1,count=action.count;if(!Number.isSafeInteger(first)||first<1||first>meta.count||![3,5].includes(count))return 'Недопустимый диапазон страниц PDF.';
   if(first+count-1>meta.count)return `Осталось ${meta.count-first+1} страниц с текущей; запрошенный полный набор не помещается. Ничего не добавлено.`;
-  if(items.some(i=>{const b=bounds(i);return ![b.x,b.y,b.width,b.height].every(Number.isFinite)||b.width<=0||b.height<=0||i.kind==='instrument'&&(!['ruler','triangle','protractor'].includes(i.instrumentType??'')||!Number.isFinite(i.instrumentScale)||i.instrumentScale!<=0);} ))return 'Не удалось однозначно определить границы других объектов.';
+  if(items.some(i=>{const b=layoutVisualBounds(i);return ![b.x,b.y,b.width,b.height].every(Number.isFinite)||b.width<=0||b.height<=0||i.kind==='instrument'&&(!['ruler','triangle','protractor'].includes(i.instrumentType??'')||!Number.isFinite(i.instrumentScale)||i.instrumentScale!<=0);} ))return 'Не удалось однозначно определить границы других объектов.';
   const copies:Item[]=[];
   for(let n=1;n<count;n++){
    const id=allocate();if(!id)return 'Не удалось получить уникальный ID страницы.';
